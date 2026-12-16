@@ -1,0 +1,135 @@
+name: loyaltysaas
+
+services:
+
+  # =========================
+  # PostgreSQL
+  # =========================
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: ${DATABASE_USER:?DATABASE_USER is required}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?DATABASE_PASSWORD is required}
+      POSTGRES_DB: ${DATABASE_NAME:?DATABASE_NAME is required}
+
+    ports:
+      - "127.0.0.1:5432:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+
+  # =========================
+  # Redis
+  # =========================
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+
+    command: ["redis-server", "--appendonly", "yes"]
+
+    volumes:
+      - redis_data:/data
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+
+  # =========================
+  # Adminer
+  # =========================
+  adminer:
+    image: adminer:latest
+    restart: unless-stopped
+
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+
+  # =========================
+  # FastAPI
+  # =========================
+  api:
+    build:
+      context: ./LoyaltySaaSAPI
+      dockerfile: Dockerfile
+
+    restart: unless-stopped
+
+    env_file:
+      - .env
+
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    volumes:
+      # Hot reload for FastAPI source code
+      - ./LoyaltySaaSAPI/app:/app/app
+
+      # Alembic migrations
+      - ./LoyaltySaaSAPI/alembic:/app/alembic
+
+      # Persistent uploaded images
+      - uploads_data:/app/uploads
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+
+  # =========================
+  # React / Vite
+  # =========================
+  ui:
+    build:
+      context: ./LoyaltySaaSUI
+      dockerfile: Dockerfile
+
+    restart: unless-stopped
+
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+      VITE_API_PROXY_TARGET: ${VITE_API_PROXY_TARGET:-http://api:8000}
+
+    ports:
+      - "127.0.0.1:5173:5173"
+
+    volumes:
+      # Hot reload for React/Vite source code
+      - ./LoyaltySaaSUI:/app
+
+      # Keep container node_modules separate
+      - /app/node_modules
+
+    depends_on:
+      api:
+        condition: service_healthy
+
+
+# =========================
+# Named Volumes
+# =========================
+volumes:
+  postgres_data:
+  redis_data:
+  uploads_data:

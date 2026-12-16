@@ -1,0 +1,96 @@
+# =========================
+# Python
+# =========================
+__pycache__
+*.py[cod]
+*.pyo
+*.pyd
+
+.venv
+venv
+env
+
+*.egg-info
+
+
+# =========================
+# Testing & Development
+# =========================
+.pytest_cache
+.coverage
+.coverage.*
+htmlcov
+pytest.ini
+requirements-dev.txt
+tests
+.mypy_cache
+.ruff_cache
+
+
+# =========================
+# Git
+# =========================
+.git
+.gitignore
+
+
+# =========================
+# Environment
+# =========================
+.env
+.env.*
+
+
+# =========================
+# Wallet Credentials
+# =========================
+credentials
+secrets
+apple-certs
+
+*.pem
+*.key
+*.p12
+*.pfx
+*.p8
+*.cer
+*.crt
+*.csr
+
+service-account*.json
+google-wallet-credentials*.json
+
+*.pkpass
+
+
+# =========================
+# Local Storage
+# =========================
+uploads
+backups
+
+*.dump
+*.backup
+*.sqlite
+*.sqlite3
+
+
+# =========================
+# IDE & Editors
+# =========================
+.vscode
+.idea
+
+
+# =========================
+# OS
+# =========================
+.DS_Store
+Thumbs.db
+
+
+# =========================
+# Logs
+# =========================
+logs
+*.log
