@@ -1,59 +1,78 @@
+from dataclasses import dataclass
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import func, select
+from fastapi import Depends
+from fastapi.security import APIKeyCookie
+from sqlalchemy import Select, and_, case, func, or_, select
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import verify_token
-from app.db.db import get_db
-from app.features.admins.model import Admin
-from app.features.admins.schema import AdminResponse
+from app.db.database import get_db
+from app.core.security import TokenClaims, verify_token
+from app.features.auth.cookies import ACCESS_COOKIE
 from app.features.auth.model import AuthSession
+from app.features.auth.sessions import authentication_failed, live_session_conditions
+from app.features.authorization.model import Permission, Role
+from app.features.authorization.service import permission_codes
+from app.features.branches.model import Branch
+from app.features.merchants.model import Merchant
+from app.features.subscriptions.access import covered, require_coverage
+from app.features.users.model import EMPLOYEE_ROLE, USER_PROFILE_COLUMNS, User
+from app.features.users.schema import IdentityResponse
 
-_bearer = HTTPBearer(auto_error=False)
-ADMIN_PROFILE_COLUMNS = (Admin.id, Admin.username, Admin.email, Admin.created_at, Admin.updated_at)
+_access_cookie = APIKeyCookie(name=ACCESS_COOKIE, scheme_name="AccessCookie", auto_error=False)
 
 
-def authentication_failed(detail: str = "Invalid or expired authentication.") -> HTTPException:
-    return HTTPException(
-        status.HTTP_401_UNAUTHORIZED, detail, headers={"WWW-Authenticate": "Bearer"}
-    )
+def _profile_query() -> Select:
+    grants = permission_codes(User.id).with_only_columns(func.array_agg(Permission.code)).correlate(User).scalar_subquery()
+    return select(
+        *USER_PROFILE_COLUMNS, Role.name.label("role"),
+        case((User.role_id == EMPLOYEE_ROLE, grants)).label("permissions"),
+    ).join(Role, Role.id == User.role_id)
 
 
-async def get_current_session(
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+@dataclass(frozen=True)
+class UserSession:
+    claims: TokenClaims
+    profile: IdentityResponse
+
+
+async def load_identity(db: AsyncSession, user_id: UUID) -> IdentityResponse:
+    row = (await db.execute(_profile_query().where(User.id == user_id))).mappings().one()
+    return _identity(row)
+
+
+def _identity(row: RowMapping) -> IdentityResponse:
+    return IdentityResponse.model_validate({**row, "permissions": sorted(row["permissions"] or ())})
+
+
+async def get_active_user(
+    token: Annotated[str | None, Depends(_access_cookie)],
     db: Annotated[AsyncSession, Depends(get_db)],
-) -> tuple[AdminResponse, int]:
-    identity = verify_token(credentials.credentials, "access") if credentials else None
-    if identity is None:
+) -> UserSession:
+    claims = verify_token(token, "access") if token else None
+    if claims is None:
         raise authentication_failed()
 
-    admin_id, session_id = identity
-    try:
-        admin = (await db.execute(
-            select(*ADMIN_PROFILE_COLUMNS)
-            .join(AuthSession, AuthSession.admin_id == Admin.id)
+    async with db.begin():
+        row = (await db.execute(
+            _profile_query().add_columns(case((User.role_id == EMPLOYEE_ROLE, covered(User.merchant_id, User.branch_id)),
+                                              else_=True).label("subscription_access"))
+            .join(AuthSession, AuthSession.user_id == User.id)
+            .outerjoin(Merchant, Merchant.id == User.merchant_id)
+            .outerjoin(Branch, and_(Branch.id == User.branch_id, Branch.merchant_id == User.merchant_id))
             .where(
-                Admin.id == admin_id,
-                AuthSession.id == session_id,
-                AuthSession.revoked_at.is_(None),
-                AuthSession.expires_at > func.statement_timestamp(),
+                User.id == claims.user_id, User.is_active.is_(True), *live_session_conditions(claims),
+                or_(User.merchant_id.is_(None), Merchant.is_active.is_(True)),
+                or_(User.branch_id.is_(None), Branch.is_active.is_(True)),
             )
         )).mappings().one_or_none()
-        if admin is None:
+        if row is None:
             raise authentication_failed()
-        return AdminResponse.model_validate(admin), session_id
-    finally:
-        # Release the auth read transaction before the route reuses this session.
-        await db.rollback()
+        if not row["subscription_access"]:
+            await require_coverage(db, row["merchant_id"], row["branch_id"])
+        return UserSession(claims=claims, profile=_identity(row))
 
 
-CurrentSession = Annotated[tuple[AdminResponse, int], Depends(get_current_session)]
-
-
-async def get_current_admin(session: CurrentSession) -> AdminResponse:
-    return session[0]
-
-
-CurrentAdmin = Annotated[AdminResponse, Depends(get_current_admin)]
+ActiveUser = Annotated[UserSession, Depends(get_active_user)]

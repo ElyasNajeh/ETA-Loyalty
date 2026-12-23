@@ -1,0 +1,495 @@
+import asyncio
+import hashlib
+import json
+import subprocess
+from io import BytesIO
+from time import time
+from uuid import uuid4
+from zipfile import ZipFile
+
+import pytest
+from cryptography.hazmat.primitives.serialization.pkcs7 import load_der_pkcs7_certificates
+from PIL import Image
+from sqlalchemy import event, func, select, update
+
+from app.core.config import settings
+from app.features.audit.model import AuditLog
+from app.features.authorization.registry import CUSTOMERS_VIEW, RoleName
+from app.features.customers.model import Customer
+from app.features.customers.proof import PROOF_COOKIE, _cipher
+from app.features.subscriptions.model import Subscription
+from app.features.subscriptions.transition import process_expirations
+from app.features.wallet import branding
+from app.features.wallet.model import CardDesign, WalletDevice, WalletJob, WalletPass, WalletRegistration
+from app.shared.images import image_path
+
+pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
+APPLE = "/apple-wallet/v1"
+API = "/api/v1"
+DESIGN = f"{API}/my/merchant/card-design"
+CUSTOMERS = f"{API}/my/customers"
+CONSUME = f"{API}/public/customers/recovery/consume"
+
+
+async def enroll(client, branch, phone="+12025550143"):
+    response = await client.post(f"{API}/public/customers/enroll/{branch.registration_code}", json={
+        "full_name": "Wallet Member", "phone": phone,
+    })
+    assert response.status_code == 202, response.text
+
+
+async def issue(client, merchant):
+    return await client.post(f"{API}/public/customers/apple-wallet/{merchant.slug}")
+
+
+def package(response):
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "application/vnd.apple.pkpass"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["content-disposition"] == 'attachment; filename="loyalty.pkpass"'
+    with ZipFile(BytesIO(response.content)) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    return json.loads(files["pass.json"]), files
+
+
+def paths(metadata, device="fixture-device"):
+    pass_type = metadata["passTypeIdentifier"]
+    serial = metadata["serialNumber"]
+    poll = f"{APPLE}/devices/{device}/registrations/{pass_type}"
+    authorization = {"Authorization": f"ApplePass {metadata['authenticationToken']}"}
+    return poll, f"{poll}/{serial}", f"{APPLE}/passes/{pass_type}/{serial}", authorization
+
+
+def image_file(color="cyan", dimensions=(128, 80)):
+    output = BytesIO()
+    Image.new("RGB", dimensions, color).save(output, "PNG")
+    return {"file": ("../../unsafe-name.png", output.getvalue(), "image/png")}
+
+
+async def recovery_link(client, customer_id):
+    result = await client.post(f"{CUSTOMERS}/{customer_id}/recovery-links", json={"identity_verified": True})
+    assert result.status_code == 201, result.text
+    return result.json()["recovery_url"].split("#token=", 1)[1]
+
+
+async def test_subscription_expiration_preserves_apple_protocol_tokens_and_blocks_recovery(
+    wallet_browser, factory, make_tenant, make_user, login,
+):
+    tenant = await make_tenant("Expiring Apple")
+    merchant, branches = tenant
+    owner = await make_user("expiring-apple-owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
+    admin = await make_user("expiring-apple-admin", role=RoleName.SUPER_ADMIN)
+    async with wallet_browser() as member, wallet_browser() as staff, wallet_browser() as platform:
+        await login(staff, owner.username)
+        await login(platform, admin.username)
+        patch = await staff.patch(f"{API}/my/branches/{branches[0].id}",
+                                  json={"latitude": 31.55, "longitude": 35.1, "proximity_enabled": True})
+        assert patch.status_code == 200
+        await enroll(member, branches[0])
+        card, _ = package(await issue(member, merchant))
+        async with factory() as db:
+            customer_id = await db.scalar(select(Customer.id).where(Customer.merchant_id == merchant.id))
+        token = await recovery_link(staff, customer_id)
+        poll, registration, download, auth = paths(card)
+        registered = await member.post(registration, headers=auth, json={"pushToken": "a" * 64})
+        assert registered.status_code == 201
+        previous = await member.get(download, headers=auth)
+        async with factory.begin() as db:
+            await db.execute(update(Subscription).where(Subscription.merchant_id == merchant.id).values(expires_at=func.clock_timestamp()))
+        denied = await issue(member, merchant)
+        assert denied.status_code == 403 and denied.json()["detail"]["code"] == "SUBSCRIPTION_EXPIRED"
+        assert (await member.post(CONSUME, json={"token": token})).status_code == 403
+        restricted, _ = package(await member.get(download, headers={**auth, "If-Modified-Since": previous.headers["last-modified"]}))
+        assert restricted["voided"] and "locations" not in restricted
+        assert restricted["serialNumber"] == card["serialNumber"] and restricted["authenticationToken"] == card["authenticationToken"]
+        assert restricted["barcodes"] == card["barcodes"]
+        async with factory.begin() as db:
+            assert await process_expirations(db) == 1
+        assert (await member.get(poll)).status_code == 200
+        restored = await platform.post(f"{API}/merchants/{merchant.id}/subscription/trial", json={})
+        assert restored.status_code == 201, restored.text
+        recovered, _ = package(await issue(member, merchant))
+        assert recovered["serialNumber"] == card["serialNumber"] and recovered["authenticationToken"] == card["authenticationToken"]
+        assert recovered["locations"] == card["locations"] and not recovered["voided"]
+
+
+async def test_issuance_package_permanent_identity_and_privacy(wallet_browser, wallet_signer, factory, make_tenant, tmp_path):
+    merchant, branches = await make_tenant("Wallet Fixture")
+    foreign, _ = await make_tenant()
+    statements = []
+    engine = factory.kw["bind"].sync_engine
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    async with wallet_browser() as customer, wallet_browser() as duplicate:
+        assert (await issue(customer, merchant)).status_code == 401
+        await enroll(customer, branches[0])
+        await enroll(duplicate, branches[1])
+        assert len(customer.cookies[PROOF_COOKIE]) == len(duplicate.cookies[PROOF_COOKIE])
+        assert (await issue(duplicate, merchant)).status_code == 401
+        assert (await issue(customer, foreign)).status_code == 401
+        first, second = await asyncio.gather(issue(customer, merchant), issue(customer, merchant))
+        metadata, files = package(first)
+        assert package(second)[0] == metadata
+        event.listen(engine, "before_cursor_execute", capture)
+        try:
+            assert package(await issue(customer, merchant))[0] == metadata
+        finally:
+            event.remove(engine, "before_cursor_execute", capture)
+        assert len(statements) == 5
+        print(f"Wallet repeat issuance SQL statements: {len(statements)}")
+        cipher = _cipher()
+        plaintext = cipher.decrypt(customer.cookies[PROOF_COOKIE].encode())
+        expired = cipher.encrypt_at_time(plaintext, int(time()) - settings.CUSTOMER_RECOVERY_TTL_SECONDS - 1).decode()
+        customer.cookies.set(PROOF_COOKIE, expired, path=f"{API}/public/customers")
+        assert (await issue(customer, merchant)).status_code == 401
+        customer.cookies.set(PROOF_COOKIE, "tampered-cookie", path=f"{API}/public/customers")
+        assert (await issue(customer, merchant)).status_code == 401
+    async with factory() as db:
+        wallet_pass = (await db.scalars(select(WalletPass))).one()
+        customer = (await db.scalars(select(Customer))).one()
+        assert wallet_pass.customer_id == customer.id
+        assert wallet_pass.authentication_token != metadata["authenticationToken"]
+        assert wallet_signer.credentials.decrypt_token(wallet_pass.serial_number, wallet_pass.authentication_token) == metadata["authenticationToken"]
+    assert metadata["serialNumber"] == wallet_pass.serial_number
+    assert metadata["passTypeIdentifier"] == settings.APPLE_PASS_TYPE_ID
+    assert metadata["teamIdentifier"] == settings.APPLE_TEAM_ID
+    assert metadata["organizationName"] == "Wallet Fixture"
+    assert metadata["description"] == "Wallet Fixture Card"
+    assert metadata["webServiceURL"] == settings.APPLE_WEB_SERVICE_URL
+    assert metadata["storeCard"]["headerFields"][0]["value"] == 0
+    assert metadata["barcodes"][0]["message"] == customer.loyalty_code
+    assert metadata["barcodes"][0]["format"] == "PKBarcodeFormatQR"
+    assert customer.phone not in files["pass.json"].decode()
+    assert str(customer.id) not in files["pass.json"].decode()
+    assert f"https://frontend.example.test/rewards/{merchant.slug}" in files["pass.json"].decode()
+    assert "10 ILS" in files["pass.json"].decode()
+    assert set(files) == {"pass.json", "manifest.json", "signature", "icon.png", "icon@2x.png", "icon@3x.png"}
+    for scale, suffix in enumerate(("", "@2x", "@3x"), 1):
+        with Image.open(BytesIO(files[f"icon{suffix}.png"])) as icon:
+            assert icon.size == (29 * scale, 29 * scale)
+    manifest = json.loads(files["manifest.json"])
+    assert manifest == {name: hashlib.sha1(payload, usedforsecurity=False).hexdigest()
+                        for name, payload in files.items() if name not in {"manifest.json", "signature"}}
+    certificates = load_der_pkcs7_certificates(files["signature"])
+    assert set(certificates) == {wallet_signer.credentials.certificate, wallet_signer.credentials.intermediate}
+    for name, value in (("root.pem", wallet_signer.root_pem), ("manifest", files["manifest.json"]), ("signature", files["signature"])):
+        (tmp_path / name).write_bytes(value)
+    verified = subprocess.run(
+        ["openssl", "cms", "-verify", "-binary", "-inform", "DER", "-purpose", "any",
+         "-CAfile", str(tmp_path / "root.pem"), "-content", str(tmp_path / "manifest"), "-in", str(tmp_path / "signature")],
+        capture_output=True, timeout=10, check=False,
+    )
+    assert verified.returncode == 0, verified.stderr.decode()
+    assert verified.stdout == files["manifest.json"]
+
+
+async def test_apple_wallet_localization_preserves_identity_and_queues_arabic_only_edits(
+    wallet_browser, factory, make_tenant, make_user, login,
+):
+    tenant = await make_tenant("Legacy Card Shop")
+    merchant, branches = tenant
+    await make_user("localized-owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
+    async with wallet_browser() as customer, wallet_browser() as owner:
+        assert (await login(owner, "localized-owner")).status_code == 200
+        await enroll(customer, branches[0])
+        original, original_files = package(await issue(customer, merchant))
+        assert not any("pass.strings" in path for path in original_files)
+        assert (await owner.patch(DESIGN, json={"card_title_ar": "بطاقة"})).status_code == 422
+        title = {"card_title_ar": 'بطاقة "الولاء"', "card_title_en": "Loyalty Card"}
+        assert (await owner.patch(DESIGN, json=title)).status_code == 200
+        merchant_fields = {
+            "name_ar": "متجر الولاء", "name_en": "Loyalty Shop",
+            "description_ar": "وصف\nالمتجر", "description_en": "Shop details",
+        }
+        assert (await owner.patch(f"{API}/my/merchant", json=merchant_fields)).status_code == 200
+        first, files = package(await issue(customer, merchant))
+        assert first["description"] == "wallet.card_title"
+        assert first["organizationName"] == first["logoText"] == "wallet.merchant_name"
+        assert first["storeCard"]["primaryFields"][0]["value"] == "wallet.card_title"
+        assert 'بطاقة \\"الولاء\\"' in files["ar.lproj/pass.strings"].decode("utf-16")
+        assert 'وصف\\nالمتجر' in files["ar.lproj/pass.strings"].decode("utf-16")
+        assert '"wallet.card_title" = "Loyalty Card";' in files["en.lproj/pass.strings"].decode("utf-16")
+        assert '"wallet.merchant_name" = "Loyalty Shop";' in files["en.lproj/pass.strings"].decode("utf-16")
+        manifest = json.loads(files["manifest.json"])
+        for path in ("ar.lproj/pass.strings", "en.lproj/pass.strings"):
+            assert manifest[path] == hashlib.sha1(files[path], usedforsecurity=False).hexdigest()
+        async with factory() as db:
+            first_tag = await db.scalar(select(WalletPass.update_tag))
+        assert (await owner.patch(DESIGN, json={"card_title_ar": "بطاقة جديدة"})).status_code == 200
+        second, files = package(await issue(customer, merchant))
+        assert "بطاقة جديدة" in files["ar.lproj/pass.strings"].decode("utf-16")
+        for key in ("serialNumber", "authenticationToken", "barcodes"):
+            assert second[key] == first[key] == original[key]
+        async with factory() as db:
+            assert await db.scalar(select(WalletPass.update_tag)) > first_tag
+            assert await db.scalar(select(func.count()).select_from(WalletJob)) == 1
+
+
+async def test_device_protocol_and_shared_registrations(wallet_browser, factory, make_tenant, caplog):
+    merchant, branches = await make_tenant()
+    other, other_branches = await make_tenant()
+    async with wallet_browser() as one, wallet_browser() as two, wallet_browser() as apple:
+        await enroll(one, branches[0])
+        await enroll(two, other_branches[0])
+        snapshot = await issue(one, merchant)
+        first, _ = package(snapshot)
+        second, _ = package(await issue(two, other))
+        poll, registration, download, auth = paths(first)
+        _, registration_two, _, auth_two = paths(second)
+        _, another_device, _, _ = paths(first, "second-fixture-device")
+        assert (await apple.get(poll)).status_code == 204
+        assert (await apple.post(registration, json={"pushToken": "ab" * 32})).status_code == 401
+        assert (await apple.post(registration, json={"pushToken": "invalid"}, headers=auth)).status_code == 400
+        assert (await apple.get(download.replace(first["passTypeIdentifier"], "pass.invalid.type"), headers=auth)).status_code == 401
+        assert (await apple.get(download.replace(first["serialNumber"], "a" * 32), headers=auth)).status_code == 401
+        assert (await apple.get(download, headers=auth_two)).status_code == 401
+        engine = factory.kw["bind"].sync_engine
+        statements = []
+
+        def capture(conn, cursor, statement, parameters, context, executemany):
+            statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", capture)
+        try:
+            measured = await apple.post(registration, json={"pushToken": "ab" * 32}, headers=auth)
+            assert measured.status_code == 201
+            assert len(statements) == 5
+            print(f"Wallet first device registration SQL statements: {len(statements)}")
+            statements.clear()
+            assert (await apple.get(poll)).json()["serialNumbers"] == [first["serialNumber"]]
+            assert len(statements) == 1
+            print(f"Wallet updated-serial polling SQL statements: {len(statements)}")
+        finally:
+            event.remove(engine, "before_cursor_execute", capture)
+        assert (await apple.delete(registration, headers=auth)).status_code == 200
+        responses = await asyncio.gather(*[
+            apple.post(registration, json={"pushToken": "ab" * 32}, headers=auth) for _ in range(2)
+        ])
+        assert sorted(response.status_code for response in responses) == [200, 201]
+        assert (await apple.post(registration_two, json={"pushToken": "cd" * 32}, headers=auth_two)).status_code == 201
+        assert (await apple.post(another_device, json={"pushToken": "ef" * 32}, headers=auth)).status_code == 201
+        async with factory() as db:
+            devices = list(await db.scalars(select(WalletDevice)))
+            assert {device.push_token for device in devices} == {"cd" * 32, "ef" * 32}
+            assert len(list(await db.scalars(select(WalletRegistration)))) == 3
+        updates = (await apple.get(poll)).json()
+        assert set(updates["serialNumbers"]) == {first["serialNumber"], second["serialNumber"]}
+        assert (await apple.get(poll, params={"passesUpdatedSince": updates["lastUpdated"]})).status_code == 204
+        assert (await apple.get(poll, params={"passesUpdatedSince": str(2**63)})).status_code == 400
+        assert (await apple.get(download, headers={**auth, "If-Modified-Since": snapshot.headers["last-modified"]})).status_code == 304
+        assert (await apple.get(download, headers={**auth, "If-Modified-Since": "invalid"})).status_code == 200
+        assert (await apple.post(f"{APPLE}/log", json={"logs": [auth["Authorization"], "ef" * 32]})).status_code == 200
+        assert (await apple.post(f"{APPLE}/log", json={"logs": ["x" * 1025]})).status_code == 400
+        assert (await apple.post(f"{APPLE}/log", content=b"x" * 65537)).status_code == 413
+        assert auth["Authorization"] not in caplog.text and "ef" * 32 not in caplog.text
+        for _ in range(2):
+            assert (await apple.delete(registration, headers=auth)).status_code == 200
+        current = (await apple.get(poll)).json()
+        assert current["serialNumbers"] == [second["serialNumber"]]
+        assert (await apple.delete(registration_two, headers=auth_two)).status_code == 200
+        assert (await apple.delete(another_device, headers=auth)).status_code == 200
+        race_poll, first_race, _, _ = paths(first, "registration-cleanup-race")
+        _, second_race, _, _ = paths(second, "registration-cleanup-race")
+        assert (await apple.post(first_race, json={"pushToken": "1a" * 32}, headers=auth)).status_code == 201
+        removed, added = await asyncio.gather(
+            apple.delete(first_race, headers=auth),
+            apple.post(second_race, json={"pushToken": "2b" * 32}, headers=auth_two),
+        )
+        assert removed.status_code == 200 and added.status_code == 201
+        assert (await apple.get(race_poll)).json()["serialNumbers"] == [second["serialNumber"]]
+        assert (await apple.delete(second_race, headers=auth_two)).status_code == 200
+    async with factory() as db:
+        assert not list(await db.scalars(select(WalletDevice)))
+        assert len(list(await db.scalars(select(WalletPass)))) == 2
+
+
+async def test_branding_public_rewards_support_and_rollback(
+    wallet_browser, factory, make_tenant, make_user, login, monkeypatch, tmp_path,
+):
+    tenant = await make_tenant("Branding Shop")
+    merchant, branches = tenant
+    other = await make_tenant()
+    await make_user("wallet-owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
+    await make_user("wallet-other", role=RoleName.MERCHANT_OWNER, tenant=other)
+    await make_user("wallet-admin", role=RoleName.SUPER_ADMIN)
+    employee = await make_user("wallet-clerk", tenant=tenant)
+    strip = f"{DESIGN}/strip-image"
+    async with (
+        wallet_browser() as owner, wallet_browser() as foreign, wallet_browser() as support,
+        wallet_browser() as clerk, wallet_browser() as customer,
+    ):
+        for client, username in zip((owner, foreign, support, clerk),
+                                    ("wallet-owner", "wallet-other", "wallet-admin", "wallet-clerk"), strict=True):
+            assert (await login(client, username)).status_code == 200
+        assert (await owner.get(DESIGN)).json()["card_title"] == "Branding Shop Card"
+        assert (await clerk.patch(DESIGN, json={"card_title_ar": "بطاقة المكافآت", "card_title_en": "Forbidden"})).status_code == 403
+        for changes in ({"label_color": "bad"}, {"card_title_en": " "}, {"card_title_en": "X" * 81}, {"card_title_en": None}):
+            assert (await owner.patch(DESIGN, json=changes)).status_code == 422
+        await enroll(customer, branches[0])
+        metadata, _ = package(await issue(customer, merchant))
+        async with factory() as db:
+            customer_id = (await db.scalars(select(WalletPass.customer_id))).one()
+        assert (await owner.patch(DESIGN, json={"card_title_ar": "بطاقة المكافآت", "card_title_en": "Rewards Card", "foreground_color": "#aBc123"})).status_code == 200
+        assert (await owner.put(strip, files={"file": ("bad.png", b"definitely not PNG", "image/png")})).status_code == 422
+        assert (await owner.put(strip, files=image_file(dimensions=(4097, 1)))).status_code == 422
+        assert (await owner.put(strip, files={"file": ("huge.png", b"x" * (4 * 1024 * 1024 + 1))})).status_code == 413
+        assert (await owner.put(strip, files=image_file())).status_code == 200
+        assert (await owner.put(f"{API}/my/merchant/logo", files=image_file("red"))).status_code == 200
+        assert (await foreign.get(strip)).status_code == 404
+        assert (await support.get(f"{API}/merchants/{merchant.id}/card-design")).json()["card_title"] == "Rewards Card"
+        assert (await support.get(f"{API}/merchants/{merchant.id}/card-design/strip-image")).status_code == 200
+        assert (await owner.get(f"{CUSTOMERS}/{customer_id}/wallet")).json()["device_registration_reported"] is False
+        assert (await clerk.get(f"{CUSTOMERS}/{customer_id}/wallet")).status_code == 403
+        assert (await owner.put(f"{API}/my/employees/{employee.id}/permissions", json={"permissions": [CUSTOMERS_VIEW]})).status_code == 200
+        assert (await clerk.get(f"{CUSTOMERS}/{customer_id}/wallet")).status_code == 200
+        assert (await foreign.get(f"{CUSTOMERS}/{customer_id}/wallet")).status_code == 404
+        assert (await support.get(f"{API}/merchants/{merchant.id}/customers/{customer_id}/wallet")).status_code == 200
+        async with factory() as db:
+            job = (await db.scalars(select(WalletJob))).one()
+            assert job.pass_id == (await db.scalars(select(WalletPass.id))).one()
+            before = (await db.scalars(select(CardDesign.strip_image_path).where(CardDesign.merchant_id == merchant.id))).one()
+        assert (await owner.put(strip, files=image_file("green"))).status_code == 200
+        assert not image_path("wallet-strips", merchant.id, before).exists()
+        metadata_now, files = package(await issue(customer, merchant))
+        assert metadata_now["serialNumber"] == metadata["serialNumber"]
+        assert metadata_now["foregroundColor"] == "rgb(171, 193, 35)"
+        assert "strip@3x.png" in files and "logo@3x.png" in files
+        with Image.open(BytesIO(files["strip@3x.png"])) as generated:
+            assert generated.size == (1125, 369)
+        with Image.open(BytesIO(files["logo.png"])) as generated:
+            assert generated.getpixel((10, 10))[:3] == (255, 0, 0)
+        original = (await owner.get(strip)).content
+        with monkeypatch.context() as scoped:
+            def fail(*_args, **_kwargs):
+                raise RuntimeError("simulated audit failure")
+            scoped.setattr(branding, "_audit", fail)
+            assert (await owner.put(strip, files=image_file("orange"))).status_code == 500
+        assert (await owner.get(strip)).content == original
+        assert len(list((tmp_path / "uploads" / "wallet-strips" / merchant.id.hex).glob("*.png"))) == 1
+        assert (await owner.delete(strip)).status_code == 204
+        assert (await owner.get(strip)).status_code == 404
+
+        rewards_path = f"{API}/my/rewards"
+        reward = (await owner.post(rewards_path, json={"name_ar": "اسم تجريبي", "name_en": "Public reward", "reward_type": "FREE_ITEM", "points_required": 1})).json()
+        assert (await owner.put(f"{rewards_path}/{reward['id']}/image", files=image_file())).status_code == 200
+        await owner.post(rewards_path, json={"name_ar": "اسم تجريبي", "name_en": "Hidden", "reward_type": "CUSTOM", "points_required": 3, "is_active": False})
+        public_path = f"{API}/public/merchants/{merchant.slug}/rewards"
+        listing = (await customer.get(public_path, params={"page_size": 1})).json()
+        assert listing["total"] == 1 and len(listing["items"]) == 1
+        item = listing["items"][0]
+        assert item["name"] == "Public reward" and "id" not in item and "merchant_id" not in item
+        assert (await customer.get(item["image_url"])).status_code == 200
+        assert (await customer.get(item["image_url"].replace(merchant.slug, other[0].slug))).status_code == 404
+        assert (await owner.patch(f"{rewards_path}/{reward['id']}", json={"is_active": False})).status_code == 200
+        assert (await customer.get(item["image_url"])).status_code == 404
+    async with factory() as db:
+        actions = set(await db.scalars(select(AuditLog.action)))
+        assert {"wallet_design.support_view", "wallet_design.support_strip", "wallet_pass.support_view",
+                "wallet_design.updated", "wallet_design.strip_replaced", "wallet_design.strip_removed"} <= actions
+
+
+async def test_real_loyalty_operations_and_reactivation_preserve_pass(wallet_browser, factory, make_tenant, make_user, login):
+    tenant = await make_tenant("Loyalty Wallet")
+    merchant, branches = tenant
+    await make_user("wallet-owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
+    await make_user("wallet-platform", role=RoleName.SUPER_ADMIN)
+    loyalty = f"{API}/my/loyalty"
+    merchant_status = f"{API}/merchants/{merchant.id}/status"
+    async with wallet_browser() as staff, wallet_browser() as admin, wallet_browser() as member:
+        assert (await login(staff, "wallet-owner")).status_code == 200
+        assert (await login(admin, "wallet-platform")).status_code == 200
+        await enroll(member, branches[0])
+        initial = await issue(member, merchant)
+        metadata, _ = package(initial)
+        poll, registration, download, auth = paths(metadata)
+        assert (await member.post(registration, json={"pushToken": "ab" * 32}, headers=auth)).status_code == 201
+        async with factory() as db:
+            pass_id, customer_id = (await db.execute(select(WalletPass.id, WalletPass.customer_id))).one()
+
+        async def tag():
+            async with factory() as db:
+                return await db.scalar(select(WalletPass.update_tag).where(WalletPass.id == pass_id))
+
+        async def balance():
+            data, _ = package(await member.get(download, headers=auth))
+            return data["storeCard"]["headerFields"][0]["value"]
+
+        old_tag = await tag()
+        data = {"customer_id": str(customer_id), "branch_id": str(branches[0].id), "purchase_amount": "100"}
+        preview = (await staff.post(f"{loyalty}/earn/preview", json=data)).json()
+        payload = {**data, "settings_version": preview["settings_version"], "expected_balance_before": preview["balance_before"],
+                   "idempotency_key": str(uuid4())}
+        earning = await staff.post(f"{loyalty}/transactions", json=payload)
+        assert earning.status_code == 201, earning.text
+        assert await balance() == 10 and await tag() > old_tag
+        earned_tag = await tag()
+        assert (await staff.post(f"{loyalty}/transactions", json=payload)).status_code == 201
+        assert await tag() == earned_tag
+        assert (await staff.post(f"{loyalty}/transactions", json={**payload, "purchase_amount": "-5"})).status_code == 422
+        assert await tag() == earned_tag
+
+        rewards = f"{API}/my/rewards"
+        reward = (await staff.post(rewards, json={"name_ar": "اسم تجريبي", "name_en": "Coffee", "reward_type": "FREE_ITEM", "points_required": 6})).json()
+        select_reward = {"customer_id": str(customer_id), "branch_id": str(branches[0].id), "reward_id": reward["id"]}
+        quote = (await staff.post(f"{rewards}/redemptions/preview", json=select_reward)).json()
+        redemption = await staff.post(f"{rewards}/redemptions", json={
+            **select_reward, **{key: quote[key] for key in ("settings_version", "reward_revision", "balance_revision")},
+            "idempotency_key": str(uuid4()),
+        })
+        assert redemption.status_code == 201, redemption.text
+        assert await balance() == 4 and await tag() > earned_tag
+        redeemed_tag = await tag()
+        for transaction, expected in ((redemption, 10), (earning, 0)):
+            reverse = await staff.post(f"{loyalty}/transactions/{transaction.json()['id']}/reversals", json={
+                "branch_id": str(branches[0].id), "reason": "Wallet fixture reversal", "idempotency_key": str(uuid4()),
+                **({"benefit_reversed_confirmed": True} if transaction is redemption else {}),
+            })
+            assert reverse.status_code == 201, reverse.text
+            assert await balance() == expected
+        assert await tag() > redeemed_tag
+        assert (await member.get(download, headers={**auth, "If-Modified-Since": initial.headers["last-modified"]})).status_code == 200
+        changed_tag = await tag()
+        assert (await staff.patch(f"{loyalty}/settings", json={"allow_cross_branch_redemption": False})).status_code == 200
+        assert await tag() == changed_tag
+        assert (await staff.patch(f"{loyalty}/settings", json={"points_per_rule": 3})).status_code == 200
+        assert await tag() > changed_tag
+        assert (await staff.patch(f"{CUSTOMERS}/{customer_id}", json={"full_name": "Updated Member"})).status_code == 200
+        assert package(await member.get(download, headers=auth))[0]["storeCard"]["secondaryFields"][0]["value"] == "Updated Member"
+
+        assert (await member.post(CONSUME, json={"token": await recovery_link(staff, customer_id)})).status_code == 204
+        assert (await staff.patch(f"{CUSTOMERS}/{customer_id}", json={"phone": "+12025550144"})).status_code == 200
+        assert (await issue(member, merchant)).status_code == 401
+        assert (await member.post(CONSUME, json={"token": await recovery_link(staff, customer_id)})).status_code == 204
+        code = await recovery_link(staff, customer_id)
+        for active in (False, True):
+            result = await staff.put(f"{CUSTOMERS}/{customer_id}/status", json={"is_active": active})
+            assert result.status_code == 200
+            assert package(await member.get(download, headers=auth))[0]["voided"] is not active
+            assert (await issue(member, merchant)).status_code == 401
+        assert (await member.post(CONSUME, json={"token": code})).status_code == 401
+        assert (await member.post(CONSUME, json={"token": await recovery_link(staff, customer_id)})).status_code == 204
+        old_proof = member.cookies[PROOF_COOKIE]
+        code = await recovery_link(staff, customer_id)
+        for active in (False, True):
+            assert (await admin.put(merchant_status, json={"is_active": active})).status_code == 200
+            assert package(await member.get(download, headers=auth))[0]["voided"] is not active
+            assert (await issue(member, merchant)).status_code == 401
+        assert member.cookies[PROOF_COOKIE] == old_proof
+        assert (await member.post(CONSUME, json={"token": code})).status_code == 401
+        assert (await login(staff, "wallet-owner")).status_code == 200
+        assert (await member.post(CONSUME, json={"token": await recovery_link(staff, customer_id)})).status_code == 204
+        reissued, _ = package(await issue(member, merchant))
+        assert reissued["serialNumber"] == metadata["serialNumber"]
+        assert reissued["authenticationToken"] == metadata["authenticationToken"]
+        assert reissued["barcodes"] == metadata["barcodes"]
+        changed_tag = await tag()
+        branch_status = f"{API}/merchants/{merchant.id}/branches/{branches[0].id}/status"
+        assert (await admin.put(branch_status, json={"is_active": False})).status_code == 200
+        assert await tag() == changed_tag
+        assert package(await member.get(download, headers=auth))[0]["voided"] is False
+        assert (await member.get(poll)).json()["serialNumbers"] == [metadata["serialNumber"]]
+        assert (await staff.get(f"{CUSTOMERS}/{customer_id}/wallet")).json()["device_registration_reported"] is True
+    async with factory() as db:
+        assert len(list(await db.scalars(select(WalletJob)))) == 1

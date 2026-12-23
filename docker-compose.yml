@@ -15,7 +15,7 @@ services:
       POSTGRES_DB: ${DATABASE_NAME:?DATABASE_NAME is required}
 
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
 
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -57,7 +57,7 @@ services:
       ADMINER_DEFAULT_SERVER: postgres
 
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${ADMINER_HOST_PORT:-8080}:8080"
 
     depends_on:
       postgres:
@@ -75,10 +75,10 @@ services:
     restart: unless-stopped
 
     env_file:
-      - .env
+      - ${LOYALTYSAAS_DEV_ENV_FILE:-.env}
 
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
 
     volumes:
       # Hot reload for FastAPI source code
@@ -86,6 +86,8 @@ services:
 
       # Alembic migrations
       - ./LoyaltySaaSAPI/alembic:/app/alembic
+      - ./LoyaltySaaSAPI/tests:/app/tests:ro
+      - ./LoyaltySaaSAPI/pytest.ini:/app/pytest.ini:ro
 
       # Persistent uploaded images
       - uploads_data:/app/uploads
@@ -96,6 +98,23 @@ services:
       redis:
         condition: service_healthy
 
+
+  wallet-worker:
+    profiles: ["wallet"]
+    image: ${COMPOSE_PROJECT_NAME}-api
+    pull_policy: never
+    env_file:
+      - ${LOYALTYSAAS_DEV_ENV_FILE:-.env}
+    command: ["python", "-m", "app.features.wallet.worker"]
+    restart: "on-failure:5"
+    stop_grace_period: 90s
+    healthcheck:
+      disable: true
+    volumes:
+      - ./LoyaltySaaSAPI/app:/app/app:ro
+    depends_on:
+      api:
+        condition: service_healthy
 
   # =========================
   # React / Vite
@@ -108,11 +127,11 @@ services:
     restart: unless-stopped
 
     environment:
-      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+      VITE_API_URL: ${VITE_API_URL:-/api/v1}
       VITE_API_PROXY_TARGET: ${VITE_API_PROXY_TARGET:-http://api:8000}
 
     ports:
-      - "127.0.0.1:5173:5173"
+      - "127.0.0.1:${UI_HOST_PORT:-5173}:5173"
 
     volumes:
       # Hot reload for React/Vite source code

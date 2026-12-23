@@ -1,0 +1,113 @@
+from datetime import datetime
+from typing import Annotated, Literal, Self
+from uuid import UUID
+
+from pydantic import AfterValidator, BeforeValidator, ConfigDict, Field, StringConstraints, model_validator
+
+from app.shared.bilingual import Language, blank_as_none, validate_optional_pairs
+from app.shared.fields import Name, Phone, StrictBool, StrictInput, multiline_text, no_control_characters
+from app.shared.pagination import ListFilters
+
+DEFAULT_PROXIMITY_RADIUS = 100
+
+
+Latitude = Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)]
+Longitude = Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
+Radius = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
+Address = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
+                    AfterValidator(multiline_text)]
+ProximityMessage = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000),
+                             AfterValidator(no_control_characters)]
+OptionalMessage = Annotated[ProximityMessage | None, BeforeValidator(blank_as_none)]
+Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+ClockTime = Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
+
+
+class OpeningInterval(StrictInput):
+    opens: ClockTime
+    closes: ClockTime
+
+    @model_validator(mode="after")
+    def distinct_times(self) -> Self:
+        if self.opens == self.closes:
+            raise ValueError("Opening and closing times must be different.")
+        return self
+
+
+WorkingHours = dict[Weekday, list[OpeningInterval]]
+
+
+class BranchDetails(StrictInput):
+    phone: Phone | None = None
+    latitude: Latitude | None = None
+    longitude: Longitude | None = None
+    proximity_enabled: StrictBool = False
+    proximity_radius: Radius | None = DEFAULT_PROXIMITY_RADIUS
+    working_hours: WorkingHours | None = None
+
+    @model_validator(mode="after")
+    def proximity_configuration(self) -> Self:
+        if self.proximity_enabled and (self.latitude is None or self.longitude is None):
+            raise ValueError("Enabled proximity requires latitude and longitude.")
+        return self
+
+
+class BranchCreate(BranchDetails):
+    name_ar: Name
+    name_en: Name
+    address_ar: Address
+    address_en: Address
+    proximity_message_ar: OptionalMessage = None
+    proximity_message_en: OptionalMessage = None
+
+    @model_validator(mode="after")
+    def proximity_message_pair(self) -> Self:
+        validate_optional_pairs(self, ("proximity_message",))
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Provide both latitude and longitude, or omit both.")
+        return self
+
+
+class BranchUpdate(StrictInput):
+    name_ar: Name | None = None
+    name_en: Name | None = None
+    address_ar: Address | None = None
+    address_en: Address | None = None
+    phone: Phone | None = None
+    latitude: Latitude | None = None
+    longitude: Longitude | None = None
+    proximity_enabled: StrictBool | None = None
+    proximity_radius: Radius | None = None
+    proximity_message_ar: OptionalMessage = None
+    proximity_message_en: OptionalMessage = None
+    working_hours: WorkingHours | None = None
+
+    @model_validator(mode="after")
+    def required_fields(self) -> Self:
+        if not self.model_fields_set or ("proximity_enabled" in self.model_fields_set and self.proximity_enabled is None):
+            raise ValueError("Provide changes and keep required branch fields non-null.")
+        return self
+
+
+class BranchResponse(BranchDetails):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    merchant_id: UUID
+    name: str
+    name_ar: str | None
+    name_en: str | None
+    address: str
+    address_ar: str | None
+    address_en: str | None
+    proximity_message: str | None
+    proximity_message_ar: str | None
+    proximity_message_en: str | None
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class BranchFilters(ListFilters):
+    sort_by: Literal["name", "created_at"] = "created_at"
+    sort_language: Language | None = None

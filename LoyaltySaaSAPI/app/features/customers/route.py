@@ -1,0 +1,139 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Response
+from redis.asyncio import Redis
+
+from app.db.database import DB
+from app.core.redis import get_redis
+from app.features.auth.cookies import require_trusted_origin
+from app.features.auth.dependency import ActiveUser, UserSession
+from app.features.authorization.dependency import require_roles
+from app.features.authorization.registry import CUSTOMERS_VIEW, LOYALTY_EARN, LOYALTY_TRANSACTIONS_VIEW, REWARDS_REDEEM, RoleName
+from app.features.authorization.staff import staff_scope
+from app.features.customers import enrollment, recovery, service
+from app.features.customers.proof import set_customer_proof
+from app.features.customers.rate_limit import public_limit
+from app.features.customers.schema import (
+    CustomerCount, CustomerDetail, CustomerFilters, CustomerPatch, CustomerResponse, EnrollmentAccepted,
+    EnrollmentInput, EnrollmentPage, ManualRegistration, RecoveryConsume, RecoveryIssue, RecoveryLink, RegistrationCode,
+    RegistrationLink,
+)
+from app.features.users.schema import UserStatus
+from app.shared.pagination import Page, PageSize, PaginatedResponse
+
+_STAFF = require_roles(RoleName.MERCHANT_OWNER, RoleName.EMPLOYEE)
+_PLATFORM = require_roles(RoleName.SUPER_ADMIN)
+SupportAdmin = Annotated[UserSession, Depends(_PLATFORM)]
+WRITE = [Depends(require_trusted_origin)]
+
+staff_router = APIRouter(prefix="/my/customers", tags=["Customers"], dependencies=[Depends(_STAFF)])
+support_router = APIRouter(prefix="/merchants/{merchant_id}/customers", tags=["Customer Support"])
+public_router = APIRouter(prefix="/public/customers", tags=["Public Enrollment"])
+registration_router = APIRouter(
+    prefix="/my/branches/{branch_id}/registration", tags=["Customer Registration"], dependencies=[Depends(_STAFF)],
+)
+
+
+@staff_router.get("")
+async def list_customers(
+    filters: Annotated[CustomerFilters, Query()], actor: ActiveUser, db: DB,
+) -> PaginatedResponse[CustomerResponse]:
+    staff = staff_scope(actor, CUSTOMERS_VIEW)
+    return await service.list_customers(db, staff.merchant_id, filters)
+
+
+@staff_router.get("/{customer_id}")
+async def get_customer(
+    customer_id: UUID, actor: ActiveUser, db: DB, history_page: Page = 1, history_page_size: PageSize = 20,
+    redemption_branch_id: UUID | None = None, redemption_page: Page = 1, redemption_page_size: PageSize = 20,
+) -> CustomerDetail:
+    staff = staff_scope(actor, CUSTOMERS_VIEW)
+    owner = actor.profile.role == RoleName.MERCHANT_OWNER
+    return await service.customer_detail(
+        db, staff.merchant_id, customer_id, branch_id=staff.branch_id, page=history_page, page_size=history_page_size,
+        include_loyalty=owner or LOYALTY_TRANSACTIONS_VIEW in actor.profile.permissions,
+        reveal_code=owner or bool({LOYALTY_EARN, REWARDS_REDEEM}.intersection(actor.profile.permissions)),
+        redemption_branch_id=redemption_branch_id, redemption_page=redemption_page, redemption_page_size=redemption_page_size,
+    )
+
+
+@staff_router.post("", status_code=201, dependencies=WRITE)
+async def register_customer(data: ManualRegistration, actor: ActiveUser, db: DB) -> CustomerResponse:
+    return await service.manual_registration(db, actor, data)
+
+
+@staff_router.patch("/{customer_id}", dependencies=WRITE)
+async def patch_customer(customer_id: UUID, data: CustomerPatch, actor: ActiveUser, db: DB) -> CustomerResponse:
+    return await service.update_customer(db, actor, customer_id, data)
+
+
+@staff_router.put("/{customer_id}/status", dependencies=WRITE)
+async def set_customer_status(customer_id: UUID, data: UserStatus, actor: ActiveUser, db: DB) -> CustomerResponse:
+    return await service.change_status(db, actor, customer_id, data.is_active)
+
+
+@staff_router.post("/{customer_id}/recovery-links", status_code=201, dependencies=WRITE)
+async def issue_recovery_link(customer_id: UUID, data: RecoveryIssue, actor: ActiveUser, db: DB) -> RecoveryLink:
+    """Issue a one-time link after the merchant has verified the customer's identity."""
+    return await recovery.issue_recovery_link(db, actor, customer_id)
+
+
+@support_router.get("")
+async def support_list(
+    merchant_id: UUID, filters: Annotated[CustomerFilters, Query()], admin: SupportAdmin, db: DB,
+) -> PaginatedResponse[CustomerResponse]:
+    return await service.support_list(db, admin, merchant_id, filters)
+
+
+@support_router.get("/count")
+async def support_count(
+    merchant_id: UUID, db: DB, admin: SupportAdmin, registration_branch_id: UUID | None = None,
+) -> CustomerCount:
+    return await service.support_count(db, admin, merchant_id, registration_branch_id)
+
+
+@support_router.get("/{customer_id}")
+async def support_detail(
+    merchant_id: UUID, customer_id: UUID, admin: SupportAdmin, db: DB,
+    history_page: Page = 1, history_page_size: PageSize = 20,
+    redemption_branch_id: UUID | None = None, redemption_page: Page = 1, redemption_page_size: PageSize = 20,
+) -> CustomerDetail:
+    return await service.customer_detail(
+        db, merchant_id, customer_id, include_loyalty=True, support_actor_id=admin.profile.id,
+        page=history_page, page_size=history_page_size, redemption_branch_id=redemption_branch_id,
+        redemption_page=redemption_page, redemption_page_size=redemption_page_size,
+    )
+
+
+@registration_router.get("")
+async def registration_link(branch_id: UUID, actor: ActiveUser, db: DB) -> RegistrationLink:
+    return await enrollment.registration_link(db, actor, branch_id)
+
+
+@public_router.get("/enroll/{code}", dependencies=[Depends(public_limit("enrollment_page"))])
+async def enrollment_info(code: RegistrationCode, db: DB) -> EnrollmentPage:
+    return await enrollment.enrollment_page(db, code)
+
+
+@public_router.post(
+    "/enroll/{code}", status_code=202, dependencies=[Depends(public_limit("enrollment_submit")), *WRITE],
+)
+async def submit_enrollment(
+    code: RegistrationCode, data: EnrollmentInput, response: Response, db: DB,
+    redis: Annotated[Redis, Depends(get_redis)],
+) -> EnrollmentAccepted:
+    """Accept a registration without disclosing whether the phone is already enrolled."""
+    customer, version = await enrollment.enroll(db, redis, code, data)
+    set_customer_proof(response, customer, version)
+    return EnrollmentAccepted()
+
+
+@public_router.post(
+    "/recovery/consume", status_code=204, dependencies=[Depends(public_limit("recovery_consume")), *WRITE],
+)
+async def consume_recovery(data: RecoveryConsume, db: DB) -> Response:
+    customer, version = await recovery.consume_recovery_link(db, data.token.get_secret_value())
+    response = Response(status_code=204)
+    set_customer_proof(response, customer, version)
+    return response

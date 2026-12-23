@@ -1,3 +1,5 @@
+-c constraints.txt
+
 # =========================
 # FastAPI
 # =========================
@@ -25,7 +27,9 @@ email-validator==2.4.0
 # Authentication & Security
 # =========================
 PyJWT==2.15.1
-argon2-cffi
+argon2-cffi==25.1.0
+phonenumbers==9.0.45
+anyio==4.16.0
 
 
 # =========================
@@ -38,30 +42,19 @@ redis==8.2.0
 # File Uploads & Images
 # =========================
 python-multipart==0.0.32
-Pillow
+Pillow==13.0.0
 
 
 # =========================
-# Apple Wallet
+# Cryptography
 # =========================
-cryptography
-httpx[http2]
-
-
-# =========================
-# Google Wallet
-# =========================
-google-auth
-requests
+cryptography==50.0.2
+httpx[http2]==0.28.1
+google-auth[urllib3]==2.63.7
+urllib3==2.8.1
 
 
 # =========================
 # QR Codes
 # =========================
-qrcode[pil]
-
-
-# =========================
-# Timezone
-# =========================
-tzdata==2026.6
+qrcode[pil]==8.2

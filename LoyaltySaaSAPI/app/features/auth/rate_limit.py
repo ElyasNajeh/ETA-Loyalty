@@ -1,16 +1,18 @@
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
-from fastapi import HTTPException, Request, status
+from fastapi import HTTPException, status
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from app.core.config import settings
+from app.core.logging import log_event
 from app.core.security import hash_token
 
-_KEY_PREFIX = "flock360:login"
+_KEY_PREFIX = f"loyaltysaas:{settings.APP_ENV}:auth:login"
 
 # KEYS are IP/account leases, failure counters, then block keys in the same order.
 _LOGIN_SCRIPT = """
@@ -59,10 +61,6 @@ return retry_after()
 """
 
 
-def get_login_redis(request: Request) -> Redis:
-    return request.app.state.login_redis
-
-
 def _unavailable() -> HTTPException:
     return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Login is temporarily unavailable.")
 
@@ -94,6 +92,7 @@ async def login_slot(
         try:
             return await redis.eval(_LOGIN_SCRIPT, len(keys), *keys, action, owner, *arguments)
         except RedisError:
+            log_event(logging.ERROR, "auth_rate_limit_dependency_failed", dependency="redis", operation=action)
             raise _unavailable() from None
 
     async def finish(success: bool) -> None:

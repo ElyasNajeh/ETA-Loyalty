@@ -21,8 +21,8 @@ env
 .coverage.*
 htmlcov
 pytest.ini
-requirements-dev.txt
 tests
+docs
 .mypy_cache
 .ruff_cache
 

@@ -1,78 +1,50 @@
-from datetime import datetime, timedelta, timezone
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException
 from redis.asyncio import Redis
-from sqlalchemy import Select, func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import create_token, hash_password, verify_password, verify_token
-from app.features.admins.model import Admin
-from app.features.auth.dependency import authentication_failed
-from app.features.auth.model import AuthSession
+from app.core.errors import APIError
+from app.core.logging import log_event
+from app.core.security import TokenClaims, hash_password, verify_password
 from app.features.auth.rate_limit import login_slot
-from app.features.auth.service import revoke_admin_sessions
-from app.shared import crud
-
-_VERIFICATION_LIFETIME = timedelta(minutes=5)
-_PURPOSE = "password-change"
+from app.features.auth.schema import ChangePasswordRequest
+from app.features.auth.sessions import authentication_failed, lock_live_session, revoke_user_sessions
+from app.features.users.model import User
 
 
-def _active_session(admin_id: int, session_id: int) -> Select[tuple[datetime]]:
-    return select(AuthSession.expires_at).where(
-        AuthSession.id == session_id,
-        AuthSession.admin_id == admin_id,
-        AuthSession.revoked_at.is_(None),
-        AuthSession.expires_at > func.statement_timestamp(),
-    )
-
-
-async def verify_current_password(
-    db: AsyncSession, redis: Redis, client_ip: str, identity: tuple[int, int], password: str,
-) -> str:
-    admin_id, session_id = identity
-    async with login_slot(redis, client_ip, str(admin_id), password_change=True) as finish:
+@asynccontextmanager
+async def verified_current_password(
+    db: AsyncSession, redis: Redis, client_ip: str, claims: TokenClaims, password: str,
+) -> AsyncIterator[str]:
+    async with login_slot(redis, client_ip, str(claims.user_id), password_change=True) as finish:
         async with db.begin():
-            password_hash = await db.scalar(
-                select(Admin.password_hash).where(Admin.id == admin_id, _active_session(*identity).exists())
-            )
-        if password_hash is None:
+            old_hash = await db.scalar(select(User.password_hash).where(User.id == claims.user_id))
+        if old_hash is None:
             raise authentication_failed()
-        verified = await verify_password(password, password_hash)
+        verified = await verify_password(password, old_hash)
         await finish(verified)
         if not verified:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "Current password is incorrect.")
-        async with db.begin():
-            still_active = await db.scalar(
-                select(Admin.id).where(
-                    Admin.id == admin_id, Admin.password_hash == password_hash, _active_session(*identity).exists(),
-                )
-            )
-            if still_active is None:
-                raise authentication_failed()
-
-    return create_token(
-        admin_id, session_id, datetime.now(timezone.utc) + _VERIFICATION_LIFETIME, _PURPOSE,
-    )
+            raise APIError(403, "INCORRECT_CURRENT_PASSWORD", "Current password is incorrect.")
+        yield old_hash
 
 
 async def change_password(
-    db: AsyncSession, identity: tuple[int, int], verification_token: str, new_password: str,
+    db: AsyncSession, redis: Redis, client_ip: str, claims: TokenClaims, data: ChangePasswordRequest,
 ) -> None:
-    def require_verification() -> None:
-        if verify_token(verification_token, _PURPOSE) != identity:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "Password verification is invalid or expired.")
+    async with verified_current_password(db, redis, client_ip, claims, data.current_password.get_secret_value()) as old_hash:
+        if data.current_password == data.new_password:
+            raise HTTPException(422, "New password must differ from the current password.")
+        replacement = await hash_password(data.new_password.get_secret_value())
 
-    require_verification()
-    async with db.begin():
-        # Use the same lock order as an administrative reset and serialize with logout.
-        admin = await db.get(Admin, identity[0], with_for_update=True)
-        expires_at = await db.scalar(_active_session(*identity).with_for_update())
-        if admin is None or expires_at is None:
-            raise authentication_failed()
-        new_hash = await hash_password(new_password)
-        require_verification()
-        if expires_at <= datetime.now(timezone.utc):
-            raise authentication_failed()
-        await crud.update(db, admin, {"password_hash": new_hash}, allowed_fields={"password_hash"})
-        # The proof cannot be reused once its bound session has been revoked.
-        await revoke_admin_sessions(db, admin.id)
+        async with db.begin():
+            locked = await lock_live_session(db, claims)
+            if locked is None or locked[0].password_hash != old_hash:
+                raise authentication_failed()
+            user, _ = locked
+            user.password_hash = replacement
+            await revoke_user_sessions(db, user.id)
+    log_event(logging.INFO, "password_changed_sessions_revoked")

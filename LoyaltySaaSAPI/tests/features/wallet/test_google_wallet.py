@@ -1,0 +1,543 @@
+import asyncio
+import json
+from datetime import datetime, timedelta, timezone
+from io import BytesIO
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+import httpx
+import jwt
+import pytest
+import pytest_asyncio
+from cryptography.hazmat.primitives import serialization
+from PIL import Image
+from sqlalchemy import Interval, bindparam, event, func, select, text, update
+
+from app import main
+from app.core.config import Settings, settings
+from app.features.authorization.registry import RoleName
+from app.features.customers.model import Customer
+from app.features.customers.proof import PROOF_COOKIE, _cipher
+from app.features.merchants.model import Merchant
+from app.features.subscriptions.model import Subscription
+from app.features.subscriptions.transition import process_expirations
+from app.features.wallet import google_service, worker
+from app.features.wallet.google import GoogleError, GoogleWallet, TOKEN_URL, load_google_credentials
+from app.features.wallet.model import GoogleClass, GoogleObject, JobStatus, WalletJob
+
+ISSUER = "1000000000000080"
+PROJECT = "wallet-fixture"
+API = "/api/v1"
+
+
+class Provider:
+    def __init__(self):
+        self.classes = {}
+        self.objects = {}
+        self.calls = []
+        self.failure = None
+
+    async def request(self, request):
+        assert request.url.host == "walletobjects.googleapis.com"
+        assert request.headers["Authorization"] == "Bearer synthetic-token"
+        _, collection_path = request.url.path.split("/v1/", 1)
+        kind, _, resource_id = collection_path.partition("/")
+        rows = self.classes if kind == "loyaltyClass" else self.objects
+        self.calls.append((request.method, kind))
+        if self.failure:
+            return self.failure
+        if request.method == "GET":
+            return httpx.Response(200, json=rows[resource_id]) if resource_id in rows else httpx.Response(404)
+        payload = json.loads(request.content)
+        if request.method == "POST":
+            if payload["id"] in rows:
+                return httpx.Response(409)
+            if kind == "loyaltyClass":
+                assert payload["reviewStatus"] == "DRAFT"
+            rows[payload["id"]] = payload
+            return httpx.Response(201, json=payload)
+        assert request.method == "PATCH"
+        if kind == "loyaltyClass" and payload.get("reviewStatus") == "UNDER_REVIEW":
+            payload["reviewStatus"] = "APPROVED"
+        rows[resource_id].update(payload)
+        return httpx.Response(200, json=rows[resource_id])
+
+
+@pytest.fixture
+def google_configuration(wallet_pem, tmp_path, monkeypatch):
+    key = wallet_pem["APPLE_KEY_PATH"].decode()
+    path = tmp_path / "synthetic-account.json"
+    path.write_text(json.dumps({
+        "type": "service_account", "project_id": PROJECT, "client_email": "fixture@wallet-fixture.iam.gserviceaccount.com",
+        "private_key_id": "synthetic-id", "private_key": key, "token_uri": TOKEN_URL,
+    }), encoding="utf-8")
+    for field, value in {
+        "GOOGLE_WALLET_ENABLED": True, "GOOGLE_WALLET_ISSUER_ID": ISSUER, "GOOGLE_WALLET_PROJECT_ID": PROJECT,
+        "GOOGLE_WALLET_CREDENTIALS_PATH": str(path), "GOOGLE_WALLET_ASSET_BASE_URL": "https://api.wallet.test",
+        "PUBLIC_BASE_URL": "https://front.wallet.test", "UPLOAD_DIR": str(tmp_path / "uploads"),
+    }.items():
+        monkeypatch.setattr(settings, field, value)
+    return serialization.load_pem_private_key(key.encode(), None).public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+
+
+@pytest_asyncio.fixture
+async def google_provider(google_configuration, monkeypatch):
+    provider = Provider()
+
+    def test_client(credentials):
+        credentials.token = "synthetic-token"
+        credentials.expiry = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=1)
+        return GoogleWallet(credentials, transport=httpx.MockTransport(provider.request))
+
+    monkeypatch.setattr(main, "GoogleWallet", test_client)
+    return provider
+
+
+@pytest_asyncio.fixture
+async def google_browser(google_provider, browser):
+    return browser
+
+
+async def enroll(client, branch, phone="+12025550143"):
+    return await client.post(f"{API}/public/customers/enroll/{branch.registration_code}", json={
+        "full_name": "Fixture Cardholder", "phone": phone,
+    })
+
+
+def issue_path(merchant):
+    return f"{API}/public/customers/google-wallet/{merchant.slug}"
+
+
+def decode(response, cert):
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    url = urlsplit(response.json()["save_url"])
+    assert url.hostname == "pay.google.com" and url.path.startswith("/gp/v/save/")
+    claims = jwt.decode(url.path.rsplit("/", 1)[-1], cert, algorithms=["RS256"], audience="google")
+    assert claims["typ"] == "savetowallet" and claims["origins"] == ["front.wallet.test"]
+    assert claims["iss"] == "fixture@wallet-fixture.iam.gserviceaccount.com"
+    assert set(claims["payload"]) == {"loyaltyObjects"}
+    [identity] = claims["payload"]["loyaltyObjects"]
+    assert list(identity) == ["id"]
+    return identity["id"]
+
+
+async def reviewed(client, provider, merchant):
+    draft = await client.post(issue_path(merchant))
+    assert draft.status_code == 409, draft.text
+    assert draft.json()["detail"]["code"] == "GOOGLE_CLASS_REVIEW_REQUIRED"
+    assert not provider.objects
+    [remote] = list(provider.classes.values())
+    remote["reviewStatus"] = "APPROVED"
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_subscription_transition_google_locations_preserve_remote_identity(
+    google_browser, google_provider, google_configuration, redis, factory, make_tenant, make_user, login,
+):
+    tenant = await make_tenant("Google subscription transitions")
+    merchant, branches = tenant
+    owner = await make_user("google-billing-owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
+    admin = await make_user("google-billing-admin", role=RoleName.SUPER_ADMIN)
+    async with google_browser() as member, google_browser() as staff, google_browser() as platform:
+        await login(staff, owner.username)
+        await login(platform, admin.username)
+        updated = await staff.patch(f"{API}/my/branches/{branches[0].id}",
+                                    json={"latitude": 31.77, "longitude": 35.2, "proximity_enabled": True})
+        assert updated.status_code == 200, updated.text
+        assert (await enroll(member, branches[0])).status_code == 202
+        await reviewed(member, google_provider, merchant)
+        object_id = decode(await member.post(issue_path(merchant)), google_configuration)
+        [class_id] = google_provider.classes
+        assert google_provider.classes[class_id]["merchantLocations"] == [{"latitude": 31.77, "longitude": 35.2}]
+        async with factory.begin() as db:
+            target = await db.scalar(select(GoogleClass.id).where(GoogleClass.merchant_id == merchant.id))
+            await db.execute(update(Subscription).where(Subscription.merchant_id == merchant.id).values(expires_at=func.clock_timestamp()))
+            assert await process_expirations(db) == 1
+        before = len(google_provider.calls)
+        denied = await member.post(issue_path(merchant))
+        assert denied.status_code == 403 and denied.json()["detail"]["code"] == "SUBSCRIPTION_EXPIRED"
+        assert len(google_provider.calls) == before
+        async with factory() as db:
+            await google_service.sync_resource(db, main.app.state.google_wallet, redis, GoogleClass, target)
+        assert google_provider.classes[class_id]["merchantLocations"] == []
+        assert list(google_provider.objects) == [object_id]
+        trial = await platform.post(f"{API}/merchants/{merchant.id}/subscription/trial", json={})
+        assert trial.status_code == 201, trial.text
+        restored = decode(await member.post(issue_path(merchant)), google_configuration)
+        assert restored == object_id and google_provider.classes[class_id]["merchantLocations"] == [{"latitude": 31.77, "longitude": 35.2}]
+        assert google_provider.calls.count(("POST", "loyaltyObject")) == 1
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_authorized_issuance_reuse_assets_and_dual_wallet(
+    wallet_signer, google_browser, google_provider, google_configuration, factory, make_tenant, make_user, login,
+):
+    # The Apple and Google fixtures configure independent providers before app startup.
+    tenant = await make_tenant("Shared Merchant")
+    merchant, branches = tenant
+    foreign, _ = await make_tenant()
+    owner = await make_user("google-owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
+    async with google_browser() as member, google_browser() as duplicate, google_browser() as staff:
+        assert (await login(staff, owner.username)).status_code == 200
+        capabilities = (await member.get(f"{API}/public/wallet/capabilities")).json()
+        assert capabilities == {"apple_available": True, "google_available": True, "google_supports_text_and_label_colors": False}
+        assert (await member.post(issue_path(merchant))).status_code == 401
+        assert (await enroll(member, branches[0])).status_code == 202
+        assert (await enroll(duplicate, branches[1])).status_code == 202
+        assert (await duplicate.post(issue_path(merchant))).status_code == 401
+        assert (await member.post(issue_path(foreign))).status_code == 401
+        assert (await member.post(issue_path(merchant), json={"id": "arbitrary", "points": 999})).status_code == 422
+        assert not google_provider.calls
+        await reviewed(member, google_provider, merchant)
+        first, second = await asyncio.gather(member.post(issue_path(merchant)), member.post(issue_path(merchant)))
+        object_id = decode(first, google_configuration)
+        assert decode(second, google_configuration) == object_id
+        assert google_provider.calls.count(("POST", "loyaltyObject")) == 1
+        assert google_provider.calls.count(("POST", "loyaltyClass")) == 1
+        assert decode(await member.post(issue_path(merchant)), google_configuration) == object_id
+
+        async with factory() as db:
+            customer = (await db.scalars(select(Customer))).one()
+            original = (await db.scalars(select(GoogleObject))).one()
+        remote = google_provider.objects[object_id]
+        assert remote["accountName"] == customer.full_name and remote["loyaltyPoints"]["balance"] == {"string": "0"}
+        assert remote["barcode"] == {"type": "QR_CODE", "value": customer.loyalty_code}
+        assert customer.phone not in json.dumps(remote) and str(customer.id) not in json.dumps(remote)
+        representation = await member.post(f"{API}/public/customers/apple-wallet/{merchant.slug}")
+        assert representation.status_code == 200 and representation.headers["content-type"] == "application/vnd.apple.pkpass"
+        program = next(iter(google_provider.classes.values()))
+        assert program["programName"] == "Shared Merchant Card"
+        assert program["homepageUri"]["uri"] == f"https://front.wallet.test/rewards/{merchant.slug}"
+        asset_path = urlsplit(program["programLogo"]["sourceUri"]["uri"]).path
+        logo = await member.get(asset_path)
+        assert logo.status_code == 200 and Image.open(BytesIO(logo.content)).size == (660, 660)
+        assert (await member.get(asset_path.replace(merchant.slug, foreign.slug))).status_code == 404
+        assert (await member.get(asset_path.replace("default-v1", "a" * 32 + ".png"))).status_code == 404
+
+        status = (await staff.get(f"{API}/my/customers/{customer.id}/wallet")).json()
+        assert status["pass_created_at"] and status["google"]["object_provisioned"]
+        assert status["google"]["last_save_link_at"] and status["google"]["last_reported_has_users"] is None
+        assert object_id not in json.dumps(status)
+
+        assert (await staff.patch(f"{API}/my/customers/{customer.id}", json={"phone": "+12025550144"})).status_code == 200
+        assert (await member.post(issue_path(merchant))).status_code == 401
+        link = await staff.post(f"{API}/my/customers/{customer.id}/recovery-links", json={"identity_verified": True})
+        token = link.json()["recovery_url"].split("#token=", 1)[1]
+        recovered = await member.post(f"{API}/public/customers/recovery/consume", json={"token": token})
+        assert recovered.status_code == 204
+        assert decode(await member.post(issue_path(merchant)), google_configuration) == original.object_id
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_shared_triggers_and_worker_retry_without_rolling_back_business_data(
+    google_browser, google_provider, google_configuration, factory, make_tenant, make_user, login, redis, monkeypatch,
+):
+    tenant = await make_tenant()
+    merchant, branches = tenant
+    owner = await make_user("worker-owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
+    admin = await make_user("worker-admin", role=RoleName.SUPER_ADMIN)
+    monkeypatch.setattr(worker, "SessionLocal", factory)
+
+    async def run_jobs(expect=1):
+        async with factory.begin() as db:
+            claims = await worker._claim_jobs(db, google=True)
+        assert len(claims) == expect
+        for claim in claims:
+            await worker._process_google(claim, main.app.state.google_wallet, redis, asyncio.Event())
+
+    async with google_browser() as member, google_browser() as staff, google_browser() as support:
+        assert (await login(staff, owner.username)).status_code == 200
+        assert (await login(support, admin.username)).status_code == 200
+        await enroll(member, branches[0])
+        await reviewed(member, google_provider, merchant)
+        object_id = decode(await member.post(issue_path(merchant)), google_configuration)
+        await run_jobs(2)
+        async with factory() as db:
+            customer = (await db.scalars(select(Customer))).one()
+        google_provider.failure = httpx.Response(429, headers={"Retry-After": "60"})
+        assert (await staff.patch(f"{API}/my/customers/{customer.id}", json={"full_name": "Own Member"})).status_code == 200
+        await run_jobs()
+        async with factory() as db:
+            assert (await db.get(Customer, customer.id)).full_name == "Own Member"
+            pending = (await db.scalars(select(WalletJob).where(WalletJob.status == JobStatus.PENDING))).one()
+            assert pending.last_error == "GOOGLE_RATE_LIMIT"
+            assert pending.next_attempt_at - pending.updated_at >= timedelta(seconds=59)
+        google_provider.failure = None
+        async with factory.begin() as db:
+            await db.execute(update(WalletJob).where(WalletJob.id == pending.id).values(next_attempt_at=datetime.now(timezone.utc)))
+        await run_jobs()
+        assert google_provider.objects[object_id]["accountName"] == "Own Member"
+        assert (await staff.patch(f"{API}/my/merchant/card-design", json={"card_title_ar": "بطاقة المكافآت", "card_title_en": "Updated Design"})).status_code == 200
+        await run_jobs()
+        program = next(iter(google_provider.classes.values()))
+        assert program["programName"] == "Updated Design"
+        assert program["localizedProgramName"] == {
+            "defaultValue": {"language": "en", "value": "Updated Design"},
+            "translatedValues": [{"language": "ar", "value": "بطاقة المكافآت"}],
+        }
+        assert (await staff.patch(f"{API}/my/merchant", json={
+            "name_ar": "متجر", "name_en": merchant.name,
+            "description_ar": "معلومات المتجر", "description_en": "Shop info",
+        })).status_code == 200
+        await run_jobs()
+        program = next(iter(google_provider.classes.values()))
+        assert program["localizedIssuerName"]["translatedValues"] == [{"language": "ar", "value": "متجر"}]
+        about = next(module for module in program["textModulesData"] if module["id"] == "about")
+        assert about["localizedBody"]["translatedValues"] == [{"language": "ar", "value": "معلومات المتجر"}]
+        assert (await staff.patch(f"{API}/my/merchant", json={"name_ar": "متجر آخر"})).status_code == 200
+        await run_jobs()
+        program = next(iter(google_provider.classes.values()))
+        assert program["localizedIssuerName"]["translatedValues"] == [{"language": "ar", "value": "متجر آخر"}]
+        assert google_provider.objects[object_id]["id"] == object_id
+        assert (await support.put(f"{API}/merchants/{merchant.id}/status", json={"is_active": False})).status_code == 200
+        await run_jobs()
+        assert google_provider.objects[object_id]["state"] == "INACTIVE"
+        assert (await support.put(f"{API}/merchants/{merchant.id}/status", json={"is_active": True})).status_code == 200
+        await run_jobs()
+        assert google_provider.objects[object_id]["state"] == "ACTIVE"
+        assert (await member.post(issue_path(merchant))).status_code == 401
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_google_proof_expiry_rate_limit_and_query_count(
+    google_browser, google_provider, google_configuration, factory, make_tenant,
+):
+    merchant, branches = await make_tenant()
+    async with google_browser() as member, google_browser() as outsider:
+        await enroll(member, branches[0])
+        await reviewed(member, google_provider, merchant)
+        expected = decode(await member.post(issue_path(merchant)), google_configuration)
+        statements = []
+        engine = factory.kw["bind"].sync_engine
+
+        def capture(conn, cursor, statement, parameters, context, executemany):
+            statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", capture)
+        try:
+            assert decode(await member.post(issue_path(merchant)), google_configuration) == expected
+        finally:
+            event.remove(engine, "before_cursor_execute", capture)
+        print(f"Google repeat issuance SQL statements: {len(statements)}")
+        proof = member.cookies[PROOF_COOKIE]
+        cipher = _cipher()
+        expired = cipher.encrypt_at_time(
+            cipher.decrypt(proof.encode()), int(datetime.now(timezone.utc).timestamp()) - settings.CUSTOMER_RECOVERY_TTL_SECONDS - 1,
+        ).decode()
+        for value in (expired, "tampered"):
+            outsider.cookies.set(PROOF_COOKIE, value, path=f"{API}/public/customers")
+            assert (await outsider.post(issue_path(merchant))).status_code == 401
+        before = len(google_provider.calls)
+        for _ in range(7):
+            assert (await outsider.post(issue_path(merchant))).status_code == 401
+        assert (await outsider.post(issue_path(merchant))).status_code == 429
+        assert len(google_provider.calls) == before
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("GOOGLE_WALLET_PROJECT_ID", "bad project"), ("GOOGLE_WALLET_ISSUER_ID", "invalid"),
+    ("GOOGLE_WALLET_ASSET_BASE_URL", ""), ("GOOGLE_WALLET_ASSET_BASE_URL", "http://example.test"),
+    ("GOOGLE_WALLET_ASSET_BASE_URL", "https://localhost"), ("PUBLIC_BASE_URL", "http://example.test"),
+])
+def test_invalid_google_configuration(config_data, google_configuration, field, value):
+    data = {key: getattr(settings, key) for key in (
+        "GOOGLE_WALLET_ENABLED", "GOOGLE_WALLET_PROJECT_ID", "GOOGLE_WALLET_ISSUER_ID", "GOOGLE_WALLET_ASSET_BASE_URL",
+        "GOOGLE_WALLET_CREDENTIALS_PATH", "PUBLIC_BASE_URL",
+    )}
+    data[field] = value
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, **{**config_data, **data})
+
+
+def test_local_google_credential_validation(google_configuration, tmp_path):
+    assert load_google_credentials().project_id == PROJECT
+    for values in (
+        {"GOOGLE_WALLET_PROJECT_ID": "other-project"},
+        {"GOOGLE_WALLET_CREDENTIALS_PATH": str(tmp_path / "missing.json")},
+    ):
+        with pytest.raises(RuntimeError, match="configuration is invalid or unreadable"):
+            load_google_credentials(settings.model_copy(update=values))
+
+
+@pytest.mark.asyncio
+async def test_oauth_refresh_is_coalesced_and_host_paths_are_restricted(google_configuration, monkeypatch):
+    client = GoogleWallet(load_google_credentials())
+    calls = 0
+
+    def refresh():
+        nonlocal calls
+        calls += 1
+        client.credentials.token = "test-token"
+        client.credentials.expiry = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=1)
+
+    monkeypatch.setattr(client, "_refresh", refresh)
+    try:
+        assert await asyncio.gather(*[client._access_token() for _ in range(8)]) == ["test-token"] * 8
+        assert calls == 1
+        with pytest.raises(GoogleError, match="GOOGLE_INVALID_RESOURCE"):
+            await client.request("GET", "https://untrusted.example")
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["conflict", "lost_response", "wrong_class"])
+async def test_google_recovers_an_existing_object_and_checks_its_mapping(google_configuration, failure):
+    identity = f"{ISSUER}.object-" + "a" * 32
+    desired = {
+        "id": identity, "classId": f"{ISSUER}.class-" + "b" * 32, "state": "ACTIVE",
+        "barcode": {"type": "QR_CODE", "value": "c" * 32},
+        "loyaltyPoints": {"label": "Points", "balance": {"string": str(2**63 - 1)}},
+    }
+    remote = {}
+    sent = []
+
+    def endpoint(request):
+        sent.append(request.method)
+        if request.method == "GET":
+            return httpx.Response(200, json=remote) if remote else httpx.Response(404)
+        assert request.method == "POST"
+        remote.update(json.loads(request.content))
+        if failure == "lost_response":
+            raise httpx.ReadTimeout("synthetic timeout after create")
+        if failure == "wrong_class":
+            remote["classId"] = f"{ISSUER}.class-" + "d" * 32
+        return httpx.Response(409)
+
+    credentials = load_google_credentials()
+    credentials.token = "synthetic"
+    credentials.expiry = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=1)
+    client = GoogleWallet(credentials, transport=httpx.MockTransport(endpoint))
+    try:
+        if failure == "wrong_class":
+            with pytest.raises(GoogleError, match="GOOGLE_RESOURCE_MISMATCH"):
+                await client.synchronize("loyaltyObject", desired)
+        else:
+            if failure == "lost_response":
+                with pytest.raises(GoogleError, match="GOOGLE_TRANSPORT"):
+                    await client.synchronize("loyaltyObject", desired)
+            assert await client.synchronize("loyaltyObject", desired) == desired
+        assert sent == ["GET", "POST", "GET"]
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_two_providers_follow_ledger_and_worker_claims_are_isolated(
+    wallet_signer, google_browser, google_provider, google_configuration, factory, make_tenant, make_user, login, redis,
+    monkeypatch,
+):
+    tenant = await make_tenant()
+    merchant, branches = tenant
+    owner = await make_user("dual-owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
+    monkeypatch.setattr(worker, "SessionLocal", factory)
+    loyalty = f"{API}/my/loyalty"
+    rewards = f"{API}/my/rewards"
+    async with google_browser() as member, google_browser() as staff:
+        await login(staff, owner.username)
+        await enroll(member, branches[0])
+        await reviewed(member, google_provider, merchant)
+        object_id = decode(await member.post(issue_path(merchant)), google_configuration)
+        apple = await member.post(f"{API}/public/customers/apple-wallet/{merchant.slug}")
+        assert apple.status_code == 200
+        async with factory.begin() as db:
+            customer = (await db.scalars(select(Customer))).one()
+            jobs = await worker._claim_jobs(db, google=True)
+        for job in jobs:
+            await worker._process_google(job, main.app.state.google_wallet, redis, asyncio.Event())
+
+        async def sync_balance(expected):
+            async with factory.begin() as db:
+                google_jobs = await worker._claim_jobs(db, google=True)
+                apple_jobs = await worker._claim_jobs(db)
+            assert len(google_jobs) == len(apple_jobs) == 1
+            assert google_jobs[0].google_object_id and apple_jobs[0].pass_id
+            await worker._process_google(google_jobs[0], main.app.state.google_wallet, redis, asyncio.Event())
+            async with factory.begin() as db:
+                await worker._finish(db, apple_jobs[0], worker.Delivery())
+            assert google_provider.objects[object_id]["loyaltyPoints"]["balance"]["string"] == str(expected)
+
+        branch = str(branches[0].id)
+        amount = {"customer_id": str(customer.id), "branch_id": branch, "purchase_amount": "100"}
+        preview = (await staff.post(f"{loyalty}/earn/preview", json=amount)).json()
+        earning_body = {**amount, "settings_version": preview["settings_version"],
+                        "expected_balance_before": preview["balance_before"], "idempotency_key": str(uuid4())}
+        earned = await staff.post(f"{loyalty}/transactions", json=earning_body)
+        assert earned.status_code == 201, earned.text
+        await sync_balance(10)
+        assert (await staff.post(f"{loyalty}/transactions", json=earning_body)).status_code == 201
+        async with factory.begin() as db:
+            assert not await worker._claim_jobs(db, google=True)
+        reward = (await staff.post(rewards, json={"name_ar": "اسم تجريبي", "name_en": "Coffee", "reward_type": "FREE_ITEM", "points_required": 4})).json()
+        pick = {"customer_id": str(customer.id), "branch_id": branch, "reward_id": reward["id"]}
+        quote = (await staff.post(f"{rewards}/redemptions/preview", json=pick)).json()
+        redeemed = await staff.post(f"{rewards}/redemptions", json={
+            **pick, **{field: quote[field] for field in ("settings_version", "reward_revision", "balance_revision")},
+            "idempotency_key": str(uuid4()),
+        })
+        assert redeemed.status_code == 201, redeemed.text
+        await sync_balance(6)
+        for transaction, expected in ((redeemed, 10), (earned, 0)):
+            reversal = await staff.post(f"{loyalty}/transactions/{transaction.json()['id']}/reversals", json={
+                "branch_id": branch, "reason": "Verified reversal", "idempotency_key": str(uuid4()),
+                **({"benefit_reversed_confirmed": True} if transaction is redeemed else {}),
+            })
+            assert reversal.status_code == 201, reversal.text
+            await sync_balance(expected)
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_merchant_class_update_is_constant_with_many_objects(factory, make_tenant):
+    from time import perf_counter
+
+    merchant, branches = await make_tenant()
+    async with factory.begin() as db:
+        await db.execute(text("""
+            INSERT INTO google_wallet_classes (id, merchant_id, class_id)
+            VALUES (gen_random_uuid(), :merchant, '12.class-' || repeat('a',32))
+        """), {"merchant": merchant.id})
+        await db.execute(text("""
+            INSERT INTO customers (id, merchant_id, registration_branch_id, full_name, phone)
+            SELECT gen_random_uuid(), :merchant, :branch, 'Fixture', '+1202555' || lpad(n::text,4,'0')
+            FROM generate_series(1, 1200) n
+        """), {"merchant": merchant.id, "branch": branches[0].id})
+        await db.execute(text("""
+            INSERT INTO google_wallet_objects (id, merchant_id, customer_id, object_id)
+            SELECT gen_random_uuid(), merchant_id, id, '12.object-' || replace(id::text,'-','')
+            FROM customers WHERE merchant_id=:merchant
+        """), {"merchant": merchant.id})
+    statements = []
+    engine = factory.kw["bind"].sync_engine
+
+    def capture(conn, cursor, statement, args, context, executemany):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", capture)
+    start = perf_counter()
+    try:
+        async with factory.begin() as db:
+            await db.execute(update(Merchant).where(Merchant.id == merchant.id).values(description="Class-only change"))
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+    elapsed = (perf_counter() - start) * 1000
+    assert len(statements) == 1
+    async with factory.begin() as db:
+        assert await db.scalar(select(func.count()).select_from(WalletJob)) == 1
+        assert await db.scalar(select(func.count()).select_from(GoogleObject).where(GoogleObject.update_tag != 1)) == 0
+        assert await db.scalar(select(GoogleClass.update_tag)) == 2
+        plan = (await db.execute(
+            text("EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF) " + worker._GOOGLE_CLAIM.text)
+            .bindparams(bindparam("lease", type_=Interval())),
+            {"batch_size": 8, "lease": worker._LEASE},
+        )).scalars().all()
+    print(f"Google class scheduling with 1200 objects: {len(statements)} statement, {elapsed:.2f} ms")
+    print("Google claim plan\n" + "\n".join(plan))

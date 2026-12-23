@@ -1,0 +1,425 @@
+import asyncio
+from datetime import datetime, timedelta, timezone
+from time import perf_counter
+from types import SimpleNamespace
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import event, func, select, text, true
+from sqlalchemy.exc import IntegrityError
+
+from app.core.config import settings
+from app.features.authorization.registry import RoleName
+from app.features.customers.model import Customer
+from app.features.marketing import service, worker
+from app.features.marketing.model import Campaign, CampaignRecipient, CampaignStatus, RecipientStatus, TargetType
+from app.features.marketing.provider import Outcome, send_message
+from app.features.marketing.schema import CampaignFilters
+from app.features.wallet.google import GoogleError
+from app.features.wallet.model import GoogleClass, GoogleObject
+
+ROOT = "/api/v1/my/marketing"
+pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
+
+
+def content(**changes):
+    return {"title_ar": "عرض تجريبي", "title_en": "Weekend offer", "message_ar": "رسالة تجريبية", "message_en": "A loyalty offer for this weekend.", "target_type": "ALL_CUSTOMERS", **changes}
+
+
+async def customer(client, branch_id, phone):
+    response = await client.post("/api/v1/my/customers", json={
+        "full_name": "Synthetic Member", "registration_branch_id": str(branch_id), "phone": phone,
+    })
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+async def draft(client, **changes):
+    response = await client.post(f"{ROOT}/campaigns", json=content(**changes))
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+async def test_campaign_targeting_permissions_preview_and_history(browser, factory, make_tenant, make_user, login):
+    tenant = await make_tenant("Campaign Shop")
+    merchant, branches = tenant
+    foreign = await make_tenant()
+    owner = await make_user("promo-owner", tenant=tenant, role=RoleName.MERCHANT_OWNER)
+    other = await make_user("promo-other", tenant=foreign, role=RoleName.MERCHANT_OWNER)
+    employee = await make_user("promo-employee", tenant=tenant)
+    admin = await make_user("promo-admin", role=RoleName.SUPER_ADMIN)
+    support = f"/api/v1/merchants/{merchant.id}/marketing"
+    async with browser() as staff, browser() as clerk, browser() as platform, browser() as outsider:
+        for client, actor in ((staff, owner), (clerk, employee), (platform, admin), (outsider, other)):
+            assert (await login(client, actor.username)).status_code == 200
+        one = await customer(staff, branches[0].id, "+12025550151")
+        two = await customer(staff, branches[1].id, "+12025550152")
+        three = await customer(staff, branches[0].id, "+12025550153")
+        unrelated = await customer(outsider, foreign[1][0].id, "+12025550154")
+        assert (await staff.put(f"/api/v1/my/customers/{three}/status", json={"is_active": False})).status_code == 200
+        assert (await staff.get(f"{ROOT}/policy")).json()["remaining_today"] == 3
+        assert (await staff.patch(f"{support}/policy", json={"marketing_daily_limit": 900})).status_code == 403
+        assert (await clerk.get(f"{ROOT}/campaigns")).status_code == 403
+        assert (await platform.post(f"{support}/campaigns", json=content())).status_code == 405
+        assert (await staff.post(f"{ROOT}/campaigns", headers={"Origin": "https://cross-site.example"}, json=content())).status_code == 403
+        for override in (
+            {"title_en": " "}, {"message_en": "x" * 501}, {"link": "javascript:alert(1)"},
+            {"link": "https://name:password@example.test"}, {"link": "https://example.test/\x00"},
+            {"target_type": "SELECTED_CUSTOMERS"}, {"target_branch_id": str(branches[0].id)}, {"status": "SENDING"},
+        ):
+            assert (await staff.post(f"{ROOT}/campaigns", json=content(**override))).status_code == 422
+        assert (await staff.post(f"{ROOT}/campaigns", json=content(
+            target_type="BY_BRANCH", target_branch_id=str(foreign[1][0].id),
+        ))).status_code == 404
+        assert (await staff.post(f"{ROOT}/campaigns", json=content(
+            target_type="SELECTED_CUSTOMERS", selected_customer_ids=[unrelated],
+        ))).status_code == 404
+
+        first = await draft(staff)
+        branch_campaign = await draft(staff, target_type="BY_BRANCH", target_branch_id=str(branches[0].id))
+        selection = await draft(staff, target_type="SELECTED_CUSTOMERS", selected_customer_ids=[one, one, two, three])
+        assert (await outsider.get(f"{ROOT}/campaigns/{selection}")).status_code == 404
+        for campaign_id, count in ((first, 2), (branch_campaign, 1), (selection, 2)):
+            estimate = (await staff.get(f"{ROOT}/campaigns/{campaign_id}/preview")).json()
+            assert estimate["targeted_customers"] == count and estimate["google_marketing_eligible_customers"] == 0
+        async with factory() as db:
+            rows = list(await db.scalars(select(CampaignRecipient)))
+            assert len(rows) == 3 and all(row.google_status is None for row in rows)
+
+        future = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+        previous = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        submission = {"idempotency_key": str(uuid4()), "scheduled_at": future}
+        assert (await staff.post(f"{ROOT}/campaigns/{first}/submit", json={**submission, "scheduled_at": previous})).status_code == 422
+        assert (await staff.post(f"{ROOT}/campaigns/{first}/submit", json=submission)).status_code == 202
+        assert (await staff.post(f"{ROOT}/campaigns/{first}/submit", json=submission)).status_code == 202
+        assert (await staff.post(f"{ROOT}/campaigns/{branch_campaign}/submit", json=submission)).status_code == 409
+        revised = await staff.put(f"{ROOT}/campaigns/{first}", json=content(title_en="Rescheduled", scheduled_at=future))
+        assert revised.status_code == 200 and revised.json()["title"] == "Rescheduled"
+        assert (await staff.post(f"{ROOT}/campaigns/{first}/cancel")).json()["status"] == "CANCELLED"
+        assert (await staff.put(f"{ROOT}/campaigns/{first}", json=content())).status_code == 409
+        assert (await staff.get(f"{ROOT}/policy")).json()["remaining_today"] == 3
+        page = (await platform.get(f"{support}/campaigns", params={"status": "CANCELLED", "search": "Resch", "page_size": 1})).json()
+        assert page["total"] == 1 and page["items"][0]["id"] == first
+        arabic_page = (await platform.get(f"{support}/campaigns", params={
+            "status": "CANCELLED", "search": "رسالة", "sort_by": "title", "sort_language": "ar",
+        })).json()
+        assert arabic_page["total"] == 1 and arabic_page["items"][0]["id"] == first
+        assert arabic_page["items"][0]["title_en"] == "Rescheduled"
+        assert (await platform.patch(f"{support}/policy", json={"marketing_enabled": False, "marketing_daily_limit": 4})).json()[
+            "remaining_today"
+        ] == 4
+        assert (await staff.post(f"{ROOT}/campaigns/{selection}/submit", json={"idempotency_key": str(uuid4())})).status_code == 409
+
+
+async def test_worker_durable_quota_claims_and_guarded_results(browser, factory, make_tenant, make_user, login, redis, monkeypatch):
+    tenant = await make_tenant()
+    merchant, branches = tenant
+    owner = await make_user("quota-owner", tenant=tenant, role=RoleName.MERCHANT_OWNER)
+    async with browser() as staff:
+        await login(staff, owner.username)
+        member = await customer(staff, branches[0].id, "+12025550151")
+        async with factory.begin() as db:
+            program = GoogleClass(merchant_id=merchant.id, class_id="12.class-" + "a" * 32, review_status="APPROVED")
+            db.add(program)
+            await db.flush()
+            db.add(GoogleObject(merchant_id=merchant.id, customer_id=UUID(member), object_id="12.object-" + "a" * 32,
+                                synced_tag=1, has_users=True))
+        campaigns = [await draft(staff) for _ in range(5)]
+        for cid in campaigns:
+            result = await staff.post(f"{ROOT}/campaigns/{cid}/submit", json={"idempotency_key": str(uuid4())})
+            assert result.status_code == 202, result.text
+
+        async def start():
+            async with factory.begin() as db:
+                return await worker.start_due(db)
+
+        before = perf_counter()
+        for _ in range(5):
+            assert all(isinstance(result, bool) for result in
+                       await asyncio.gather(start(), start(), start(), return_exceptions=True))
+        print(f"Marketing concurrent quota: 5 campaigns, 3 worker contenders, {(perf_counter() - before) * 1000:.2f} ms")
+        async with factory() as db:
+            rows = list(await db.scalars(select(Campaign)))
+            started = {row.id for row in rows if row.status == CampaignStatus.SENDING}
+            assert len(started) == 3
+            assert sum(row.last_error == "DAILY_LIMIT_REACHED" for row in rows) == 2
+        for cid in started:
+            response = await staff.post(f"{ROOT}/campaigns/{cid}/cancel")
+            assert response.status_code == 409
+        stop = asyncio.Event()
+        claim_recipients, complete_campaigns = worker.claim_recipients, worker.complete_campaigns
+
+        async def verify_claims(db, enabled):
+            assert enabled
+            claimed, changed = await claim_recipients(db, enabled)
+            assert not claimed and changed == 3
+            return claimed, changed
+
+        async def complete_and_stop(db):
+            await complete_campaigns(db)
+            stop.set()
+
+        async def request(*args):
+            pytest.fail("Live marketing authorization is required for every recipient.")
+
+        monkeypatch.setattr(worker, "SessionLocal", factory)
+        monkeypatch.setattr(worker, "claim_recipients", verify_claims)
+        monkeypatch.setattr(worker, "complete_campaigns", complete_and_stop)
+        await asyncio.wait_for(worker.run_campaigns(stop, SimpleNamespace(request=request), redis), timeout=5)
+        for cid in started:
+            result = (await staff.get(f"{ROOT}/campaigns/{cid}")).json()
+            assert result["status"] == "COMPLETED" and result["targeted_customers"] == 1
+            assert result["google"]["skipped"] == result["apple"]["skipped"] == 1
+            assert result["google"]["accepted"] == result["google"]["failed"] == 0
+            detail = (await staff.get(f"{ROOT}/campaigns/{cid}/recipients")).json()["items"][0]
+            assert detail["last_error"] == "MARKETING_AUTHORIZATION_REQUIRED"
+            assert detail["apple_skip_reason"] == "APPLE_MARKETING_UNSUPPORTED"
+        assert (await staff.get(f"{ROOT}/policy")).json()["remaining_today"] == 0
+        with pytest.raises(IntegrityError):
+            async with factory.begin() as db:
+                await db.execute(text("UPDATE marketing_campaigns SET title='corrupted' WHERE status='COMPLETED'"))
+
+
+async def test_approved_synthetic_recipient_and_abandoned_attempt_reconcile(
+    factory, make_tenant, make_user, redis, monkeypatch,
+):
+    tenant = await make_tenant()
+    merchant, branches = tenant
+    owner = await make_user("delivery-owner", tenant=tenant, role=RoleName.MERCHANT_OWNER)
+    monkeypatch.setattr(worker, "SessionLocal", factory)
+    monkeypatch.setattr(service, "google_authorized", lambda *_: true())
+    monkeypatch.setattr(settings, "GOOGLE_WALLET_ISSUER_ID", "12")
+    monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://pass.example.test")
+    person = Customer(merchant_id=merchant.id, registration_branch_id=branches[0].id, full_name="Authorized Fixture",
+                      phone="+12025550155")
+    program = GoogleClass(merchant_id=merchant.id, class_id="12.class-" + "a" * 32, review_status="APPROVED")
+    async with factory.begin() as db:
+        db.add_all([person, program])
+        await db.flush()
+        obj = GoogleObject(merchant_id=merchant.id, customer_id=person.id, object_id="12.object-" + "b" * 32,
+                           synced_tag=1, has_users=True)
+        campaign = Campaign(merchant_id=merchant.id, created_by_user_id=owner.id,
+                            title="Offer", title_en="Offer", title_ar="عرض",
+                            message="Synthetic message", message_en="Synthetic message", message_ar="عرض <خاص>",
+                            link="https://pass.example.test/offer?a=1&b=2", target_type=TargetType.ALL_CUSTOMERS,
+                            status=CampaignStatus.SCHEDULED, execution_key=uuid4())
+        db.add_all([obj, campaign])
+    async with factory.begin() as db:
+        assert await worker.start_due(db)
+    async with factory.begin() as db:
+        claims, count = await worker.claim_recipients(db, True)
+        assert count == 1
+        [before_send] = claims
+        row = await db.get(CampaignRecipient, (before_send.campaign_id, before_send.customer_id))
+        row.next_attempt_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    async with factory.begin() as db:
+        claims, _ = await worker.claim_recipients(db, True)
+    [original] = claims
+    assert original.attempt_count == 2 and not original.reconcile_only
+    remote = {"id": obj.object_id, "classId": program.class_id, "state": "ACTIVE", "hasUsers": True, "messages": []}
+    calls = []
+
+    async def request(method, path, payload=None):
+        calls.append((method, path))
+        if method == "POST":
+            remote["messages"].append(payload["message"])
+            raise GoogleError("GOOGLE_TRANSPORT", retry_after=30)
+        if len(calls) == 3:
+            # The first reconciliation occurs while Google's object read is stale.
+            return {**remote, "messages": []}
+        return remote
+
+    await worker.process(original, SimpleNamespace(request=request), redis, asyncio.Semaphore(1))
+    async with factory.begin() as db:
+        row = (await db.scalars(select(CampaignRecipient))).one()
+        assert row.google_status == RecipientStatus.PROCESSING and row.last_error == "GOOGLE_RECONCILIATION_PENDING"
+        row.next_attempt_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    async with factory.begin() as db:
+        reclaims, _ = await worker.claim_recipients(db, True)
+    [reconcile] = reclaims
+    assert reconcile.reconcile_only and reconcile.attempt_count == 2
+    await worker._finish(original, Outcome(RecipientStatus.FAILED, "STALE_WORKER"))
+    await worker.process(reconcile, SimpleNamespace(request=request), redis, asyncio.Semaphore(1))
+    async with factory.begin() as db:
+        await worker.complete_campaigns(db)
+        row = (await db.scalars(select(CampaignRecipient))).one()
+        assert row.google_status == RecipientStatus.ACCEPTED and row.accepted_at
+        assert (await db.get(Campaign, campaign.id)).status == CampaignStatus.COMPLETED
+    assert [method for method, _ in calls] == ["GET", "POST", "GET", "GET"]
+    assert remote["messages"][0]["messageType"] == "TEXT_AND_NOTIFY"
+    assert '<a href="https://pass.example.test/offer?a=1&amp;b=2">View offer</a>' in remote["messages"][0]["body"]
+    assert remote["messages"][0]["localizedHeader"]["translatedValues"] == [{"language": "ar", "value": "عرض"}]
+    [arabic] = remote["messages"][0]["localizedBody"]["translatedValues"]
+    assert arabic["language"] == "ar" and arabic["value"].startswith("عرض &lt;خاص&gt;")
+
+
+@pytest.mark.parametrize(("error", "expected"), [
+    (GoogleError("GOOGLE_RATE_LIMIT", status=429, retry_after=20), Outcome(RecipientStatus.PENDING, "GOOGLE_RATE_LIMIT", 20)),
+    (GoogleError("GOOGLE_REJECTED", status=400), Outcome(RecipientStatus.FAILED, "GOOGLE_REJECTED")),
+])
+async def test_provider_rate_limit_and_permanent_rejection(error, expected, monkeypatch):
+    monkeypatch.setattr(settings, "GOOGLE_WALLET_ISSUER_ID", "12")
+    class_id = "12.class-" + "a" * 32
+    object_id = "12.object-" + "b" * 32
+    calls = []
+
+    async def request(method, path, payload=None):
+        calls.append(method)
+        if method == "POST":
+            raise error
+        return {"id": object_id, "classId": class_id, "state": "ACTIVE", "hasUsers": True}
+
+    async def approved():
+        return True
+
+    assert await send_message(SimpleNamespace(request=request), class_id=class_id, object_id=object_id,
+                              campaign_id=uuid4(), title="Test", body="Test offer", link=None, allow_send=approved) == expected
+    assert calls == ["GET", "POST"]
+
+
+async def test_provider_checks_links_in_arabic_content(monkeypatch):
+    monkeypatch.setattr(settings, "GOOGLE_WALLET_ISSUER_ID", "12")
+    class_id, object_id = "12.class-" + "a" * 32, "12.object-" + "b" * 32
+
+    async def request(method, path, payload=None):
+        assert method == "GET"
+        return {"id": object_id, "classId": class_id, "state": "ACTIVE", "hasUsers": True}
+
+    async def approved():
+        pytest.fail("The translated message must pass the link policy first.")
+
+    outcome = await send_message(SimpleNamespace(request=request), class_id=class_id, object_id=object_id,
+                                 campaign_id=uuid4(), title="Test", body="Offer", link=None, allow_send=approved,
+                                 title_ar="عرض", body_ar="تفضل https://unrelated.example.test")
+    assert outcome == Outcome(RecipientStatus.SKIPPED, "GOOGLE_LINK_NOT_PASS_RELATED")
+
+
+@pytest.mark.parametrize(("remote", "error", "expected", "checks"), [
+    ({"hasUsers": False}, None, "GOOGLE_PASS_NOT_SAVED_OR_ACTIVE", 0),
+    ({"state": "INACTIVE"}, None, "GOOGLE_PASS_NOT_SAVED_OR_ACTIVE", 0),
+    ({"classId": "different-class"}, None, "GOOGLE_RESOURCE_MISMATCH", 0),
+    ({"messages": [{"id": f"prior-{index}"} for index in range(10)]}, None, "GOOGLE_MESSAGE_CAPACITY", 0),
+    ({}, GoogleError("GOOGLE_NOT_FOUND", status=404), "GOOGLE_OBJECT_MISSING", 0),
+    ({}, None, "GOOGLE_MARKETING_INELIGIBLE", 1),
+])
+async def test_translated_payload_keeps_delivery_gates(monkeypatch, remote, error, expected, checks):
+    monkeypatch.setattr(settings, "GOOGLE_WALLET_ISSUER_ID", "12")
+    class_id, object_id = "12.class-" + "a" * 32, "12.object-" + "b" * 32
+    requests, authorizations = [], []
+
+    async def request(method, path, payload=None):
+        requests.append(method)
+        if error is not None:
+            raise error
+        return {"id": object_id, "classId": class_id, "state": "ACTIVE", "hasUsers": True, **remote}
+
+    async def approved():
+        authorizations.append(True)
+        return False
+
+    outcome = await send_message(SimpleNamespace(request=request), class_id=class_id, object_id=object_id,
+                                 campaign_id=uuid4(), title="Test", body="Offer", title_ar="عرض", body_ar="عرض خاص",
+                                 link=None, allow_send=approved)
+    assert outcome.reason == expected
+    assert requests == ["GET"] and len(authorizations) == checks
+
+
+@pytest.mark.parametrize(("observed", "exists", "status", "reason"), [
+    (True, True, RecipientStatus.ACCEPTED, None),
+    (True, False, RecipientStatus.FAILED, "GOOGLE_OUTCOME_UNKNOWN"),
+    (False, False, RecipientStatus.FAILED, "GOOGLE_OUTCOME_UNKNOWN"),
+])
+async def test_translated_campaign_reconciliation_is_read_only(monkeypatch, observed, exists, status, reason):
+    monkeypatch.setattr(settings, "GOOGLE_WALLET_ISSUER_ID", "12")
+    class_id, object_id = "12.class-" + "a" * 32, "12.object-" + "b" * 32
+    campaign = uuid4()
+    requests = []
+
+    async def request(method, path, payload=None):
+        requests.append(method)
+        if not observed:
+            raise GoogleError("GOOGLE_TRANSPORT")
+        return {"id": object_id, "classId": class_id, "messages": [{"id": f"campaign-{campaign.hex}"}] if exists else []}
+
+    async def approved():
+        pytest.fail("Reconciliation can only observe the provider's earlier outcome.")
+
+    outcome = await send_message(SimpleNamespace(request=request), class_id=class_id, object_id=object_id,
+                                 campaign_id=campaign, title="Test", body="Offer", link=None, allow_send=approved,
+                                 title_ar="عرض", body_ar="رسالة", reconcile_only=True)
+    assert requests == ["GET"]
+    assert outcome == Outcome(status, reason)
+
+
+async def test_large_preview_materialization_and_due_plan(factory, make_tenant, make_user):
+
+    tenant = await make_tenant()
+    merchant, branches = tenant
+    owner = await make_user("perf-owner", tenant=tenant, role=RoleName.MERCHANT_OWNER)
+    campaign = Campaign(merchant_id=merchant.id, created_by_user_id=owner.id, title="Fixture", message="Fixture",
+                        target_type=TargetType.BY_BRANCH, target_branch_id=branches[0].id, status=CampaignStatus.SCHEDULED,
+                        execution_key=uuid4())
+    async with factory.begin() as db:
+        db.add(campaign)
+        await db.execute(text("""
+            INSERT INTO customers (id, merchant_id, registration_branch_id, full_name, phone)
+            SELECT gen_random_uuid(), :merchant, :branch, 'Performance', '+1202555' || lpad(n::text,4,'0')
+            FROM generate_series(1, 1500) n
+        """), {"merchant": merchant.id, "branch": branches[0].id})
+    engine = factory.kw["bind"].sync_engine
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        before = perf_counter()
+        async with factory.begin() as db:
+            estimate = await service.preview(db, campaign, merchant)
+        elapsed = (perf_counter() - before) * 1000
+        assert estimate.targeted_customers == 1500 and len(statements) == 1
+        print(f"Marketing audience preview: 1500 customers, {len(statements)} statement, {elapsed:.2f} ms")
+        statements.clear()
+        before = perf_counter()
+        async with factory.begin() as db:
+            loaded = await db.get(Campaign, campaign.id)
+            await service.materialize(db, loaded, datetime.now(timezone.utc))
+        elapsed = (perf_counter() - before) * 1000
+        print(f"Marketing recipient materialization: 1500 customers, {len(statements)} statements, {elapsed:.2f} ms")
+        assert len(statements) == 2
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+    async with factory.begin() as db:
+        assert await db.scalar(select(func.count()).select_from(CampaignRecipient)) == 1500
+        plan = (await db.execute(text("""
+            EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF)
+            SELECT id FROM marketing_campaigns WHERE status = 'SCHEDULED'
+            AND coalesce(scheduled_at, updated_at) <= statement_timestamp()
+            ORDER BY coalesce(scheduled_at, updated_at), id LIMIT 1
+        """))).scalars().all()
+        print("Marketing due plan\n" + "\n".join(plan))
+        loaded = await db.get(Campaign, campaign.id)
+        loaded.status = CampaignStatus.SENDING
+        loaded.started_at = datetime.now(timezone.utc)
+        await db.execute(text("""
+            INSERT INTO marketing_campaigns (id, merchant_id, created_by_user_id, title, message, target_type)
+            SELECT gen_random_uuid(), :merchant, :owner, 'History ' || n, 'Fixture', 'ALL_CUSTOMERS'
+            FROM generate_series(1, 250) n
+        """), {"merchant": merchant.id, "owner": owner.id})
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        statements.clear()
+        before = perf_counter()
+        async with factory.begin() as db:
+            page = await service.history(db, merchant.id, CampaignFilters(page=2, page_size=25))
+        assert len(page.items) == 25 and len(statements) == 3
+        print(f"Marketing history: 251 campaigns, page of 25, 3 statements, {(perf_counter() - before) * 1000:.2f} ms")
+        statements.clear()
+        before = perf_counter()
+        async with factory.begin() as db:
+            claims, changed = await worker.claim_recipients(db, False)
+        assert not claims and changed == 8 and len(statements) == 1
+        print(f"Marketing recipient claim: 8 of 1500 rows, 1 statement, {(perf_counter() - before) * 1000:.2f} ms")
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)

@@ -1,26 +1,12 @@
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping
 from typing import Any, TypeVar
 
-from sqlalchemy import inspect, select
+from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import InstrumentedAttribute
 
-from app.db.db import Base
+from app.db.database import Base
 
 Model = TypeVar("Model", bound=Base)
-
-
-async def get_all(
-    db: AsyncSession,
-    model: type[Model],
-    *,
-    order_by: InstrumentedAttribute[Any],
-) -> Sequence[Model]:
-    return (await db.scalars(select(model).order_by(order_by))).all()
-
-
-async def get_by_id(db: AsyncSession, model: type[Model], id: int) -> Model | None:
-    return await db.get(model, id)
 
 
 async def create(db: AsyncSession, instance: Model) -> Model:
@@ -47,7 +33,3 @@ async def update(
             await db.refresh(instance, attribute_names=expired_fields)
 
     return instance
-
-
-async def delete(db: AsyncSession, instance: Base) -> None:
-    await db.delete(instance)

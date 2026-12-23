@@ -1,8 +1,23 @@
-from typing import Any, Generic, TypeVar
+from typing import Annotated, Any, Generic, Literal, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.shared.fields import Search
+
+Page = Annotated[int, Field(gt=0, le=2_147_483_647)]
+PageSize = Annotated[int, Field(gt=0, le=100)]
+
+
+class ListFilters(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    search: Search | None = None
+    is_active: bool | None = None
+    page: Page = 1
+    page_size: PageSize = 20
+    sort_direction: Literal["asc", "desc"] = "asc"
 
 Item = TypeVar("Item", bound=BaseModel)
 
@@ -23,11 +38,9 @@ async def paginate(
     page: int,
     page_size: int,
     use_mappings: bool = False,
-    count_source: Select[Any] | None = None,
 ) -> PaginatedResponse[Item]:
-    count_query = statement if count_source is None else count_source
     total = await db.scalar(
-        select(func.count()).select_from(count_query.order_by(None).subquery())
+        select(func.count()).select_from(statement.order_by(None).subquery())
     ) or 0
     offset = (page - 1) * page_size
     items: list[Item] = []

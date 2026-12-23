@@ -1,0 +1,260 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Page } from '@playwright/test'
+import type { Identity, Role } from '../../src/features/auth/contracts'
+import { fixtureIdentity, problem } from '../fixtures/auth'
+
+const merchant = { name: 'Cedar Market', name_ar: 'أسواق الأرز', name_en: 'Cedar Market' }
+const branch = { name: 'Old Town', name_ar: 'البلدة القديمة', name_en: 'Old Town' }
+const workspaceBase = { SUPER_ADMIN: '/admin', MERCHANT_OWNER: '/merchant', EMPLOYEE: '/employee' }
+
+async function workspaceFixture(page: Page, role: Role, language: 'ar' | 'en' = 'en') {
+  const identity = fixtureIdentity(role)
+  const requests = { identity: 0, branding: 0 }
+  await page.addInitScript(
+    ({ id, language }) => {
+      const key = `loyaltysaas.preferences.v1.account.${id}`
+      if (!localStorage.getItem(key))
+        localStorage.setItem(key, JSON.stringify({ language, theme: 'system' }))
+    },
+    { id: identity.id, language },
+  )
+  await page.route('**/api/v1/auth/me', (route) => {
+    requests.identity++
+    return route.fulfill({ json: identity })
+  })
+  await page.route('**/api/v1/my/merchant', (route) => {
+    requests.branding++
+    return route.fulfill({ json: { ...merchant, logo: 'managed-asset' } })
+  })
+  await page.route('**/api/v1/my/merchant/branding', (route) => {
+    requests.branding++
+    return route.fulfill({ json: { merchant, branch } })
+  })
+  await page.route(/\/api\/v1\/my\/merchant\/(?:branding\/)?logo$/, (route) =>
+    route.fulfill({ status: 404 }),
+  )
+  return requests
+}
+
+test('desktop navigation keeps its shell and branding query while settings routes change', async ({
+  page,
+}) => {
+  const requests = await workspaceFixture(page, 'MERCHANT_OWNER')
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto('/merchant')
+  const nav = page.getByRole('navigation', { name: 'Workspace navigation' })
+  await expect(nav.getByRole('link', { name: 'Workspace', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  await expect(page.getByRole('main').getByText('Cedar Market')).toBeVisible()
+  await expect(page.locator('.workspace-mark img')).toHaveCount(0)
+  await page
+    .getByRole('banner')
+    .evaluate((header) => header.setAttribute('data-stability-test', 'mounted'))
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click()
+  const accountLink = nav.getByRole('link', { name: 'Account settings' })
+  await accountLink.focus()
+  await expect(accountLink.locator('.workspace-nav-tooltip')).toBeVisible()
+  await accountLink.press('Enter')
+  await expect(accountLink).toHaveAttribute('aria-current', 'page')
+  await nav.getByRole('link', { name: 'Appearance' }).click()
+  await expect(nav.getByRole('link', { name: 'Appearance' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  await expect(
+    page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link'),
+  ).toHaveAttribute('href', '/merchant/account')
+  await expect(page.getByRole('banner')).toHaveAttribute('data-stability-test', 'mounted')
+  expect(requests).toEqual({ identity: 1, branding: 1 })
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()
+  await page.getByRole('button', { name: 'Expand sidebar' }).click()
+  await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible()
+})
+
+test('RTL drawer traps keyboard focus, closes on Escape and navigates from a tablet', async ({
+  page,
+}) => {
+  await workspaceFixture(page, 'EMPLOYEE', 'ar')
+  await page.setViewportSize({ width: 390, height: 850 })
+  await page.goto('/employee')
+  const trigger = page.getByRole('button', { name: 'فتح التنقل' })
+  await trigger.focus()
+  await page.keyboard.press('Enter')
+  const drawer = page.getByRole('dialog', { name: 'التنقل في مساحة العمل' })
+  await expect(drawer).toBeVisible()
+  await expect(drawer.getByRole('button', { name: 'إغلاق التنقل' })).toBeFocused()
+  expect((await drawer.boundingBox())?.x).toBeGreaterThan(0)
+  await expect(drawer.getByText('أسواق الأرز', { exact: true })).toBeVisible()
+  await page.keyboard.press('Shift+Tab')
+  await expect(drawer.getByRole('link', { name: 'المظهر' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(drawer.getByRole('button', { name: 'إغلاق التنقل' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(drawer).toBeHidden()
+  await expect(trigger).toBeFocused()
+  await page.setViewportSize({ width: 768, height: 900 })
+  await trigger.click()
+  await drawer.getByRole('link', { name: 'إعدادات الحساب' }).click()
+  await expect(drawer).toBeHidden()
+  await expect(page.getByRole('main')).toBeFocused()
+  await expect(page.getByRole('main').getByText('البلدة القديمة', { exact: true })).toBeVisible()
+})
+
+test('the account menu reaches the existing password form and reuses the all-device confirmation', async ({
+  page,
+}) => {
+  await workspaceFixture(page, 'SUPER_ADMIN')
+  let requests = 0
+  await page.route('**/api/v1/auth/logout-all', (route) => {
+    requests++
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/admin')
+  const menu = page.getByRole('button', { name: 'Account menu' })
+  await menu.focus()
+  await menu.press('Enter')
+  await page.getByRole('link', { name: 'Change password' }).click()
+  await expect(page).toHaveURL(/\/admin\/account#change-password$/)
+  await expect(page.locator('#change-password')).toBeFocused()
+  await expect(page.locator('input[name="current_password"]')).toHaveCount(1)
+  await menu.click()
+  await page.locator('[popover]').getByRole('button', { name: 'Sign out on all devices' }).click()
+  const confirmation = page.getByRole('alertdialog')
+  await expect(confirmation.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeFocused()
+  expect(requests).toBe(0)
+  await menu.click()
+  await page.locator('[popover]').getByRole('button', { name: 'Sign out on all devices' }).click()
+  await confirmation.getByRole('button', { name: 'Sign out on all devices' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  expect(requests).toBe(1)
+})
+
+test('branding failures can be retried without clearing the workspace identity', async ({
+  page,
+}) => {
+  await workspaceFixture(page, 'EMPLOYEE')
+  let recovered = false
+  await page.route('**/api/v1/my/merchant/branding', (route) =>
+    route.fulfill(
+      recovered
+        ? { json: { merchant, branch } }
+        : { status: 503, json: problem('SERVICE_UNAVAILABLE'), headers: { 'Retry-After': '1' } },
+    ),
+  )
+  await page.goto('/employee')
+  await expect(page.getByText('Workspace details are unavailable')).toBeVisible()
+  await expect(page.getByRole('main').getByText('Test fixture-admin')).toBeVisible()
+  recovered = true
+  await page.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(page.getByRole('main').getByText('Cedar Market')).toBeVisible()
+  await expect(page.getByRole('main').getByText('Old Town')).toBeVisible()
+})
+
+test('standalone appearance previews are gone and invalid workspace paths keep the shell', async ({
+  page,
+}) => {
+  await workspaceFixture(page, 'SUPER_ADMIN')
+  for (const path of ['/appearance', '/admin/appearance']) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Live preview' })).toHaveCount(0)
+  }
+  await expect(page.getByRole('banner')).toBeVisible()
+  await page.goto('/admin/account/appearance')
+  await expect(page.getByRole('heading', { name: 'Live preview' })).toBeVisible()
+})
+
+test('a settings chunk failure keeps the header and navigation available', async ({ page }) => {
+  await workspaceFixture(page, 'SUPER_ADMIN')
+  await page.route(
+    /\/(?:assets\/appearance-page-[^/]+\.js|src\/features\/preferences\/appearance-page\.tsx)(?:\?.*)?$/,
+    (route) => route.abort(),
+  )
+  await page.goto('/admin')
+  await expect(page.getByRole('heading', { name: 'Platform workspace' })).toBeVisible()
+  const navigation = page.getByRole('navigation', { name: 'Workspace navigation' })
+  await navigation.getByRole('link', { name: 'Appearance' }).click()
+  await expect(page.getByRole('heading', { name: 'Something went wrong' })).toBeVisible()
+  await expect(navigation).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible()
+  await page.getByRole('link', { name: 'Back to your workspace' }).click()
+  await expect(page.getByRole('heading', { name: 'Platform workspace' })).toBeVisible()
+})
+
+test('switching merchant accounts isolates branding and the saved desktop sidebar', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const first = fixtureIdentity('MERCHANT_OWNER', 'first-owner')
+  const second = {
+    ...fixtureIdentity('MERCHANT_OWNER', 'second-owner'),
+    merchant_id: 'another-merchant',
+  }
+  let current: Identity | undefined = first
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill(
+      current ? { json: current } : { status: 401, json: problem('AUTHENTICATION_REQUIRED') },
+    ),
+  )
+  await page.route('**/api/v1/auth/logout', (route) => {
+    current = undefined
+    return route.fulfill({ status: 204 })
+  })
+  await page.route('**/api/v1/auth/login', (route) => {
+    current = second
+    return route.fulfill({ json: current })
+  })
+  await page.route('**/api/v1/my/merchant', (route) =>
+    route.fulfill({
+      json:
+        current?.id === first.id
+          ? { ...merchant, logo: null }
+          : { name: 'Olive Market', name_ar: 'أسواق الزيتون', name_en: 'Olive Market', logo: null },
+    }),
+  )
+  await page.goto('/merchant')
+  await page.getByRole('banner').getByText('English', { exact: true }).click()
+  await expect(page.getByRole('main').getByText('Cedar Market')).toBeVisible()
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click()
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.locator('[popover]').getByRole('button', { name: 'Sign out', exact: true }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  await page.getByText('English', { exact: true }).click()
+  await page.getByLabel('Username').fill(second.username)
+  await page.locator('input[name="password"]').fill('fixture password')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('main').getByText('أسواق الزيتون')).toBeVisible()
+  await expect(page.getByText('Cedar Market')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'طيّ الشريط الجانبي' })).toBeVisible()
+})
+
+const viewports = [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920]
+const roles: Role[] = ['SUPER_ADMIN', 'MERCHANT_OWNER', 'EMPLOYEE']
+for (const [index, width] of viewports.entries()) {
+  const role = roles[index % roles.length] ?? 'SUPER_ADMIN'
+  const language = index % 2 === 0 ? 'ar' : 'en'
+  const colorScheme = index % 2 === 0 ? 'dark' : 'light'
+  test(`workspace fits ${width}px for ${role}, ${language}, ${colorScheme}`, async ({ page }) => {
+    await workspaceFixture(page, role, language)
+    await page.setViewportSize({ width, height: 950 })
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+    await page.goto(`${workspaceBase[role]}/account/appearance`)
+    await expect(
+      page.getByRole('heading', { name: language === 'ar' ? 'المظهر' : 'Appearance', exact: true }),
+    ).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('dir', language === 'ar' ? 'rtl' : 'ltr')
+    await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    const result = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze()
+    expect(result.violations).toEqual([])
+  })
+}

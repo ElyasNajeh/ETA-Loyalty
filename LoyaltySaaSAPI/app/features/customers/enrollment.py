@@ -1,0 +1,78 @@
+from base64 import b64encode
+from io import BytesIO
+from uuid import UUID
+
+import qrcode
+from anyio import to_thread
+from fastapi import HTTPException
+from redis.asyncio import Redis
+from sqlalchemy import select
+from sqlalchemy.engine import Row
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.core.redis import limit_request
+from app.features.auth.dependency import UserSession
+from app.features.authorization.registry import CUSTOMERS_CREATE
+from app.features.authorization.tenant import lock_active_scope
+from app.features.branches.model import Branch
+from app.features.authorization.staff import staff_scope
+from app.features.customers.model import Customer
+from app.features.customers.schema import EnrollmentInput, EnrollmentPage, RegistrationLink
+from app.features.customers.service import register
+from app.features.merchants.model import Merchant
+from app.features.subscriptions.access import require_coverage
+
+
+async def _enrollment_branch(db: AsyncSession, code: str) -> Row:
+    row = (await db.execute(select(
+        Branch.id, Branch.merchant_id, Branch.name.label("branch_name"), Merchant.name.label("merchant_name"),
+        Branch.name_ar.label("branch_name_ar"), Branch.name_en.label("branch_name_en"),
+        Merchant.name_ar.label("merchant_name_ar"), Merchant.name_en.label("merchant_name_en"),
+    ).join(Merchant, Merchant.id == Branch.merchant_id).where(
+        Branch.registration_code == code, Branch.is_active.is_(True), Merchant.is_active.is_(True),
+    ))).one_or_none()
+    if row is None:
+        raise HTTPException(404, "Enrollment link not available.")
+    return row
+
+
+async def enrollment_page(db: AsyncSession, code: str) -> EnrollmentPage:
+    branch = await _enrollment_branch(db, code)
+    await require_coverage(db, branch.merchant_id, branch.id)
+    return EnrollmentPage(
+        merchant_name=branch.merchant_name, merchant_name_ar=branch.merchant_name_ar, merchant_name_en=branch.merchant_name_en,
+        branch_name=branch.branch_name, branch_name_ar=branch.branch_name_ar, branch_name_en=branch.branch_name_en,
+    )
+
+
+async def enroll(db: AsyncSession, redis: Redis, code: str, data: EnrollmentInput) -> tuple[Customer | None, int]:
+    async with db.begin():
+        branch = await _enrollment_branch(db, code)
+        await limit_request(redis, "enrollment_phone", f"{branch.merchant_id}:{data.phone}", 5, window_seconds=300)
+        if not await lock_active_scope(db, branch.merchant_id, branch.id):
+            raise HTTPException(404, "Enrollment link not available.")
+        await require_coverage(db, branch.merchant_id, branch.id)
+        version = await db.scalar(select(Merchant.customer_proof_version).where(Merchant.id == branch.merchant_id))
+        assert version is not None
+        return await register(db, branch.merchant_id, branch.id, data), version
+
+
+def _qr_data_uri(url: str) -> str:
+    output = BytesIO()
+    qrcode.make(url).save(output, format="PNG")
+    return "data:image/png;base64," + b64encode(output.getvalue()).decode("ascii")
+
+
+async def registration_link(db: AsyncSession, actor: UserSession, branch_id: UUID) -> RegistrationLink:
+    scope = staff_scope(actor, CUSTOMERS_CREATE)
+    if scope.branch_id is not None and scope.branch_id != branch_id:
+        raise HTTPException(404, "Branch not found.")
+    async with db.begin():
+        code = await db.scalar(select(Branch.registration_code).where(
+            Branch.id == branch_id, Branch.merchant_id == scope.merchant_id,
+        ))
+    if code is None:
+        raise HTTPException(404, "Branch not found.")
+    url = f"{settings.PUBLIC_BASE_URL.rstrip('/')}/enroll/{code}"
+    return RegistrationLink(url=url, qr_code_data_uri=await to_thread.run_sync(_qr_data_uri, url))

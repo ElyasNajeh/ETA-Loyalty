@@ -1,4 +1,14 @@
-name: loyaltysaas
+name: loyaltysaas-prod
+
+x-backend: &backend
+  image: ${COMPOSE_PROJECT_NAME}-api
+  env_file:
+    - ${LOYALTYSAAS_PROD_ENV_FILE:-.env.production}
+  environment:
+    APP_ENV: production
+    DATABASE_USER: ${DATABASE_USER:?DATABASE_USER is required}
+    DATABASE_PASSWORD: ${DATABASE_PASSWORD:?DATABASE_PASSWORD is required}
+    DATABASE_NAME: ${DATABASE_NAME:?DATABASE_NAME is required}
 
 services:
 
@@ -10,8 +20,8 @@ services:
     restart: unless-stopped
 
     environment:
-      POSTGRES_USER: ${DATABASE_USER:?DATABASE_USER is required}
-      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?DATABASE_PASSWORD is required}
+      POSTGRES_USER: ${DATABASE_MIGRATION_USER:?DATABASE_MIGRATION_USER is required}
+      POSTGRES_PASSWORD: ${DATABASE_MIGRATION_PASSWORD:?DATABASE_MIGRATION_PASSWORD is required}
       POSTGRES_DB: ${DATABASE_NAME:?DATABASE_NAME is required}
 
     volumes:
@@ -46,15 +56,28 @@ services:
   # =========================
   # FastAPI
   # =========================
+  migrate:
+    <<: *backend
+    environment:
+      APP_ENV: production
+      DATABASE_USER: ${DATABASE_MIGRATION_USER:?DATABASE_MIGRATION_USER is required}
+      DATABASE_PASSWORD: ${DATABASE_MIGRATION_PASSWORD:?DATABASE_MIGRATION_PASSWORD is required}
+      DATABASE_NAME: ${DATABASE_NAME:?DATABASE_NAME is required}
+    pull_policy: never
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
+    <<: *backend
     build:
       context: ./LoyaltySaaSAPI
       dockerfile: Dockerfile.prod
 
     restart: unless-stopped
-
-    env_file:
-      - .env
 
     ports:
       - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
@@ -64,11 +87,26 @@ services:
       - uploads_data:/app/uploads
 
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
 
+
+  wallet-worker:
+    <<: *backend
+    profiles: ["wallet"]
+    pull_policy: never
+    command: ["python", "-m", "app.features.wallet.worker"]
+    restart: "on-failure:5"
+    stop_grace_period: 90s
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
 
   # =========================
   # React
@@ -98,12 +136,3 @@ volumes:
   postgres_data:
   redis_data:
   uploads_data:
-
-
-# =========================
-# Network
-# =========================
-networks:
-  default:
-    name: loyaltysaas_network
-    driver: bridge

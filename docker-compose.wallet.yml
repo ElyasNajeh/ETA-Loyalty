@@ -1,0 +1,32 @@
+# Apply this file only when configuring Apple Wallet. Bind only the four required PEM files.
+x-apple-credentials: &apple-credentials
+  - type: bind
+    source: ${APPLE_CREDENTIALS_DIR:?An external Apple credentials directory is required}/pass.pem
+    target: /run/credentials/apple/pass.pem
+    read_only: true
+    bind:
+      create_host_path: false
+  - type: bind
+    source: ${APPLE_CREDENTIALS_DIR:?An external Apple credentials directory is required}/pass-private.key
+    target: ${APPLE_KEY_PATH:-/run/credentials/apple/pass-private.key}
+    read_only: true
+    bind:
+      create_host_path: false
+  - type: bind
+    source: ${APPLE_CREDENTIALS_DIR:?An external Apple credentials directory is required}/wwdr.pem
+    target: /run/credentials/apple/wwdr.pem
+    read_only: true
+    bind:
+      create_host_path: false
+  - type: bind
+    source: ${APPLE_CREDENTIALS_DIR:?An external Apple credentials directory is required}/apple-root.pem
+    target: /run/credentials/apple/apple-root.pem
+    read_only: true
+    bind:
+      create_host_path: false
+
+services:
+  api:
+    volumes: *apple-credentials
+  wallet-worker:
+    volumes: *apple-credentials

@@ -1,0 +1,232 @@
+"""Google Wallet REST and Save to Wallet signing."""
+
+import asyncio
+import json
+import logging
+import re
+from collections.abc import Awaitable, Callable
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import certifi
+import httpx
+import urllib3
+from anyio import to_thread
+from google.auth import exceptions, jwt
+from google.auth.credentials import TokenState
+from google.auth.transport.urllib3 import Request
+from google.oauth2.service_account import Credentials
+
+from app.core.config import Settings, settings
+
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+WALLET_URL = "https://walletobjects.googleapis.com/walletobjects/v1/"
+WALLET_SCOPE = "https://www.googleapis.com/auth/wallet_object.issuer"
+AMBIGUOUS_ERRORS = frozenset({"GOOGLE_TRANSPORT", "GOOGLE_UNAVAILABLE", "GOOGLE_INVALID_RESPONSE"})
+
+
+def localized_string(english: str, arabic: str) -> dict:
+    return {
+        "defaultValue": {"language": "en", "value": english},
+        "translatedValues": [{"language": "ar", "value": arabic}],
+    }
+
+
+class GoogleError(Exception):
+    def __init__(self, code: str, *, status: int = 0, retry_after: float | None = None):
+        super().__init__(code)
+        self.code = code
+        self.status = status
+        self.retry_after = retry_after
+
+
+def load_google_credentials(config: Settings = settings) -> Credentials:
+    try:
+        raw = Path(config.GOOGLE_WALLET_CREDENTIALS_PATH or "").read_bytes()
+        if len(raw) > 65_536:
+            raise ValueError
+        info = json.loads(raw)
+        if (
+            info.get("type") != "service_account"
+            or info.get("project_id") != config.GOOGLE_WALLET_PROJECT_ID
+            or info.get("token_uri") != TOKEN_URL
+            or info.get("universe_domain", "googleapis.com") != "googleapis.com"
+            or not str(info.get("client_email", "")).endswith(".iam.gserviceaccount.com")
+        ):
+            raise ValueError
+        return Credentials.from_service_account_info(info, scopes=[WALLET_SCOPE])
+    except Exception:
+        raise RuntimeError("Google Wallet service account configuration is invalid or unreadable.") from None
+
+
+def retry_after(value: str | None) -> float:
+    if not value:
+        return 0
+    if value.isascii() and value.isdecimal():
+        return min(int(value[:6]), 86_400)
+    try:
+        return min(max((parsedate_to_datetime(value) - datetime.now(timezone.utc)).total_seconds(), 0), 86_400)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+class GoogleWallet:
+    def __init__(self, credentials: Credentials, *, transport: httpx.AsyncBaseTransport | None = None):
+        self.credentials = credentials
+        self._refresh_lock = asyncio.Lock()
+        self._requests = asyncio.Semaphore(8)
+        self._timeout = settings.GOOGLE_WALLET_REQUEST_TIMEOUT_SECONDS
+        self._oauth = urllib3.PoolManager(
+            cert_reqs="CERT_REQUIRED", ca_certs=certifi.where(), timeout=self._timeout, retries=False,
+        )
+        self._client = httpx.AsyncClient(
+            base_url=WALLET_URL, timeout=self._timeout, trust_env=False, transport=transport,
+            limits=httpx.Limits(max_connections=8, max_keepalive_connections=8),
+        )
+        # Provider clients can include request identifiers and decoded response content.
+        for logger in ("httpx", "httpcore", "google.auth", "urllib3"):
+            logging.getLogger(logger).setLevel(logging.CRITICAL)
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+        self._oauth.clear()
+
+    def _refresh(self) -> None:
+        def request(url, method="GET", body=None, headers=None, **kwargs):
+            if url != TOKEN_URL:
+                raise GoogleError("GOOGLE_OAUTH_CONFIGURATION")
+            return Request(self._oauth)(url, method=method, body=body, headers=headers,
+                                        timeout=self._timeout, redirect=False)
+
+        self.credentials.refresh(request)
+
+    async def _access_token(self, rejected: str | None = None) -> str:
+        async with self._refresh_lock:
+            if self.credentials.token_state is not TokenState.FRESH or self.credentials.token == rejected:
+                try:
+                    await to_thread.run_sync(self._refresh)
+                except exceptions.RefreshError as exc:
+                    raise GoogleError("GOOGLE_OAUTH_REJECTED", retry_after=30 if exc.retryable else None) from None
+                except (exceptions.TransportError, OSError):
+                    raise GoogleError("GOOGLE_OAUTH_UNREACHABLE", retry_after=30) from None
+            token = self.credentials.token
+            if not token:
+                raise GoogleError("GOOGLE_OAUTH_INVALID_RESPONSE")
+            return token
+
+    async def request(self, method: str, path: str, payload: dict | None = None) -> dict:
+        resource = re.fullmatch(r"(?:issuer|loyaltyClass|loyaltyObject)(?:/[a-zA-Z0-9_.-]{1,80})?", path)
+        message = method == "POST" and re.fullmatch(r"loyaltyObject/[0-9]{1,24}[.]object-[0-9a-f]{32}/addMessage", path)
+        if not resource and not message:
+            raise GoogleError("GOOGLE_INVALID_RESOURCE")
+        async with self._requests:
+            token = await self._access_token()
+            try:
+                response = await self._client.request(method, path, json=payload, headers={"Authorization": f"Bearer {token}"})
+                if response.status_code == 401:
+                    token = await self._access_token(rejected=token)
+                    response = await self._client.request(method, path, json=payload, headers={"Authorization": f"Bearer {token}"})
+            except httpx.TransportError:
+                raise GoogleError("GOOGLE_TRANSPORT", retry_after=30) from None
+        status = response.status_code
+        if status == 429 or status >= 500:
+            raise GoogleError("GOOGLE_RATE_LIMIT" if status == 429 else "GOOGLE_UNAVAILABLE",
+                              status=status, retry_after=max(30, retry_after(response.headers.get("Retry-After"))))
+        if status not in {200, 201}:
+            code = {401: "GOOGLE_OAUTH_REJECTED", 403: "GOOGLE_ACCESS_DENIED", 404: "GOOGLE_NOT_FOUND",
+                    409: "GOOGLE_CONFLICT"}.get(status, "GOOGLE_REQUEST_REJECTED")
+            if status == 400 and path.startswith("loyaltyObject"):
+                try:
+                    errors = response.json()["error"]["errors"]
+                    if any(error.get("reason") in {"classNotFound", "classNotApproved"} for error in errors):
+                        code = "GOOGLE_OBJECT_CLASS_UNAVAILABLE"
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    pass
+            raise GoogleError(code, status=status)
+        try:
+            resource = response.json()
+        except ValueError:
+            raise GoogleError("GOOGLE_INVALID_RESPONSE", retry_after=30) from None
+        if not isinstance(resource, dict):
+            raise GoogleError("GOOGLE_INVALID_RESPONSE", retry_after=30)
+        return resource
+
+    def save_url(self, object_id: str) -> str:
+        claims = {
+            "iss": self.credentials.service_account_email, "aud": "google", "typ": "savetowallet",
+            "iat": int(datetime.now(timezone.utc).timestamp()),
+            "origins": [urlsplit(settings.PUBLIC_BASE_URL).netloc],
+            "payload": {"loyaltyObjects": [{"id": object_id}]},
+        }
+        return "https://pay.google.com/gp/v/save/" + jwt.encode(self.credentials.signer, claims).decode("ascii")
+
+    async def synchronize(
+        self, collection: str, desired: dict, *, allow_create: bool = True, before_write: Callable[[], Awaitable[None]] | None = None,
+    ) -> dict:
+        resource_path = f"{collection}/{desired['id']}"
+        try:
+            current = await self.request("GET", resource_path)
+        except GoogleError as exc:
+            if exc.status != 404:
+                raise
+            if not allow_create:
+                raise GoogleError("GOOGLE_SUBSCRIPTION_REQUIRED", status=403) from None
+            if before_write is not None:
+                await before_write()
+            initial = {key: value for key, value in desired.items() if value is not None}
+            if collection == "loyaltyClass":
+                initial["reviewStatus"] = "DRAFT"
+            try:
+                current = await self.request("POST", collection, initial)
+            except GoogleError as conflict:
+                if conflict.status != 409:
+                    raise
+                current = await self.request("GET", resource_path)
+
+        self._validate_identity(collection, current, desired)
+        changes = {key: value for key, value in desired.items() if key != "id" and not _matches(current.get(key), value)}
+        if changes:
+            if collection == "loyaltyClass":
+                review = review_status(current)
+                if review not in {"DRAFT", "APPROVED", "UNDER_REVIEW"}:
+                    raise GoogleError("GOOGLE_CLASS_REVIEW_REQUIRED")
+                # Google requires UNDER_REVIEW when changing an approved class.
+                changes["reviewStatus"] = "DRAFT" if review == "DRAFT" else "UNDER_REVIEW"
+            if before_write is not None:
+                await before_write()
+            current = await self.request("PATCH", resource_path, changes)
+            self._validate_identity(collection, current, desired)
+            if any(not _matches(current.get(key), value) for key, value in desired.items() if key != "id"):
+                raise GoogleError("GOOGLE_RECONCILIATION_REQUIRED", retry_after=30)
+        return current
+
+    @staticmethod
+    def _validate_identity(collection: str, current: dict, desired: dict) -> None:
+        if current.get("id") != desired["id"]:
+            raise GoogleError("GOOGLE_RESOURCE_MISMATCH")
+        if collection == "loyaltyObject" and (
+            current.get("classId") != desired["classId"]
+            or not isinstance(current.get("barcode"), dict)
+            or current["barcode"].get("value") != desired["barcode"]["value"]
+        ):
+            raise GoogleError("GOOGLE_RESOURCE_MISMATCH")
+
+
+def review_status(resource: dict) -> str:
+    value = str(resource.get("reviewStatus", "")).replace("_", "").lower()
+    return {"draft": "DRAFT", "underreview": "UNDER_REVIEW", "approved": "APPROVED", "rejected": "REJECTED"}.get(value, "UNKNOWN")
+
+
+def _matches(current, desired) -> bool:
+    # Google may add output-only keys and omit empty optional fields.
+    if isinstance(desired, dict):
+        return isinstance(current, dict) and all(_matches(current.get(key), value) for key, value in desired.items())
+    if isinstance(desired, list):
+        return (current is None and not desired) or (
+            isinstance(current, list) and len(current) == len(desired)
+            and all(_matches(left, right) for left, right in zip(current, desired, strict=True))
+        )
+    return current == desired or (isinstance(current, str) and current.upper() in {"ACTIVE", "INACTIVE", "QR_CODE"}
+                                  and current.upper() == desired)

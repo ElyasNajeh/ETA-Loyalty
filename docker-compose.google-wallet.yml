@@ -1,0 +1,14 @@
+# Optional Google Wallet credential overlay. Mount only the runtime service account file.
+x-google-credentials: &google-credentials
+  - type: bind
+    source: ${GOOGLE_WALLET_CREDENTIALS_HOST_PATH:?Set the external Google service account path}
+    target: ${GOOGLE_WALLET_CREDENTIALS_PATH:-/run/credentials/google/service-account.json}
+    read_only: true
+    bind:
+      create_host_path: false
+
+services:
+  api:
+    volumes: *google-credentials
+  wallet-worker:
+    volumes: *google-credentials
