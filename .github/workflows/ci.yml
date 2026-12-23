@@ -1,0 +1,257 @@
+name: CI
+
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: loyaltysaas_ci
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: loyaltysaas_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U loyaltysaas_ci -d loyaltysaas_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      APP_NAME: ETA Loyalty CI
+      APP_ENV: test
+      LOYALTYSAAS_RUN_INTEGRATION: "1"
+      DATABASE_HOST: localhost
+      DATABASE_PORT: "5432"
+      DATABASE_USER: loyaltysaas_ci
+      DATABASE_PASSWORD: ci_password
+      DATABASE_NAME: loyaltysaas_ci
+      REDIS_URL: redis://localhost:6379/0
+      SECRET_KEY: loyaltysaas-tests-only-signing-key-never-use-in-production
+      ACCESS_TOKEN_EXPIRE_MINUTES: "30"
+      REFRESH_TOKEN_EXPIRE_DAYS: "1"
+      CORS_ORIGINS: http://localhost:5173
+      COOKIE_SECURE: "false"
+      COOKIE_SAMESITE: strict
+      APPLE_WALLET_ENABLED: "false"
+      APPLE_APNS_ENABLED: "false"
+      GOOGLE_WALLET_ENABLED: "false"
+      MYMEMORY_ENABLED: "false"
+
+    defaults:
+      run:
+        working-directory: LoyaltySaaSAPI
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            LoyaltySaaSAPI/requirements.txt
+            LoyaltySaaSAPI/requirements-dev.txt
+            LoyaltySaaSAPI/constraints.txt
+
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openssl libfribidi0 fonts-dejavu-core
+          python -m pip install --disable-pip-version-check -r requirements-dev.txt
+          python -m pip check
+
+      - name: Run backend tests
+        run: |
+          coverage run --branch --concurrency=thread,greenlet --source=app -m pytest -q
+          coverage report
+
+
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      VITE_API_URL: /api/v1
+
+    defaults:
+      run:
+        working-directory: LoyaltySaaSUI
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: LoyaltySaaSUI/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript check
+        run: npm run typecheck
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Check API contract
+        run: npm run api:check
+
+      - name: Run frontend tests
+        run: npm run test:coverage
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: Run Playwright tests
+        run: npm run test:e2e
+
+
+  promote:
+    name: Auto merge develop to main
+    needs: [backend, frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      contents: write
+
+    outputs:
+      deploy_sha: ${{ steps.promote.outputs.deploy_sha }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Promote develop to main
+        id: promote
+        env:
+          DEPLOYMENT_ENABLED: ${{ vars.DEPLOYMENT_ENABLED }}
+        run: |
+          set -euo pipefail
+
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git fetch --no-tags origin refs/heads/main
+          develop_tip=$(git ls-remote --exit-code origin refs/heads/develop)
+
+          if [[ "$develop_tip" != "$GITHUB_SHA"$'\t'refs/heads/develop ]]; then
+            echo "Develop changed during CI. Skipping outdated promotion."
+            exit 0
+          fi
+
+          git merge-base --is-ancestor FETCH_HEAD "$GITHUB_SHA"
+          git push origin "$GITHUB_SHA:refs/heads/main"
+
+          main_tip=$(git ls-remote --exit-code origin refs/heads/main)
+          [[ "$main_tip" == "$GITHUB_SHA"$'\t'refs/heads/main ]]
+
+          if [[ "$DEPLOYMENT_ENABLED" == true ]]; then
+            printf 'deploy_sha=%s\n' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          fi
+
+
+  deploy:
+    name: Deploy ETA Loyalty to VPS
+    needs: [promote]
+    if: needs.promote.outputs.deploy_sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    permissions: {}
+
+    steps:
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST_KEY: ${{ secrets.VPS_HOST_KEY }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
+          printf '%s\n' "$VPS_HOST_KEY" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+          test -s ~/.ssh/id_ed25519
+          test -s ~/.ssh/known_hosts
+
+      - name: Deploy via SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          EXPECTED_SHA: ${{ needs.promote.outputs.deploy_sha }}
+        run: |
+          set -euo pipefail
+
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+
+          DEPLOY_LOG=$(mktemp)
+          trap 'rm -f "$DEPLOY_LOG"' EXIT
+
+          ssh -i ~/.ssh/id_ed25519 \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=15 \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=3 \
+            -o "UserKnownHostsFile=$HOME/.ssh/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null \
+            "$VPS_USER@$VPS_HOST" \
+            "$EXPECTED_SHA" | tee "$DEPLOY_LOG"
+
+          if ! grep -Fxq "ETA_LOYALTY_DEPLOYMENT_COMPLETED" "$DEPLOY_LOG"; then
+            echo "::error::Deployment ended before completing all required steps."
+            exit 1
+          fi
