@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 import pytest
 import pytest_asyncio
@@ -15,6 +16,25 @@ from app.features.wallet.passkit import Credentials, load_credentials
 
 TEAM = "WALLETTEST"
 PASS_TYPE = "pass.example.tests.loyalty"
+
+
+@pytest.fixture
+def purchase_after_trial():
+    async def purchase(client, merchant, branch):
+        root = f"/api/v1/merchants/{merchant.id}/subscription"
+        trial = await client.post(f"{root}/trial", json={"branch_ids": [str(branch.id)]})
+        assert trial.status_code == 409 and trial.json()["code"] == "SUBSCRIPTION_ALREADY_PURCHASED"
+        data = {"subscription_type": "ANNUAL", "payment_type": "NEW_SUBSCRIPTION", "branch_ids": [str(branch.id)]}
+        preview = await client.post(f"{root}/purchase/preview", json=data)
+        assert preview.status_code == 200, preview.text
+        quote = preview.json()
+        confirmed = await client.post(f"{root}/purchase", json={**data, "payment": {
+            "quote": quote["quote"], "quoted_at": quote["quoted_at"], "idempotency_key": str(uuid4()),
+            "method": "CASH", "amount": quote["final_price"], "paid_at": (datetime.now(timezone.utc) - timedelta(seconds=10)).isoformat(),
+        }})
+        assert confirmed.status_code == 201, confirmed.text
+
+    return purchase
 
 
 @dataclass

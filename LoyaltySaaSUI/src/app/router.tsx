@@ -1,4 +1,4 @@
-import type { RouteObject } from 'react-router'
+import { Navigate, type RouteObject } from 'react-router'
 import { InitialRouteLoading, NotFound, RouteError } from './fallbacks'
 import { portals, type Role } from '@/features/auth/contracts'
 import { GuestOnly, PortalEntry, RequireAccess, SessionGate } from '@/features/auth/guards'
@@ -6,6 +6,41 @@ import { GuestOnly, PortalEntry, RequireAccess, SessionGate } from '@/features/a
 const roles: readonly Role[] = ['SUPER_ADMIN', 'MERCHANT_OWNER', 'EMPLOYEE']
 
 export const routes: RouteObject[] = [
+  {
+    handle: 'publicWallet',
+    ErrorBoundary: RouteError,
+    HydrateFallback: InitialRouteLoading,
+    children: [
+      {
+        path: 'rewards/:slug',
+        lazy: () =>
+          import('@/features/customer-wallet/page').then(({ WalletRewards }) => ({
+            Component: WalletRewards,
+          })),
+      },
+      {
+        path: 'wallet',
+        lazy: () =>
+          import('@/features/customer-wallet/page').then(({ WalletLanding }) => ({
+            Component: WalletLanding,
+          })),
+      },
+      {
+        path: 'recover',
+        lazy: () =>
+          import('@/features/customer-wallet/page').then(({ RecoverWallet }) => ({
+            Component: RecoverWallet,
+          })),
+      },
+      {
+        path: 'enroll/:code',
+        lazy: () =>
+          import('@/features/customer-wallet/page').then(({ EnrollWallet }) => ({
+            Component: EnrollWallet,
+          })),
+      },
+    ],
+  },
   {
     Component: SessionGate,
     ErrorBoundary: RouteError,
@@ -31,8 +66,11 @@ export const routes: RouteObject[] = [
                 children: [
                   {
                     index: true,
-                    handle: 'home',
-                    lazy: () => import('@/features/auth/portal-page'),
+                    handle: role === 'SUPER_ADMIN' ? 'dashboard' : 'home',
+                    lazy: () =>
+                      role === 'SUPER_ADMIN'
+                        ? import('@/features/dashboard/page')
+                        : import('@/features/auth/portal-page'),
                   },
                   {
                     path: 'account',
@@ -143,6 +181,32 @@ export const routes: RouteObject[] = [
                                             ),
                                         },
                                         {
+                                          path: 'branches/:branchId',
+                                          handle: 'subscriptions',
+                                          lazy: () =>
+                                            import('@/features/subscriptions/branch-page'),
+                                        },
+                                        {
+                                          path: 'branches/:branchId/history',
+                                          handle: 'subscriptions',
+                                          lazy: () =>
+                                            import('@/features/subscriptions/merchant-page').then(
+                                              ({ SubscriptionHistory }) => ({
+                                                Component: SubscriptionHistory,
+                                              }),
+                                            ),
+                                        },
+                                        {
+                                          path: 'branches/:branchId/payments',
+                                          handle: 'subscriptions',
+                                          lazy: () =>
+                                            import('@/features/subscriptions/payments-page').then(
+                                              ({ MerchantPayments }) => ({
+                                                Component: MerchantPayments,
+                                              }),
+                                            ),
+                                        },
+                                        {
                                           path: 'history',
                                           handle: 'subscriptions',
                                           lazy: () =>
@@ -179,9 +243,23 @@ export const routes: RouteObject[] = [
                               lazy: () => import('@/features/subscriptions/subscription-list'),
                             },
                             {
-                              path: 'subscriptions/pricing',
+                              path: 'settings/pricing',
                               handle: 'pricing',
                               lazy: () => import('@/features/subscriptions/pricing-page'),
+                            },
+                            {
+                              path: 'subscriptions/pricing',
+                              element: <Navigate replace to="/admin/settings/pricing" />,
+                            },
+                            {
+                              path: 'wallet',
+                              handle: 'wallet',
+                              lazy: () => import('@/features/wallet-admin/page'),
+                            },
+                            {
+                              path: 'marketing',
+                              handle: 'marketing',
+                              lazy: () => import('@/features/marketing-admin/page'),
                             },
                             {
                               path: 'payments',
@@ -189,6 +267,16 @@ export const routes: RouteObject[] = [
                               lazy: () => import('@/features/subscriptions/payments-page'),
                             },
                           ],
+                        },
+                        {
+                          path: 'settings',
+                          handle: 'settings',
+                          lazy: () => import('@/features/workspace/settings-page'),
+                        },
+                        {
+                          path: 'settings/appearance',
+                          handle: 'appearance',
+                          lazy: () => import('@/features/preferences/appearance-page'),
                         },
                       ] satisfies RouteObject[])
                     : []),

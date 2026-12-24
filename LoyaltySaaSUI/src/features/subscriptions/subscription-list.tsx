@@ -12,7 +12,7 @@ import type { ApiError } from '@/lib/api/errors'
 import { formatInteger } from '@/lib/format'
 import {
   base,
-  billingPath,
+  branchBillingPath,
   merchantBillingPath,
   type PageResult,
   type SubscriptionRow,
@@ -23,10 +23,14 @@ import { date, money, whatsappLink } from './format'
 import { BillingTable, DateFilter, ListCriteria, Metrics, QuerySection } from './list-ui'
 import { choice, plans, queryPage, readDates, statuses, thresholds } from './list-state'
 
-const sorts = ['coverage_ends_at', 'name'] as const
+const sorts = ['coverage_ends_at', 'name', 'branch_name'] as const
 type Row = SubscriptionRow & { id: string }
 
 export function Component() {
+  return <BranchSubscriptions />
+}
+
+export function BranchSubscriptions({ merchant }: { merchant?: string }) {
   const { t } = useTranslation()
   const {
     preferences: { language },
@@ -42,28 +46,29 @@ export function Component() {
     status,
     subscription_type: plan,
     remaining_days_max: upcoming,
-    sort_language: state.sort === 'name' ? language : undefined,
+    sort_language: language,
     date_from,
     date_to,
     is_active: state.active,
+    merchant_id: merchant,
   }
   const query = useQuery<PageResult<Row>, ApiError>({
     queryKey: [...api.statusLists, params],
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
-      const result = await api.request<PageResult<SubscriptionRow>>(`${base}/merchants`, {
+      const result = await api.request<PageResult<SubscriptionRow>>(`${base}/branches`, {
         params,
         signal,
       })
       return {
         ...result,
-        items: result.items.map((entry) => ({ ...entry, id: entry.merchant_id })),
+        items: result.items.map((entry) => ({ ...entry, id: entry.branch_id })),
       }
     },
   })
   const summary = useQuery<SubscriptionSummary, ApiError>({
-    queryKey: api.summary,
-    queryFn: ({ signal }) => api.request(`${base}/summary`, { signal }),
+    queryKey: [...api.summary, params],
+    queryFn: ({ signal }) => api.request(`${base}/branches/summary`, { params, signal }),
   })
   const filtered = state.filtered || Boolean(status || plan || upcoming || date_from)
   const columns: DataColumn<Row>[] = [
@@ -77,17 +82,39 @@ export function Component() {
         return (
           <div className="grid gap-1">
             <Link
-              className="font-semibold text-primary underline-offset-4 hover:underline"
-              to={merchantBillingPath(original.id)}
+              className="font-semibold text-link underline-offset-4 hover:underline"
+              to={merchantBillingPath(original.merchant_id)}
             >
               <bdi>{name}</bdi>
             </Link>
             <span>
-              <StatusBadge active={original.is_active} />
+              <StatusBadge active={original.merchant_active} />
             </span>
           </div>
         )
       },
+    },
+    {
+      id: 'branch_name',
+      header: t('billing.branch'),
+      cell: ({ row: { original } }) => (
+        <div className="grid justify-items-start gap-1">
+          <Link
+            to={branchBillingPath(original.merchant_id, original.branch_id)}
+            className="font-semibold underline-offset-4 hover:underline"
+          >
+            <bdi>
+              {translatedField(
+                original.branch_name,
+                original.branch_name_ar,
+                original.branch_name_en,
+                language,
+              ) ?? original.branch_name}
+            </bdi>
+          </Link>
+          <StatusBadge active={original.is_active} />
+        </div>
+      ),
     },
     {
       id: 'plan',
@@ -97,9 +124,6 @@ export function Component() {
           <span>
             {original.subscription_type ? t(`billing.plan.${original.subscription_type}`) : '—'}
           </span>
-          <p className="text-xs text-muted-foreground">
-            {t('billing.branchCount', { count: original.branch_count })}
-          </p>
         </div>
       ),
     },
@@ -125,9 +149,9 @@ export function Component() {
           <bdi>
             {date(original.starts_at, language)} – {date(original.expires_at, language)}
           </bdi>
-          {original.coverage_ends_at && original.coverage_ends_at !== original.expires_at && (
+          {original.prepaid_starts_at && (
             <p className="text-xs text-muted-foreground">
-              {t('billing.prepaidUntil', { date: date(original.coverage_ends_at, language) })}
+              {t('billing.prepaidFrom', { date: date(original.prepaid_starts_at, language) })}
             </p>
           )}
         </div>
@@ -167,6 +191,13 @@ export function Component() {
               original.whatsapp_phone,
               t(isExpired ? 'billing.whatsappExpired' : 'billing.whatsappUpcoming', {
                 name,
+                branch:
+                  translatedField(
+                    original.branch_name,
+                    original.branch_name_ar,
+                    original.branch_name_en,
+                    language,
+                  ) ?? original.branch_name,
                 expires,
               }),
             )
@@ -174,8 +205,8 @@ export function Component() {
         return (
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" asChild>
-              <Link to={`${merchantBillingPath(original.id)}?action=purchase`}>
-                {t(original.status === 'INACTIVE' ? 'billing.activate' : 'billing.reviewPurchase')}
+              <Link to={branchBillingPath(original.merchant_id, original.branch_id)}>
+                {t('billing.manageBranch')}
               </Link>
             </Button>
             {remind &&
@@ -205,15 +236,7 @@ export function Component() {
   }
   return (
     <div className="grid gap-4">
-      <PageHeader
-        title={t('workspace.subscriptions')}
-        description={t('billing.subscriptionHelp')}
-        action={
-          <Button asChild>
-            <Link to={`${billingPath}/pricing`}>{t('billing.priceTitle')}</Link>
-          </Button>
-        }
-      />
+      <PageHeader title={t('billing.branchSubscriptions')} />
       <QuerySection query={summary}>
         {(counts) => (
           <Metrics
@@ -231,8 +254,8 @@ export function Component() {
           />
         )}
       </QuerySection>
-      <section className="account-card grid gap-2">
-        <h2 className="text-lg font-bold">{t('billing.reminders')}</h2>
+      <details className="account-card space-y-2">
+        <summary className="cursor-pointer font-semibold">{t('billing.reminders')}</summary>
         <p className="text-sm text-muted-foreground">{t('billing.reminderHelp')}</p>
         <div className="flex flex-wrap gap-2">
           {['expired', ...thresholds].map((key) => (
@@ -256,7 +279,7 @@ export function Component() {
             </Button>
           ))}
         </div>
-      </section>
+      </details>
       <section className="account-card min-w-0">
         <FilterBar>
           <ListCriteria controls={state} sorts={sorts} />
@@ -269,26 +292,33 @@ export function Component() {
             ]}
             onChange={(value) => state.setCriteria({ status: value, remaining_days_max: '' })}
           />
-          <ListSelect
-            label={t('billing.planLabel')}
-            value={plan ?? ''}
-            options={[
-              ['', t('billing.all')],
-              ...plans.map((item): [string, string] => [item, t(`billing.plan.${item}`)]),
-            ]}
-            onChange={(value) => state.setCriterion('subscription_type', value)}
-          />
-          <ListSelect
-            label={t('billing.administration')}
-            value={state.active === undefined ? '' : String(state.active)}
-            options={[
-              ['', t('billing.all')],
-              ['true', t('billing.enabled')],
-              ['false', t('billing.disabled')],
-            ]}
-            onChange={(value) => state.setCriterion('is_active', value)}
-          />
-          <DateFilter controls={state} />
+          <details className="min-w-0">
+            <summary className="cursor-pointer p-2 font-semibold">
+              {t('billing.advancedFilters')}
+            </summary>
+            <div className="flex flex-wrap items-end gap-2 p-2">
+              <ListSelect
+                label={t('billing.planLabel')}
+                value={plan ?? ''}
+                options={[
+                  ['', t('billing.all')],
+                  ...plans.map((item): [string, string] => [item, t(`billing.plan.${item}`)]),
+                ]}
+                onChange={(value) => state.setCriterion('subscription_type', value)}
+              />
+              <ListSelect
+                label={t('billing.administration')}
+                value={state.active === undefined ? '' : String(state.active)}
+                options={[
+                  ['', t('billing.all')],
+                  ['true', t('billing.enabled')],
+                  ['false', t('billing.disabled')],
+                ]}
+                onChange={(value) => state.setCriterion('is_active', value)}
+              />
+              <DateFilter controls={state} />
+            </div>
+          </details>
           {filtered && (
             <Button variant="ghost" onClick={state.reset}>
               {t('manage.resetFilters')}

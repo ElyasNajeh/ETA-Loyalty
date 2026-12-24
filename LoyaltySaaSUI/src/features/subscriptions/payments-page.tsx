@@ -1,14 +1,13 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { Button } from '@/components/ui/button'
-import { FilterBar, ListSelect, SearchInput } from '@/components/shared/list-controls'
+import { FilterBar, ListSelect } from '@/components/shared/list-controls'
 import type { DataColumn } from '@/components/shared/data-table'
 import { validEntityId } from '@/features/auth/contracts'
-import { type MerchantPage, useMerchant, useMerchantsApi } from '@/features/merchants/api'
-import { merchantName, translatedField } from '@/features/merchants/data-format'
+import { translatedField } from '@/features/merchants/data-format'
 import { PageHeader } from '@/features/merchants/presentation'
+import { TenantFilters } from '@/features/merchants/tenant-filters'
 import { usePreferences } from '@/features/preferences/context'
 import { useListControls } from '@/hooks/use-list-controls'
 import type { ApiError } from '@/lib/api/errors'
@@ -39,11 +38,11 @@ export function Component() {
 }
 
 export function MerchantPayments() {
-  const { merchantId = '' } = useParams()
-  return <PaymentHistory merchant={merchantId} />
+  const { merchantId = '', branchId } = useParams()
+  return <PaymentHistory merchant={merchantId} branch={branchId} />
 }
 
-export function PaymentHistory({ merchant }: { merchant?: string }) {
+export function PaymentHistory({ merchant, branch }: { merchant?: string; branch?: string }) {
   const { t } = useTranslation()
   const {
     preferences: { language },
@@ -51,10 +50,14 @@ export function PaymentHistory({ merchant }: { merchant?: string }) {
   const api = useBillingApi()
   const state = useListControls(sorts, 'paid_at')
   const requestedMerchant = state.params.get('merchant_id') ?? undefined
+  const requestedBranch = state.params.get('branch_id') ?? undefined
+  const requestedBatch = state.params.get('batch_id') ?? undefined
   const method = choice(state.params, 'payment_method', methods)
   const operation = choice(state.params, 'payment_type', operations)
   const scope = {
     merchant_id: merchant ?? (validEntityId(requestedMerchant) ? requestedMerchant : undefined),
+    branch_id: branch ?? (validEntityId(requestedBranch) ? requestedBranch : undefined),
+    batch_id: validEntityId(requestedBatch) ? requestedBatch : undefined,
     payment_method: method,
     payment_type: operation,
     search: state.search || undefined,
@@ -62,7 +65,13 @@ export function PaymentHistory({ merchant }: { merchant?: string }) {
   }
   const params = { ...queryPage(state), ...scope }
   const filtered = Boolean(
-    state.search || method || operation || scope.date_from || (!merchant && scope.merchant_id),
+    state.search ||
+    method ||
+    operation ||
+    scope.date_from ||
+    (!merchant && scope.merchant_id) ||
+    (!branch && scope.branch_id) ||
+    scope.batch_id,
   )
   const query = useQuery<PageResult<Payment>, ApiError>({
     queryKey: [...api.payments, 'rows', params],
@@ -81,7 +90,7 @@ export function PaymentHistory({ merchant }: { merchant?: string }) {
             header: t('billing.merchant'),
             cell: ({ row: { original } }) => (
               <Link
-                className="font-semibold text-primary"
+                className="font-semibold text-link underline-offset-4 hover:underline"
                 to={`${merchantBillingPath(original.merchant_id)}/payments`}
               >
                 <bdi>
@@ -93,6 +102,20 @@ export function PaymentHistory({ merchant }: { merchant?: string }) {
           },
         ] satisfies DataColumn<Payment>[])
       : []),
+    {
+      id: 'branch',
+      header: t('billing.branch'),
+      cell: ({ row: { original } }) => (
+        <bdi>
+          {translatedField(
+            original.branch_name,
+            original.branch_name_ar ?? null,
+            original.branch_name_en ?? null,
+            language,
+          ) ?? t('billing.sharedHistorical')}
+        </bdi>
+      ),
+    },
     {
       id: 'operation',
       header: t('billing.operation'),
@@ -134,33 +157,36 @@ export function PaymentHistory({ merchant }: { merchant?: string }) {
       cell: ({ row: { original } }) => date(original.paid_at, language),
     },
     {
-      id: 'created_at',
-      header: t('billing.recorded'),
+      id: 'details',
+      header: t('billing.paymentDetails'),
       cell: ({ row: { original } }) => (
-        <>
-          <bdi>{date(original.created_at, language, true)}</bdi>
-          <p className="text-xs text-muted-foreground">
-            <bdi>{original.recorder_name}</bdi>
-          </p>
-        </>
-      ),
-    },
-    {
-      id: 'notes',
-      header: t('billing.notes'),
-      cell: ({ row: { original } }) =>
-        original.notes ? (
-          <details>
-            <summary className="cursor-pointer text-sm font-semibold">
-              {t('billing.viewNotes')}
-            </summary>
-            <p dir="auto" className="max-w-64 wrap-anywhere whitespace-pre-line">
-              {original.notes}
+        <details>
+          <summary className="cursor-pointer text-sm font-semibold">
+            {t('billing.paymentDetails')}
+          </summary>
+          <div className="max-w-64 space-y-1 text-xs">
+            <p>
+              {t('billing.recorded')}{' '}
+              <bdi>
+                {original.recorder_name} ? {date(original.created_at, language, true)}
+              </bdi>
             </p>
-          </details>
-        ) : (
-          '—'
-        ),
+            {original.notes && (
+              <p dir="auto" className="wrap-anywhere whitespace-pre-line">
+                {original.notes}
+              </p>
+            )}
+            {original.batch_id && (
+              <Link
+                className="font-semibold text-link underline"
+                to={`/admin/payments?batch_id=${original.batch_id}`}
+              >
+                {t('billing.batchCheckout')}
+              </Link>
+            )}
+          </div>
+        </details>
+      ),
     },
     {
       id: 'receipt',
@@ -170,6 +196,11 @@ export function PaymentHistory({ merchant }: { merchant?: string }) {
   ]
   return (
     <div className="grid gap-4">
+      {scope.batch_id && (
+        <div>
+          <ReceiptButton payment={scope.batch_id} batch />
+        </div>
+      )}
       <QuerySection query={summary}>
         {(data) => (
           <div aria-busy={summary.isPlaceholderData || undefined}>
@@ -187,24 +218,6 @@ export function PaymentHistory({ merchant }: { merchant?: string }) {
       <section className="account-card min-w-0">
         <FilterBar>
           <ListCriteria controls={state} sorts={sorts} />
-          {!merchant && (
-            <MerchantFilter
-              selected={scope.merchant_id}
-              update={(value) => state.setCriterion('merchant_id', value)}
-            />
-          )}
-          <ListSelect
-            label={t('billing.operation')}
-            value={operation ?? ''}
-            options={[
-              ['', t('billing.all')],
-              ...operations.map((item): [string, string] => [
-                item,
-                t(`billing.operationTypes.${item}`),
-              ]),
-            ]}
-            onChange={(value) => state.setCriterion('payment_type', value)}
-          />
           <ListSelect
             label={t('billing.method')}
             value={method ?? ''}
@@ -214,7 +227,38 @@ export function PaymentHistory({ merchant }: { merchant?: string }) {
             ]}
             onChange={(value) => state.setCriterion('payment_method', value)}
           />
-          <DateFilter controls={state} />
+          <details>
+            <summary className="cursor-pointer p-2 font-semibold">
+              {t('billing.advancedFilters')}
+            </summary>
+            <div className="flex flex-wrap items-end gap-2 p-2">
+              {!branch && (
+                <TenantFilters
+                  merchant={scope.merchant_id}
+                  branch={scope.branch_id}
+                  onMerchant={
+                    merchant
+                      ? undefined
+                      : (value) => state.setCriteria({ merchant_id: value, branch_id: '' })
+                  }
+                  onBranch={(value) => state.setCriterion('branch_id', value)}
+                />
+              )}
+              <ListSelect
+                label={t('billing.operation')}
+                value={operation ?? ''}
+                options={[
+                  ['', t('billing.all')],
+                  ...operations.map((item): [string, string] => [
+                    item,
+                    t(`billing.operationTypes.${item}`),
+                  ]),
+                ]}
+                onChange={(value) => state.setCriterion('payment_type', value)}
+              />
+              <DateFilter controls={state} />
+            </div>
+          </details>
           {filtered && (
             <Button variant="ghost" onClick={state.reset}>
               {t('manage.resetFilters')}
@@ -230,114 +274,5 @@ export function PaymentHistory({ merchant }: { merchant?: string }) {
         />
       </section>
     </div>
-  )
-}
-
-function MerchantFilter({
-  selected,
-  update,
-}: {
-  selected: string | undefined
-  update: (id: string) => void
-}) {
-  const { t } = useTranslation()
-  const {
-    preferences: { language },
-  } = usePreferences()
-  const api = useMerchantsApi()
-  const { data: merchant } = useMerchant(selected ?? '')
-  const [open, setOpen] = useState(false)
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const params = {
-    page,
-    page_size: 10,
-    search: search || undefined,
-    sort_by: 'name',
-    sort_language: language,
-  }
-  const query = useQuery<MerchantPage, ApiError>({
-    queryKey: [...api.lists, 'payment-filter', params],
-    enabled: open,
-    queryFn: ({ signal }) => api.request('/merchants', { params, signal }),
-  })
-  return (
-    <details
-      open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-      className="max-w-xs"
-    >
-      <summary className="cursor-pointer rounded-lg border border-border-strong p-2.5 text-sm font-semibold">
-        {merchant ? (
-          <bdi>{merchantName(merchant, language)}</bdi>
-        ) : (
-          t(selected ? 'billing.merchantFiltered' : 'billing.chooseMerchant')
-        )}
-      </summary>
-      {open && (
-        <div className="grid gap-2 p-2">
-          <SearchInput
-            label={t('billing.searchMerchant')}
-            value={search}
-            onChange={(value) => {
-              setSearch(value)
-              setPage(1)
-            }}
-          />
-          <QuerySection query={query}>
-            {(data) => (
-              <>
-                {!data.items.length && (
-                  <p className="text-sm text-muted-foreground">{t('billing.noRecords')}</p>
-                )}
-                {data.items.map((item) => (
-                  <Button
-                    key={item.id}
-                    variant="ghost"
-                    aria-pressed={selected === item.id}
-                    className="justify-start"
-                    onClick={() => {
-                      update(item.id)
-                      setOpen(false)
-                    }}
-                  >
-                    <bdi>{merchantName(item, language)}</bdi>
-                  </Button>
-                ))}
-                {data.total_pages > 1 && (
-                  <div className="flex flex-wrap gap-1">
-                    <Button
-                      variant="outline"
-                      disabled={page <= 1}
-                      onClick={() => setPage(page - 1)}
-                    >
-                      {t('billing.previous')}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      disabled={page >= data.total_pages}
-                      onClick={() => setPage(page + 1)}
-                    >
-                      {t('billing.next')}
-                    </Button>
-                  </div>
-                )}
-              </>
-            )}
-          </QuerySection>
-          {selected && (
-            <Button
-              variant="outline"
-              onClick={() => {
-                update('')
-                setOpen(false)
-              }}
-            >
-              {t('billing.allMerchants')}
-            </Button>
-          )}
-        </div>
-      )}
-    </details>
   )
 }

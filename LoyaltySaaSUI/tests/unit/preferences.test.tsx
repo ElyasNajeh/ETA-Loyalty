@@ -7,10 +7,13 @@ import { OwnerMerchantMark } from '@/components/shared/brand-mark'
 import { Component as Appearance } from '@/features/preferences/appearance-page'
 import { usePreferences } from '@/features/preferences/context'
 import {
+  accessiblePalette,
+  contrast,
   defaults,
   preferenceKey,
   primaryForeground,
   readPreferences,
+  themePalette,
   writePreferences,
 } from '@/features/preferences/preferences'
 import { createI18n } from '@/i18n'
@@ -115,4 +118,28 @@ test('account switches load independent preferences and invalid device settings 
   expect(readPreferences().primary).toBe('#1E3A5F')
   expect(primaryForeground('#737373')).toBe('#FFFFFF')
   expect(primaryForeground('#777777')).toBe('#000000')
+})
+
+test('custom colors fall back independently by theme and remain isolated between accounts', () => {
+  const first = {
+    ...defaults,
+    language: 'en' as const,
+    palette: { background: '#FFFFFF', surface: '#F5F7FA', text: '#334155' },
+  }
+  writePreferences(first, 'first')
+  localStorage.setItem(
+    preferenceKey('second'),
+    JSON.stringify({ palette: { accent: 'bad', sidebar: '#111827' } }),
+  )
+  const one = readPreferences('first')
+  const two = readPreferences('second')
+  expect(one).toEqual(first)
+  expect(two.palette).toEqual({ sidebar: '#111827' })
+  const light = accessiblePalette(one, 'light')
+  expect(light.background).toBe('#FFFFFF')
+  expect(contrast(light.text, light.surface)).toBeGreaterThanOrEqual(4.5)
+  const dark = accessiblePalette(one, 'dark')
+  expect(dark.background).toBe(themePalette.dark.background)
+  expect(dark.text).toBe(themePalette.dark.text)
+  expect(accessiblePalette(two, 'dark').sidebar).toBe('#111827')
 })

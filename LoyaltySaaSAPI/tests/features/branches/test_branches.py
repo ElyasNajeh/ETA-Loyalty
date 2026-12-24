@@ -32,6 +32,9 @@ async def test_branch_validation_and_scoped_listing(browser, make_tenant, make_u
         })
         assert extra.status_code == 201, extra.text
         item = extra.json()["id"]
+        assert (await owner.patch(f"/api/v1/my/branches/{item}", json={"proximity_enabled": False})).status_code == 403
+        trial = await platform.post(f"/api/v1/merchants/{merchant.id}/subscription/trial", json={"branch_ids": [item]})
+        assert trial.status_code == 201, trial.text
         response = await owner.patch(f"/api/v1/my/branches/{item}", json={"proximity_message_ar": None, "proximity_message_en": None})
         assert response.status_code == 200
         assert response.json()["proximity_enabled"] and response.json()["proximity_message"] is None
@@ -83,5 +86,7 @@ async def test_branch_translation_filters_cannot_expand_scope(browser, make_tena
         assert (await staff.patch(f"{root}/{branches[0].id}", json={"name_ar": "فرع آخر"})).status_code == 403
         proximity = {"proximity_message_ar": "أهلاً بك", "proximity_message_en": "Welcome"}
         assert (await admin.patch(f"/api/v1/merchants/{merchant.id}/branches/{branch_id}", json=proximity)).status_code == 403
+        trial = await admin.post(f"/api/v1/merchants/{merchant.id}/subscription/trial", json={"branch_ids": [branch_id]})
+        assert trial.status_code == 201, trial.text
         assert (await owner.patch(f"{root}/{branch_id}", json={"proximity_message_ar": "مرحباً"})).status_code == 422
         assert (await owner.patch(f"{root}/{branch_id}", json=proximity)).status_code == 200

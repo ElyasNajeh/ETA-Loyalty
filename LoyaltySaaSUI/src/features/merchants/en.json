@@ -1,6 +1,6 @@
 {
   "branchCreatedUncovered": "The branch was created without subscription coverage.",
-  "reviewBranchUpgrade": "Review subscription upgrade",
+  "reviewBranchUpgrade": "Manage branch subscription",
   "regenerateSlug": "Generate from English name",
   "completedStep": "Completed",
   "coordinatePair": "Enter both latitude and longitude, or leave both blank.",
@@ -29,7 +29,10 @@
   "translation": {
     "enable": "Use translation suggestions",
     "privacy": "Only use this for public business text. MyMemory processes your text and may retain it. Leave personal names, contact details, and other private data out.",
-    "to": { "ar": "Suggest Arabic", "en": "Suggest English" },
+    "to": {
+      "ar": "Suggest Arabic",
+      "en": "Suggest English"
+    },
     "invalid": "Use a short line of public business text without contact details.",
     "failed": "A suggestion is unavailable. You can enter the translation manually.",
     "limit": "The suggestion limit has been reached. You can enter the translation manually.",
@@ -102,7 +105,11 @@
   "direction": "Order",
   "ascending": "Ascending",
   "descending": "Descending",
-  "sort": { "created_at": "Date added", "name": "Name", "slug": "Slug" },
+  "sort": {
+    "created_at": "Date added",
+    "name": "Name",
+    "slug": "Slug"
+  },
   "pageSize": "Rows per page",
   "pageSummary": "Page {{page, number}} of {{pages, number}} · {{total, number}} total",
   "number": "{{count, number}}",
@@ -157,7 +164,11 @@
     "sat": "Saturday",
     "sun": "Sunday"
   },
-  "hoursMode": { "unknown": "Not specified", "closed": "Closed", "open": "Open" },
+  "hoursMode": {
+    "unknown": "Not specified",
+    "closed": "Closed",
+    "open": "Open"
+  },
   "opens": "Opens",
   "closes": "Closes",
   "addInterval": "Add time interval",

@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import API_V1_PREFIX, settings
+from app.features.branches.model import Branch
 from app.features.customers.model import Customer
 from app.features.customers.proof import resolve_customer_proof
 from app.features.loyalty.model import LoyaltySettings
@@ -119,7 +120,7 @@ async def _snapshot(db: AsyncSession, model: type[GoogleClass] | type[GoogleObje
         )).one()
         return identity, class_content(identity, merchant, design, program, locations), None, subscribed, subscribed and merchant.is_active
     identity, program, customer, merchant_active, subscribed = (await db.execute(
-        select(GoogleObject, GoogleClass, Customer, Merchant.is_active, covered(Merchant.id))
+        select(GoogleObject, GoogleClass, Customer, Merchant.is_active, _customer_coverage())
         .join(GoogleClass, GoogleClass.merchant_id == GoogleObject.merchant_id)
         .join(Customer, (Customer.id == GoogleObject.customer_id) & (Customer.merchant_id == GoogleObject.merchant_id))
         .join(Merchant, Merchant.id == GoogleObject.merchant_id)
@@ -127,6 +128,11 @@ async def _snapshot(db: AsyncSession, model: type[GoogleClass] | type[GoogleObje
     )).one()
     return (identity, object_content(identity, program, customer, merchant_active and customer.is_active), program.id,
             subscribed, merchant_active and customer.is_active and subscribed)
+
+
+def _customer_coverage():
+    return select(Branch.id).where(Branch.id == Customer.registration_branch_id, Branch.is_active,
+                                  covered(Customer.merchant_id, Branch.id)).exists()
 
 
 async def sync_resource(
@@ -154,7 +160,13 @@ async def sync_resource(
 
             async def check_revision() -> None:
                 async with db.begin():
-                    current = (await db.execute(select(model.update_tag, covered(tenant)).where(model.id == target))).one_or_none()
+                    if model is GoogleObject:
+                        check = select(GoogleObject.update_tag, _customer_coverage()).join(
+                            Customer, (Customer.id == GoogleObject.customer_id) & (Customer.merchant_id == GoogleObject.merchant_id),
+                        ).where(GoogleObject.id == target)
+                    else:
+                        check = select(GoogleClass.update_tag, covered(tenant)).where(GoogleClass.id == target)
+                    current = (await db.execute(check)).one_or_none()
                 if current is None or tuple(current) != (tag, subscribed):
                     raise GoogleError("GOOGLE_NEWER_REVISION", retry_after=0)
 

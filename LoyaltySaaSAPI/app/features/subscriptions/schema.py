@@ -3,7 +3,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, TypeAdapter, computed_field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, TypeAdapter, computed_field, field_validator, model_validator
 
 from app.features.customers.phone import normalize_phone
 from app.features.subscriptions.model import PaymentMethod, PaymentType, Plan, SubscriptionStatus
@@ -14,7 +14,7 @@ MAX_MONEY = Decimal("9999999999.99")
 CENT = Decimal("0.01")
 
 
-def _amount(value: object) -> Decimal:
+def _amount(value: object, maximum: Decimal = MAX_MONEY) -> Decimal:
     if isinstance(value, bool) or not isinstance(value, (str, int, Decimal)):
         raise ValueError("Use a decimal string or an integer amount.")
     if isinstance(value, str) and len(value) > 32:
@@ -23,7 +23,7 @@ def _amount(value: object) -> Decimal:
         result = Decimal(value)
     except InvalidOperation:
         raise ValueError("Use a valid USD amount.") from None
-    if not result.is_finite() or result > MAX_MONEY or result < 0 or result != result.quantize(CENT):
+    if not result.is_finite() or result > maximum or result < 0 or result != result.quantize(CENT):
         raise ValueError("Use a nonnegative USD amount with at most two decimal places.")
     return result.quantize(CENT)
 
@@ -81,13 +81,7 @@ class TrialStart(StrictInput):
     days: Days | None = None
 
 
-def unique_branches(values: list[UUID]) -> list[UUID]:
-    if len(set(values)) != len(values):
-        raise ValueError("Select each branch once.")
-    return sorted(values)
-
-
-CoverageIds = Annotated[list[UUID], Field(min_length=1, max_length=500), AfterValidator(unique_branches)]
+CoverageIds = Annotated[list[UUID], Field(min_length=1, max_length=1)]
 
 
 class TrialSelection(TrialStart):
@@ -96,6 +90,7 @@ class TrialSelection(TrialStart):
 
 class TrialExtension(StrictInput):
     days: Days
+    branch_id: UUID | None = None
     expected_expires_at: AwareDatetime | None = None
 
 
@@ -255,6 +250,7 @@ class PaymentView(BaseModel):
     merchant_id: UUID
     subscription_id: UUID
     branch_id: UUID | None
+    batch_id: UUID | None = None
     payment_type: PaymentType
     payment_method: PaymentMethod
     original_amount: Decimal | None
@@ -282,11 +278,71 @@ class ConfirmedPurchase(BaseModel):
     payment: PaymentView
 
 
+MAX_BATCH_BRANCHES = 20
+BatchAmount = Annotated[Decimal, BeforeValidator(lambda value: _amount(value, MAX_MONEY * MAX_BATCH_BRANCHES))]
+
+
+class BatchBranch(NewMerchantPrice):
+    branch_id: UUID
+
+
+class BatchRequest(StrictInput):
+    branches: Annotated[list[BatchBranch], Field(min_length=2, max_length=MAX_BATCH_BRANCHES)]
+
+    @field_validator("branches")
+    @classmethod
+    def distinct_branches(cls, values: list[BatchBranch]) -> list[BatchBranch]:
+        if len({value.branch_id for value in values}) != len(values):
+            raise ValueError("Select each branch once.")
+        return sorted(values, key=lambda value: value.branch_id)
+
+
+class BatchLine(BaseModel):
+    branch: BranchCoverage
+    status: SubscriptionStatus
+    current_expiration: datetime | None
+    quote: QuoteView | None
+    issue: Literal["PREPAID_COVERAGE_CONFLICT"] | None = None
+
+
+class BatchPreview(BaseModel):
+    branches: list[BatchLine]
+    total: Decimal | None
+    currency: Literal["USD"] = "USD"
+
+
+class ConfirmBatchBranch(BatchBranch):
+    quote: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+    quoted_at: AwareDatetime
+    amount: PaidAmount
+
+
+class ConfirmBatch(BatchRequest):
+    branches: Annotated[list[ConfirmBatchBranch], Field(min_length=2, max_length=MAX_BATCH_BRANCHES)]
+    idempotency_key: UUID
+    method: PaymentMethod
+    paid_at: Annotated[AwareDatetime | date, BeforeValidator(payment_date_or_timestamp)]
+    notes: Notes | None = None
+    total: BatchAmount
+
+
+class ConfirmedBatch(BaseModel):
+    id: UUID
+    merchant_id: UUID
+    total: Decimal
+    allocations: list[ConfirmedPurchase]
+    currency: Literal["USD"] = "USD"
+
+
 class PlatformPaymentView(PaymentView):
     name: str
     name_ar: str | None
     name_en: str | None
     recorder_name: str
+    allocation_branch_id: UUID | None = None
+    branch_name: str | None = None
+    branch_name_ar: str | None = None
+    branch_name_en: str | None = None
 
 
 class PaymentSummary(BaseModel):
@@ -312,6 +368,8 @@ class DateRange(StrictInput):
 class PaymentFilters(ListFilters, DateRange):
     is_active: Literal[None] = None
     merchant_id: UUID | None = None
+    branch_id: UUID | None = None
+    batch_id: UUID | None = None
     payment_type: PaymentType | None = None
     payment_method: PaymentMethod | None = None
     sort_by: Literal["paid_at", "amount", "created_at"] = "paid_at"
@@ -321,6 +379,7 @@ class PaymentFilters(ListFilters, DateRange):
 class PeriodFilters(ListFilters, DateRange):
     is_active: Literal[None] = None
     merchant_id: UUID | None = None
+    branch_id: UUID | None = None
     subscription_type: Plan | None = None
     scheduled: bool | None = None
     sort_by: Literal["starts_at", "expires_at", "created_at"] = "starts_at"
@@ -359,6 +418,26 @@ class MerchantSubscriptionRow(BaseModel):
             return normalize_phone(value) if value else None
         except ValueError:
             return None
+
+
+class BranchSubscriptionFilters(MerchantSubscriptionFilters):
+    merchant_id: UUID | None = None
+    sort_by: Literal["name", "branch_name", "coverage_ends_at"] = "coverage_ends_at"
+
+
+class BranchSubscriptionRow(MerchantSubscriptionRow):
+    branch_id: UUID
+    branch_name: str
+    branch_name_ar: str | None
+    branch_name_en: str | None
+    merchant_active: bool
+    prepaid_starts_at: datetime | None
+
+
+class BranchSubscriptionWorkspace(SubscriptionWorkspace):
+    branch: BranchCoverage
+    merchant_active: bool
+    prepaid_starts_at: datetime | None
 
 
 class RevenueByMerchant(BaseModel):

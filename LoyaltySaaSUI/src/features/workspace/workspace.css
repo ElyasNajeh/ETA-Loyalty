@@ -21,7 +21,7 @@
   flex-direction: column;
   min-inline-size: 0;
   block-size: 100dvh;
-  background: var(--surface);
+  background: var(--sidebar-surface, var(--surface));
   border-inline-end: 1px solid var(--border);
 }
 
@@ -331,9 +331,9 @@ html:has(.workspace-drawer[open]) {
 
 .workspace-main {
   min-inline-size: 0;
-  max-inline-size: 92rem;
+  max-inline-size: 112rem;
   margin-inline: auto;
-  padding: clamp(1.1rem, 3vw, 2.35rem) clamp(0.85rem, 3vw, 2.4rem) 3rem;
+  padding: clamp(0.85rem, 2vw, 1.7rem) clamp(0.8rem, 2vw, 1.9rem) 2rem;
   scroll-margin-block-start: var(--workspace-header-height);
 }
 .workspace-main:focus {

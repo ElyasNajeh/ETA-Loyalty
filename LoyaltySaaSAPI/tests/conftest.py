@@ -199,7 +199,8 @@ def make_tenant(factory, sample_hash):
     async def create(name="Test Merchant", *, subscribed=True):
         merchant = Merchant(id=uuid4(), name=name, slug=f"fixture-{uuid4().hex}", business_type="Retail")
         branches = [
-            Branch(merchant_id=merchant.id, name=f"Branch {number}", address=f"{number} Test Street")
+            Branch(merchant_id=merchant.id, name=f"Branch {number}", address=f"{number} Test Street",
+                   created_at=datetime.now(timezone.utc) + timedelta(microseconds=number))
             for number in (1, 2)
         ]
         async with factory.begin() as db:

@@ -1,7 +1,10 @@
 {
   "priceSnapshot": "Recorded pricing",
   "adminInactive": "Administratively disabled",
-  "snapshot": { "base_price": "first branch", "extra_branch_price": "additional branch" },
+  "snapshot": {
+    "base_price": "first branch",
+    "extra_branch_price": "additional branch"
+  },
   "errors": {
     "STALE_SUBSCRIPTION_SETTINGS": "Pricing settings changed. Discard your edits and reload the current settings.",
     "PRICE_LIMIT_EXCEEDED": "Lower the automatic pricing limit or adjust the prices.",
@@ -12,7 +15,9 @@
     "PAID_PERIOD_REQUIRED": "Choose a current or future paid period.",
     "BRANCH_ALREADY_COVERED": "This period already covers the selected branch.",
     "CUSTOM_PRICE_REQUIRED": "Enter an agreed price and request another preview.",
-    "WRONG_PURCHASE_TYPE": "The merchant’s subscription changed. Reload its coverage and try again."
+    "WRONG_PURCHASE_TYPE": "The merchant’s subscription changed. Reload its coverage and try again.",
+    "SHARED_TRIAL_HISTORY": "This shared trial is preserved as recorded.",
+    "BRANCH_REQUIRED": "Choose the branch first."
   },
   "aboveLimit": "Above {{value}}",
   "activate": "Activate subscription",
@@ -119,8 +124,8 @@
   "upgradePrepaid": "Upgrade prepaid period",
   "viewNotes": "View notes",
   "whatsapp": "Open WhatsApp draft",
-  "whatsappExpired": "Hello {{name}}, your LoyaltySaaS subscription expired on {{expires}}. Please contact ETA Technology to arrange renewal.",
-  "whatsappUpcoming": "Hello {{name}}, your LoyaltySaaS subscription expires on {{expires}}. Please contact ETA Technology to arrange renewal.",
+  "whatsappExpired": "Hello {{name}}, the ETA Loyalty subscription for {{branch}} expired on {{expires}}. Please contact ETA Technology to arrange renewal.",
+  "whatsappUpcoming": "Hello {{name}}, the ETA Loyalty subscription for {{branch}} expires on {{expires}}. Please contact ETA Technology to arrange renewal.",
   "within": "Within {{days}} days",
   "methods": {
     "CASH": "Cash",
@@ -137,8 +142,8 @@
     "TRIAL": "Trial"
   },
   "status": {
-    "ACTIVE": "Active subscriptions",
-    "TRIAL": "Trials",
+    "ACTIVE": "Paid branches",
+    "TRIAL": "Trial branches",
     "EXPIRED": "Expired",
     "INACTIVE": "No subscription"
   },
@@ -157,7 +162,11 @@
     "amount": "Amount paid",
     "created_at": "Recording time",
     "starts_at": "Start date",
-    "expires_at": "Expiration date"
+    "expires_at": "Expiration date",
+    "branch_name": "Branch name",
+    "updated_at": "Last update",
+    "scheduled_at": "Scheduled time",
+    "title": "Campaign title"
   },
   "validation": {
     "paymentDate": "Enter a valid payment date.",
@@ -169,5 +178,28 @@
     "limit": "Enter a whole number from 1 to 2,147,483,647.",
     "notes": "Use up to 1,000 characters.",
     "priceLimit": "The automatic price at the branch limit exceeds the supported USD amount."
-  }
+  },
+  "branch": "Branch",
+  "branchSubscriptions": "Branch subscriptions",
+  "branchStatus": {
+    "ACTIVE": "Active",
+    "TRIAL": "Trial",
+    "EXPIRED": "Expired",
+    "INACTIVE": "No subscription"
+  },
+  "manageBranch": "Manage subscription",
+  "prepaidFrom": "Prepaid from {{date}}",
+  "advancedFilters": "Advanced filters",
+  "merchantDisabled": "Merchant disabled",
+  "daysRemaining": "Days remaining",
+  "sharedHistorical": "Shared historical record",
+  "chooseBranch": "Choose branch",
+  "clearSelection": "Clear selection",
+  "batchCheckout": "Process multiple branches",
+  "batchReceipt": "Download combined receipt",
+  "batchHelp": "Choose branches and preview their separate prices and coverage dates before recording one payment group.",
+  "batchLimit": "Choose 2 to 20 branches.",
+  "confirmBatch": "Record all listed branch payments together at the previewed prices and coverage dates?",
+  "paymentDetails": "Payment details",
+  "independentPrices": "Example totals for independent subscriptions. Each branch has its own price and dates."
 }

@@ -13,6 +13,7 @@ from app.core.security import scoped_digest
 from app.features.customers.model import Customer
 from app.features.merchants.model import Merchant
 from app.features.subscriptions.access import coverage_query, require_coverage
+from app.features.branches.model import Branch
 
 PROOF_COOKIE = "customer_proof"
 PROOF_PATH = f"{API_V1_PREFIX}/public/customers"
@@ -41,16 +42,36 @@ def set_customer_proof(response: Response, customer: Customer | None, merchant_v
     )
 
 
-async def resolve_customer_proof(
-    db: AsyncSession, proof: str, merchant_id: UUID, *, lock: bool = False,
-) -> UUID | None:
-    if len(proof) > 256:
-        return None
+def _decode(proof: str) -> bytes:
+    if not proof or len(proof) > 256:
+        return b""
     try:
-        plaintext = _cipher().decrypt(proof.encode(), ttl=settings.CUSTOMER_RECOVERY_TTL_SECONDS)
+        return _cipher().decrypt(proof.encode(), ttl=settings.CUSTOMER_RECOVERY_TTL_SECONDS)
     except InvalidToken:
+        return b""
+
+
+async def wallet_profile(db: AsyncSession, proof: str) -> tuple[Merchant, Customer] | None:
+    plaintext = _decode(proof)
+    if not plaintext or (len(plaintext), plaintext[0]) not in ((41, 1), (49, 2)):
         return None
-    if plaintext[1:17] != merchant_id.bytes:
+    merchant_id = UUID(bytes=plaintext[1:17])
+    async with db.begin():
+        customer = await _verified_customer(db, plaintext, merchant_id, lock=True)
+        if customer is None:
+            return None
+        merchant = await db.get(Merchant, merchant_id)
+        assert merchant is not None
+        return merchant, customer
+
+
+async def resolve_customer_proof(db: AsyncSession, proof: str, merchant_id: UUID, *, lock: bool = False) -> UUID | None:
+    customer = await _verified_customer(db, _decode(proof), merchant_id, lock=lock)
+    return customer.id if customer is not None else None
+
+
+async def _verified_customer(db: AsyncSession, plaintext: bytes, merchant_id: UUID, *, lock: bool) -> Customer | None:
+    if not plaintext or plaintext[1:17] != merchant_id.bytes:
         return None
     if len(plaintext) == 49 and plaintext[0] == 2:
         customer_version, merchant_version = unpack("!qq", plaintext[33:])
@@ -65,9 +86,10 @@ async def resolve_customer_proof(
         merchant_query = merchant_query.with_for_update(read=True)
     if await db.scalar(merchant_query) != merchant_version:
         return None
-    subscribed = coverage_query(merchant_id, instant=func.clock_timestamp()).exists()
+    subscribed = coverage_query(merchant_id, Customer.registration_branch_id, instant=func.clock_timestamp()).exists()
     customer_query = select(Customer, subscribed).where(
         Customer.id == UUID(bytes=plaintext[17:33]), Customer.merchant_id == merchant_id, Customer.is_active,
+        select(Branch.id).where(Branch.id == Customer.registration_branch_id, Branch.is_active).exists(),
     )
     if lock:
         customer_query = customer_query.with_for_update(read=True)
@@ -76,5 +98,5 @@ async def resolve_customer_proof(
         return None
     customer, active_subscription = row
     if not active_subscription:
-        await require_coverage(db, merchant_id)
-    return customer.id
+        await require_coverage(db, merchant_id, customer.registration_branch_id)
+    return customer

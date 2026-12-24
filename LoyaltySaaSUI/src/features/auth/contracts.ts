@@ -52,12 +52,27 @@ export function safeDestination(value: unknown, role: Role) {
       '/admin/merchants/new',
       '/admin/subscriptions',
       '/admin/subscriptions/pricing',
+      '/admin/settings',
+      '/admin/settings/pricing',
+      '/admin/settings/appearance',
+      '/admin/wallet',
+      '/admin/marketing',
       '/admin/payments',
     ].includes(value)
   )
     return value
   if (role === 'SUPER_ADMIN' && value.startsWith('/admin/merchants/')) {
     const [, , , merchant, tab, branch, action, extra] = value.split('/')
+    const parts = value.split('/')
+    if (
+      validEntityId(merchant) &&
+      tab === 'subscription' &&
+      branch === 'branches' &&
+      validEntityId(action) &&
+      (parts.length === 7 ||
+        (parts.length === 8 && ['history', 'payments'].some((item) => item === extra)))
+    )
+      return value
     if (
       validEntityId(merchant) &&
       extra === undefined &&

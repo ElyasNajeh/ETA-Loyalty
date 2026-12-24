@@ -16,7 +16,7 @@ from app.features.authorization.tenant import lock_merchant
 from app.features.branches.model import Branch
 from app.features.branches.schema import DEFAULT_PROXIMITY_RADIUS, BranchCreate, BranchFilters, BranchResponse, BranchUpdate
 from app.features.subscriptions.access import require_coverage
-from app.features.subscriptions.service import include_trial_branch
+from app.features.subscriptions.access import SubscriptionRule
 from app.shared import crud
 from app.shared.bilingual import bilingual_values, translated_search, translated_sort
 from app.shared.pagination import PaginatedResponse, paginate
@@ -63,13 +63,13 @@ async def insert_branch(db: AsyncSession, merchant_id: UUID, data: BranchCreate)
 
 
 async def create_branch(db: AsyncSession, admin: TokenClaims, merchant_id: UUID, data: BranchCreate, *,
-                        cover_trial: bool = True) -> BranchResponse:
+                        cover_trial: bool = False) -> BranchResponse:
     async with db.begin():
         await lock_role_session(db, admin, RoleName.SUPER_ADMIN)
         await lock_merchant(db, merchant_id, exclusive=True, active_only=False)
-        branch = await insert_branch(db, merchant_id, data)
         if cover_trial:
-            await include_trial_branch(db, merchant_id, branch.id, admin.user_id)
+            raise SubscriptionRule("INDEPENDENT_TRIAL_REQUIRED", "Grant a separate trial after creating the branch.", status=422)
+        branch = await insert_branch(db, merchant_id, data)
         if branch.proximity_enabled or branch.latitude is not None or branch.longitude is not None:
             record(db, actor_user_id=admin.user_id, merchant_id=merchant_id, branch_id=branch.id,
                    action="branch.proximity_initialized", entity_type="branch", entity_id=branch.id, details={})

@@ -11,7 +11,7 @@ import { UnsavedChanges } from '@/components/shared/unsaved-changes'
 import { Button } from '@/components/ui/button'
 import { FormFailure } from '@/features/auth/form-controls'
 import { useRetrySeconds } from '@/features/auth/use-retry-seconds'
-import { merchantBillingPath } from '@/features/subscriptions/api'
+import { branchBillingPath } from '@/features/subscriptions/api'
 import { ApiError, normalizeApiError } from '@/lib/api/errors'
 import { mapFieldErrors, useSubmissionLock, useValidatedForm } from '@/lib/forms'
 import {
@@ -312,7 +312,7 @@ function BranchEditor({ merchantId, branch }: { merchantId: string; branch?: Bra
         <p>{t('manage.branchCreatedUncovered')}</p>
         <div className="flex flex-wrap gap-2">
           <Button asChild>
-            <Link to={`${merchantBillingPath(merchantId)}?branch=${created}`}>
+            <Link to={branchBillingPath(merchantId, created)}>
               {t('manage.reviewBranchUpgrade')}
             </Link>
           </Button>

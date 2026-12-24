@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 PREVIOUS = "0007_apple_wallet"
-HEAD = "0013_email_change"
+HEAD = "head"
 
 
 async def test_existing_apple_jobs_survive_google_migration_and_downgrade(database, run_migration):

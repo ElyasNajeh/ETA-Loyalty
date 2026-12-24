@@ -18,7 +18,6 @@ import {
   type Trial,
   type TrialPreview,
 } from './api'
-import { BranchCoverage, type SelectedBranches } from './branch-coverage'
 import { OperationSummary } from './operation-summary'
 
 const schema = z.object({
@@ -34,12 +33,14 @@ const schema = z.object({
 
 export function TrialForm({
   merchant,
+  branch,
   extending,
   days,
   close,
   onSaved,
 }: {
   merchant: string
+  branch: string
   extending: boolean
   days: number
   close: () => void
@@ -51,8 +52,6 @@ export function TrialForm({
   const form = useValidatedForm(schema, { days: String(days) })
   const duration = form.watch('days')
   const { errors, isDirty } = form.formState
-  const [branches, setBranches] = useState<SelectedBranches>({})
-  const [selectError, setSelectError] = useState(false)
   const [preview, setPreview] = useState<{
     key: string
     result: TrialPreview
@@ -64,10 +63,9 @@ export function TrialForm({
   const [error, setError] = useState<ApiError>()
   const wait = useRetrySeconds(error?.info.retryAt)
   const path = `${merchantBillingApi(merchant)}/trial${extending ? '/extension' : ''}`
-  const branchIds = Object.keys(branches).sort()
-  const key = JSON.stringify([duration, branchIds])
+  const key = duration
   const quote = preview?.key === key ? preview : undefined
-  const dirty = isDirty || branchIds.length > 0
+  const dirty = isDirty
   const title = t(extending ? 'billing.extendTrial' : 'billing.grantTrial')
 
   async function run(action: 'preview' | 'confirm', payload: Trial | Extension) {
@@ -112,16 +110,13 @@ export function TrialForm({
         noValidate
         className="grid gap-4"
         onSubmit={form.handleSubmit(({ days: input }) => {
-          if (!extending && (!branchIds.length || branchIds.length > 500)) {
-            setSelectError(true)
-            document.getElementById(`trial-branches-${merchant}`)?.focus()
-            return
-          }
           if (!wait)
-            void run('preview', {
-              days: Number(input),
-              ...(!extending && { branch_ids: branchIds }),
-            })
+            void run(
+              'preview',
+              extending
+                ? { days: Number(input), branch_id: branch }
+                : { days: Number(input), branch_ids: [branch] },
+            )
         })}
       >
         <fieldset disabled={Boolean(phase)} className="grid min-w-0 gap-3">
@@ -135,23 +130,6 @@ export function TrialForm({
               error={errors.days?.message}
             />
           </div>
-          {!extending && (
-            <div id={`trial-branches-${merchant}`} tabIndex={-1}>
-              <BranchCoverage
-                merchant={merchant}
-                selected={branches}
-                onSelect={(next) => {
-                  setBranches(next)
-                  setSelectError(false)
-                }}
-              />
-              {selectError && (
-                <p role="alert" className="text-sm text-danger">
-                  {t('billing.validation.branches')}
-                </p>
-              )}
-            </div>
-          )}
         </fieldset>
         {quote && <OperationSummary quote={quote.result} />}
         <FormFailure error={error} wait={wait} />

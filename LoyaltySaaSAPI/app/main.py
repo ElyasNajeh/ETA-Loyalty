@@ -28,6 +28,7 @@ from app.features.branches import route as branch_routes
 from app.features.customers import route as customer_routes
 from app.features.loyalty import route as loyalty_routes
 from app.features.marketing import route as marketing_routes
+from app.features.marketing.admin import router as marketing_admin_router
 from app.features.analytics import route as analytics_routes
 from app.features.subscriptions import route as subscription_routes
 from app.features.translations.route import router as translation_router
@@ -36,6 +37,7 @@ from app.features.rewards import route as reward_routes
 from app.features.users.employee_route import router as employee_router
 from app.features.users.route import router as users_router
 from app.features.wallet import route as wallet_routes
+from app.features.wallet.admin import router as wallet_admin_router
 from app.features.wallet.google import GoogleWallet, load_google_credentials
 from app.features.wallet.passkit import load_credentials
 
@@ -170,6 +172,8 @@ app.include_router(wallet_routes.router, prefix=API_V1_PREFIX)
 app.include_router(marketing_routes.owner_router, prefix=API_V1_PREFIX)
 app.include_router(marketing_routes.support_router, prefix=API_V1_PREFIX)
 app.include_router(subscription_routes.platform_router, prefix=API_V1_PREFIX)
+app.include_router(wallet_admin_router, prefix=API_V1_PREFIX)
+app.include_router(marketing_admin_router, prefix=API_V1_PREFIX)
 app.include_router(subscription_routes.merchant_router, prefix=API_V1_PREFIX)
 app.include_router(subscription_routes.owner_router, prefix=API_V1_PREFIX)
 app.include_router(analytics_routes.router, prefix=API_V1_PREFIX)

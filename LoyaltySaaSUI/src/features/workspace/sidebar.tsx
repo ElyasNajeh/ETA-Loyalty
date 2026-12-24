@@ -1,6 +1,6 @@
 import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { NavLink } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { Button } from '@/components/ui/button'
 import type { NavigationItem } from './navigation'
 import type { WorkspaceBranding } from './branding'
@@ -14,17 +14,29 @@ function NavigationLinks({
   onNavigate?: () => void
 }) {
   const { t } = useTranslation()
+  const { pathname } = useLocation()
   return (
     <ul className="workspace-nav-list">
-      {items.map(({ to, label, icon: Icon, children, descendants }) => (
+      {items.map(({ to, label, icon: Icon, children, descendants, related }) => (
         <li key={to}>
-          <NavLink end={!descendants} to={to} className="workspace-nav-link" onClick={onNavigate}>
+          <Link
+            to={to}
+            aria-current={
+              pathname === to ||
+              (descendants && pathname.startsWith(`${to}/`)) ||
+              related?.some((path) => pathname === path || pathname.startsWith(`${path}/`))
+                ? 'page'
+                : undefined
+            }
+            className="workspace-nav-link"
+            onClick={onNavigate}
+          >
             <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
             <span className="workspace-nav-label">{t(label)}</span>
             <span aria-hidden="true" className="workspace-nav-tooltip">
               {t(label)}
             </span>
-          </NavLink>
+          </Link>
           {children?.length ? <NavigationLinks items={children} onNavigate={onNavigate} /> : null}
         </li>
       ))}

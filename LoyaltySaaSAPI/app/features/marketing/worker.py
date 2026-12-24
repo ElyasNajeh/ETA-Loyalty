@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.logging import log_event
 from app.db.database import SessionLocal
 from app.features.customers.model import Customer
+from app.features.branches.model import Branch
 from app.features.marketing import service
 from app.features.marketing.model import Campaign, CampaignRecipient, CampaignStatus, RecipientStatus
 from app.features.marketing.provider import Outcome, send_message
@@ -66,6 +67,11 @@ async def start_due(db: AsyncSession) -> bool:
         reason = "MERCHANT_INACTIVE"
     elif not await db.scalar(select(continuously_covered(merchant.id, campaign.updated_at))):
         reason = "SUBSCRIPTION_COVERAGE_ENDED"
+    elif campaign.target_branch_id is not None and not await db.scalar(select(Branch.id).where(
+        Branch.merchant_id == merchant.id, Branch.id == campaign.target_branch_id, Branch.is_active,
+        continuously_covered(merchant.id, campaign.updated_at, Branch.id),
+    )):
+        reason = "BRANCH_COVERAGE_ENDED"
     elif not merchant.marketing_enabled:
         reason = "MARKETING_DISABLED"
     elif not await db.scalar(select(User.id).where(
@@ -92,6 +98,8 @@ def _reason(provider_enabled: bool):
         (Merchant.is_active.is_(False), "MERCHANT_INACTIVE"),
         (~covered(Merchant.id), "SUBSCRIPTION_COVERAGE_ENDED"),
         (~continuously_covered(Merchant.id, Campaign.started_at), "SUBSCRIPTION_COVERAGE_ENDED"),
+        ((~Branch.is_active) | (~continuously_covered(Merchant.id, Campaign.started_at, Branch.id)),
+         "BRANCH_COVERAGE_ENDED"),
         (Merchant.marketing_enabled.is_(False), "MARKETING_DISABLED"),
         (Customer.is_active.is_(False), "CUSTOMER_INACTIVE"),
         (literal(not provider_enabled), "GOOGLE_WALLET_DISABLED"),
@@ -109,6 +117,7 @@ def _recipient_query(*fields):
         .join(Campaign, (Campaign.id == item.campaign_id) & (Campaign.merchant_id == item.merchant_id))
         .join(Merchant, Merchant.id == item.merchant_id)
         .join(Customer, (Customer.id == item.customer_id) & (Customer.merchant_id == item.merchant_id))
+        .join(Branch, (Branch.id == Customer.registration_branch_id) & (Branch.merchant_id == item.merchant_id))
         .outerjoin(GoogleClass, GoogleClass.merchant_id == item.merchant_id)
         .outerjoin(GoogleObject, (GoogleObject.customer_id == item.customer_id) & (GoogleObject.merchant_id == item.merchant_id))
         .where(Campaign.status == CampaignStatus.SENDING)

@@ -15,7 +15,7 @@ import { usePreferences } from '@/features/preferences/context'
 import { normalizeApiError, type ApiError } from '@/lib/api/errors'
 import { formatInteger } from '@/lib/format'
 import { mapFieldErrors, useSubmissionLock, useValidatedForm } from '@/lib/forms'
-import { base, billingPath, useBillingApi, type Pricing } from './api'
+import { base, useBillingApi, type Pricing } from './api'
 import { fromCents, money, usdCents } from './format'
 
 const keys = [
@@ -38,30 +38,14 @@ const whole = (max: number) =>
         max === 365 ? 'billing.validation.days' : 'billing.validation.limit',
       ),
     )
-const schema = z
-  .object({
-    annual_base_price: amount,
-    annual_extra_branch_price: amount,
-    semiannual_base_price: amount,
-    semiannual_extra_branch_price: amount,
-    default_trial_days: whole(365),
-    auto_pricing_max_branches: whole(2_147_483_647),
-  })
-  .check(
-    z.refine(
-      (value) => {
-        const extra = Number(value.auto_pricing_max_branches) - 1
-        if (!Number.isSafeInteger(extra) || extra < 0) return true
-        return (['annual', 'semiannual'] as const).every(
-          (plan) =>
-            (usdCents(value[`${plan}_base_price`]) ?? 0n) +
-              BigInt(extra) * (usdCents(value[`${plan}_extra_branch_price`]) ?? 0n) <=
-            999999999999n,
-        )
-      },
-      { path: ['auto_pricing_max_branches'], error: 'billing.validation.priceLimit' },
-    ),
-  )
+const schema = z.object({
+  annual_base_price: amount,
+  annual_extra_branch_price: amount,
+  semiannual_base_price: amount,
+  semiannual_extra_branch_price: amount,
+  default_trial_days: whole(365),
+  auto_pricing_max_branches: whole(2_147_483_647),
+})
 
 const defaults = (pricing: Pricing) => ({
   annual_base_price: pricing.annual_base_price,
@@ -83,7 +67,7 @@ export function Component() {
     <>
       <PageHeader
         title={t('billing.priceTitle')}
-        back={{ to: billingPath, label: t('workspace.subscriptions') }}
+        back={{ to: '/admin/settings', label: t('workspace.settings') }}
       />
       {query.data ? (
         <PricingForm initial={query.data} />
@@ -215,6 +199,7 @@ function PricingForm({ initial }: { initial: Pricing }) {
       </form>
       <section className="account-card grid content-start gap-3">
         <h2 className="text-xl font-bold">{t('billing.pricePreview')}</h2>
+        <p className="text-sm text-muted-foreground">{t('billing.independentPrices')}</p>
         <table className="w-full text-start text-sm">
           <thead className="border-b border-border">
             <tr>

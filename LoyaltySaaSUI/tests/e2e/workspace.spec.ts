@@ -176,14 +176,15 @@ test('a settings chunk failure keeps the header and navigation available', async
     (route) => route.abort(),
   )
   await page.goto('/admin')
-  await expect(page.getByRole('heading', { name: 'Platform workspace' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
   const navigation = page.getByRole('navigation', { name: 'Workspace navigation' })
-  await navigation.getByRole('link', { name: 'Appearance' }).click()
+  await navigation.getByRole('link', { name: 'Settings', exact: true }).click()
+  await page.getByRole('main').getByRole('link', { name: 'Appearance', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Something went wrong' })).toBeVisible()
   await expect(navigation).toBeVisible()
   await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible()
   await page.getByRole('link', { name: 'Back to your workspace' }).click()
-  await expect(page.getByRole('heading', { name: 'Platform workspace' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
 })
 
 test('switching merchant accounts isolates branding and the saved desktop sidebar', async ({

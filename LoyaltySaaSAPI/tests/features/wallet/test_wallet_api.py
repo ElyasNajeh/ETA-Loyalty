@@ -73,7 +73,7 @@ async def recovery_link(client, customer_id):
 
 
 async def test_subscription_expiration_preserves_apple_protocol_tokens_and_blocks_recovery(
-    wallet_browser, factory, make_tenant, make_user, login,
+    wallet_browser, factory, make_tenant, make_user, login, purchase_after_trial,
 ):
     tenant = await make_tenant("Expiring Apple")
     merchant, branches = tenant
@@ -106,8 +106,7 @@ async def test_subscription_expiration_preserves_apple_protocol_tokens_and_block
         async with factory.begin() as db:
             assert await process_expirations(db) == 1
         assert (await member.get(poll)).status_code == 200
-        restored = await platform.post(f"{API}/merchants/{merchant.id}/subscription/trial", json={})
-        assert restored.status_code == 201, restored.text
+        await purchase_after_trial(platform, merchant, branches[0])
         recovered, _ = package(await issue(member, merchant))
         assert recovered["serialNumber"] == card["serialNumber"] and recovered["authenticationToken"] == card["authenticationToken"]
         assert recovered["locations"] == card["locations"] and not recovered["voided"]

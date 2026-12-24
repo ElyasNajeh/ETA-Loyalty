@@ -35,7 +35,7 @@ async def oracle(client, method, path, expected):
 
 async def test_every_session_operation_requires_a_valid_cookie(browser):
     operations = list(cookie_protected_operations())
-    assert len(operations) == 150
+    assert len(operations) == 168
     async with browser() as anonymous:
         for method, path in operations:
             await oracle(anonymous, method, path, 401)
@@ -52,7 +52,7 @@ async def test_platform_and_employee_route_families_deny_wrong_roles(browser, ma
             assert (await login(client, user.username)).status_code == 200
         denied = 0
         for method, path in cookie_protected_operations():
-            if path.startswith(("/api/v1/merchants", "/api/v1/merchant-owners", "/api/v1/subscriptions", "/api/v1/analytics/admin")):
+            if path.startswith(("/api/v1/merchants", "/api/v1/merchant-owners", "/api/v1/subscriptions", "/api/v1/analytics/admin", "/api/v1/admin/")):
                 await oracle(owner_client, method, path, 403)
                 await oracle(worker_client, method, path, 403)
                 denied += 2

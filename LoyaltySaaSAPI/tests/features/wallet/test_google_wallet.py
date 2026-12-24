@@ -136,7 +136,7 @@ async def reviewed(client, provider, merchant):
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_subscription_transition_google_locations_preserve_remote_identity(
-    google_browser, google_provider, google_configuration, redis, factory, make_tenant, make_user, login,
+    google_browser, google_provider, google_configuration, redis, factory, make_tenant, make_user, login, purchase_after_trial,
 ):
     tenant = await make_tenant("Google subscription transitions")
     merchant, branches = tenant
@@ -165,8 +165,7 @@ async def test_subscription_transition_google_locations_preserve_remote_identity
             await google_service.sync_resource(db, main.app.state.google_wallet, redis, GoogleClass, target)
         assert google_provider.classes[class_id]["merchantLocations"] == []
         assert list(google_provider.objects) == [object_id]
-        trial = await platform.post(f"{API}/merchants/{merchant.id}/subscription/trial", json={})
-        assert trial.status_code == 201, trial.text
+        await purchase_after_trial(platform, merchant, branches[0])
         restored = decode(await member.post(issue_path(merchant)), google_configuration)
         assert restored == object_id and google_provider.classes[class_id]["merchantLocations"] == [{"latitude": 31.77, "longitude": 35.2}]
         assert google_provider.calls.count(("POST", "loyaltyObject")) == 1

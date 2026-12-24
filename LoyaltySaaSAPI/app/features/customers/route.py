@@ -1,7 +1,8 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from anyio import to_thread
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Response
 from redis.asyncio import Redis
 
 from app.db.database import DB
@@ -12,10 +13,10 @@ from app.features.authorization.dependency import require_roles
 from app.features.authorization.registry import CUSTOMERS_VIEW, LOYALTY_EARN, LOYALTY_TRANSACTIONS_VIEW, REWARDS_REDEEM, RoleName
 from app.features.authorization.staff import staff_scope
 from app.features.customers import enrollment, recovery, service
-from app.features.customers.proof import set_customer_proof
+from app.features.customers.proof import PROOF_COOKIE, set_customer_proof, wallet_profile
 from app.features.customers.rate_limit import public_limit
 from app.features.customers.schema import (
-    CustomerCount, CustomerDetail, CustomerFilters, CustomerPatch, CustomerResponse, EnrollmentAccepted,
+    CustomerCount, CustomerDetail, CustomerFilters, CustomerPatch, CustomerResponse, CustomerWalletSession, EnrollmentAccepted,
     EnrollmentInput, EnrollmentPage, ManualRegistration, RecoveryConsume, RecoveryIssue, RecoveryLink, RegistrationCode,
     RegistrationLink,
 )
@@ -137,3 +138,18 @@ async def consume_recovery(data: RecoveryConsume, db: DB) -> Response:
     response = Response(status_code=204)
     set_customer_proof(response, customer, version)
     return response
+
+
+@public_router.get("/wallet-session", dependencies=[Depends(public_limit("wallet_session"))])
+async def customer_wallet_session(db: DB, response: Response,
+                                  proof: Annotated[str, Cookie(alias=PROOF_COOKIE)] = "") -> CustomerWalletSession:
+    result = await wallet_profile(db, proof)
+    if result is None:
+        raise HTTPException(401, "A valid customer proof is required.")
+    merchant, customer = result
+    response.headers["Cache-Control"] = "no-store"
+    return CustomerWalletSession(
+        merchant_slug=merchant.slug, merchant_name=merchant.name, merchant_name_ar=merchant.name_ar,
+        merchant_name_en=merchant.name_en, points=str(customer.points_balance),
+        qr_code_data_uri=await to_thread.run_sync(enrollment.qr_data_uri, customer.loyalty_code),
+    )

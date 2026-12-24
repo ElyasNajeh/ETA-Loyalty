@@ -1,10 +1,13 @@
 import {
   CreditCard,
   House,
+  Megaphone,
   Palette,
   ReceiptText,
   Store,
+  Settings,
   UserRound,
+  WalletCards,
   type LucideIcon,
 } from 'lucide-react'
 import { canAccess, workspacePaths, type Identity, type Role } from '@/features/auth/contracts'
@@ -16,13 +19,19 @@ export interface NavigationItem {
   access?: Parameters<typeof canAccess>[1]
   requiresCoverage?: boolean
   descendants?: boolean
+  related?: readonly string[]
   children?: readonly NavigationItem[]
 }
 
 export function workspaceNavigation(role: Role): readonly NavigationItem[] {
   const paths = workspacePaths(role)
   return [
-    { to: paths.home, label: 'workspace.home', icon: House, access: { roles: [role] } },
+    {
+      to: paths.home,
+      label: role === 'SUPER_ADMIN' ? 'workspace.dashboard' : 'workspace.home',
+      icon: House,
+      access: { roles: [role] },
+    },
     ...(role === 'SUPER_ADMIN'
       ? [
           {
@@ -38,9 +47,6 @@ export function workspaceNavigation(role: Role): readonly NavigationItem[] {
             icon: CreditCard,
             access: { roles: [role] },
             descendants: true,
-            children: [
-              { to: '/admin/subscriptions/pricing', label: 'workspace.pricing', icon: CreditCard },
-            ],
           },
           {
             to: '/admin/payments',
@@ -48,15 +54,39 @@ export function workspaceNavigation(role: Role): readonly NavigationItem[] {
             icon: ReceiptText,
             access: { roles: [role] },
           },
+          {
+            to: '/admin/wallet',
+            label: 'workspace.wallet',
+            icon: WalletCards,
+            access: { roles: [role] },
+          },
+          {
+            to: '/admin/marketing',
+            label: 'workspace.marketing',
+            icon: Megaphone,
+            access: { roles: [role] },
+          },
+          {
+            to: '/admin/settings',
+            label: 'workspace.settings',
+            icon: Settings,
+            descendants: true,
+            related: [paths.account],
+            access: { roles: [role] },
+          },
         ]
       : []),
-    {
-      to: paths.account,
-      label: 'auth.account',
-      icon: UserRound,
-      access: { roles: [role] },
-      children: [{ to: paths.appearance, label: 'navigation.appearance', icon: Palette }],
-    },
+    ...(role === 'SUPER_ADMIN'
+      ? []
+      : [
+          {
+            to: paths.account,
+            label: 'auth.account',
+            icon: UserRound,
+            access: { roles: [role] },
+            children: [{ to: paths.appearance, label: 'navigation.appearance', icon: Palette }],
+          },
+        ]),
   ]
 }
 

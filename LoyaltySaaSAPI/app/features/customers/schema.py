@@ -77,6 +77,15 @@ class EnrollmentAccepted(StrictInput):
     message: str = "If you need help accessing an existing registration, contact the merchant for assisted recovery."
 
 
+class CustomerWalletSession(StrictInput):
+    merchant_slug: str
+    merchant_name: str
+    merchant_name_ar: str | None
+    merchant_name_en: str | None
+    points: str
+    qr_code_data_uri: str
+
+
 class RegistrationLink(StrictInput):
     url: str
     qr_code_data_uri: str

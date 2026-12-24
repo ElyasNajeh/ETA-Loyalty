@@ -4,6 +4,193 @@
  */
 
 export interface paths {
+    "/api/v1/admin/marketing/campaigns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Campaigns */
+        get: operations["campaigns_api_v1_admin_marketing_campaigns_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/marketing/campaigns/{campaign_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Campaign Detail */
+        get: operations["campaign_detail_api_v1_admin_marketing_campaigns__campaign_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/marketing/proximity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Proximity */
+        get: operations["proximity_api_v1_admin_marketing_proximity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/marketing/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Summary */
+        get: operations["summary_api_v1_admin_marketing_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/wallet/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Jobs */
+        get: operations["jobs_api_v1_admin_wallet_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/wallet/jobs/{job_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry */
+        post: operations["retry_api_v1_admin_wallet_jobs__job_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/wallet/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Records */
+        get: operations["records_api_v1_admin_wallet_records_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/wallet/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Summary */
+        get: operations["summary_api_v1_admin_wallet_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/admin/dashboard/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dashboard Coverage */
+        get: operations["dashboard_coverage_api_v1_analytics_admin_dashboard_coverage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/admin/dashboard/finance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dashboard Finance */
+        get: operations["dashboard_finance_api_v1_analytics_admin_dashboard_finance_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/admin/dashboard/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dashboard Usage */
+        get: operations["dashboard_usage_api_v1_analytics_admin_dashboard_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/admin/merchants": {
         parameters: {
             query?: never;
@@ -969,6 +1156,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/merchants/{merchant_id}/subscription/branches/{branch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Branch Workspace */
+        get: operations["branch_workspace_api_v1_merchants__merchant_id__subscription_branches__branch_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/merchants/{merchant_id}/subscription/periods/{period_id}": {
         parameters: {
             query?: never;
@@ -995,7 +1199,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Upgrade */
+        /**
+         * Upgrade
+         * @deprecated
+         */
         post: operations["upgrade_api_v1_merchants__merchant_id__subscription_periods__period_id__upgrade_post"];
         delete?: never;
         options?: never;
@@ -1012,7 +1219,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Upgrade Preview */
+        /**
+         * Upgrade Preview
+         * @deprecated
+         */
         post: operations["upgrade_preview_api_v1_merchants__merchant_id__subscription_periods__period_id__upgrade_preview_post"];
         delete?: never;
         options?: never;
@@ -1031,6 +1241,40 @@ export interface paths {
         put?: never;
         /** Purchase */
         post: operations["purchase_api_v1_merchants__merchant_id__subscription_purchase_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchants/{merchant_id}/subscription/purchase/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Batch */
+        post: operations["confirm_batch_api_v1_merchants__merchant_id__subscription_purchase_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/merchants/{merchant_id}/subscription/purchase/batch/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Batch Preview */
+        post: operations["batch_preview_api_v1_merchants__merchant_id__subscription_purchase_batch_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2051,6 +2295,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/customers/wallet-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customer Wallet Session */
+        get: operations["customer_wallet_session_api_v1_public_customers_wallet_session_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/merchants/{slug}/rewards": {
         parameters: {
             query?: never;
@@ -2128,6 +2389,74 @@ export interface paths {
         };
         /** Platform Analytics */
         get: operations["platform_analytics_api_v1_subscriptions_analytics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subscriptions/batches/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Batch Details */
+        get: operations["batch_details_api_v1_subscriptions_batches__batch_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subscriptions/batches/{batch_id}/receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Batch Receipt */
+        get: operations["batch_receipt_api_v1_subscriptions_batches__batch_id__receipt_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subscriptions/branches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Branch Subscriptions */
+        get: operations["branch_subscriptions_api_v1_subscriptions_branches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subscriptions/branches/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Branch Summary */
+        get: operations["branch_summary_api_v1_subscriptions_branches_summary_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2524,6 +2853,49 @@ export interface components {
             /** Targeted Customers */
             targeted_customers: number;
         };
+        /** BatchBranch */
+        BatchBranch: {
+            /** Agreed Price */
+            agreed_price?: number | string | null;
+            /**
+             * Branch Id
+             * Format: uuid
+             */
+            branch_id: string;
+            /**
+             * Subscription Type
+             * @enum {string}
+             */
+            subscription_type: "SEMI_ANNUAL" | "ANNUAL";
+        };
+        /** BatchLine */
+        BatchLine: {
+            branch: components["schemas"]["BranchCoverage"];
+            /** Current Expiration */
+            current_expiration: string | null;
+            /** Issue */
+            issue?: "PREPAID_COVERAGE_CONFLICT" | null;
+            quote: components["schemas"]["QuoteView"] | null;
+            status: components["schemas"]["SubscriptionStatus"];
+        };
+        /** BatchPreview */
+        BatchPreview: {
+            /** Branches */
+            branches: components["schemas"]["BatchLine"][];
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /** Total */
+            total: string | null;
+        };
+        /** BatchRequest */
+        BatchRequest: {
+            /** Branches */
+            branches: components["schemas"]["BatchBranch"][];
+        };
         /** Behavior */
         Behavior: {
             /** Active */
@@ -2713,6 +3085,96 @@ export interface components {
                 [key: string]: components["schemas"]["OpeningInterval"][];
             } | null;
         };
+        /** BranchSubscriptionRow */
+        BranchSubscriptionRow: {
+            /** Branch Count */
+            branch_count: number;
+            /**
+             * Branch Id
+             * Format: uuid
+             */
+            branch_id: string;
+            /** Branch Name */
+            branch_name: string;
+            /** Branch Name Ar */
+            branch_name_ar: string | null;
+            /** Branch Name En */
+            branch_name_en: string | null;
+            /** Coverage Ends At */
+            coverage_ends_at: string | null;
+            /** Expires At */
+            expires_at: string | null;
+            /** Final Price */
+            final_price: string | null;
+            /** Is Active */
+            is_active: boolean;
+            /** Merchant Active */
+            merchant_active: boolean;
+            /**
+             * Merchant Id
+             * Format: uuid
+             */
+            merchant_id: string;
+            /** Name */
+            name: string;
+            /** Name Ar */
+            name_ar: string | null;
+            /** Name En */
+            name_en: string | null;
+            /** Original Price */
+            original_price: string | null;
+            /** Prepaid Starts At */
+            prepaid_starts_at: string | null;
+            /** Remaining Days */
+            remaining_days: number | null;
+            /** Starts At */
+            starts_at: string | null;
+            status: components["schemas"]["SubscriptionStatus"];
+            subscription_type: components["schemas"]["Plan"] | null;
+            /** Whatsapp Phone */
+            whatsapp_phone?: string | null;
+        };
+        /** BranchSubscriptionWorkspace */
+        BranchSubscriptionWorkspace: {
+            branch: components["schemas"]["BranchCoverage"];
+            /**
+             * Business Date
+             * Format: date
+             */
+            business_date: string;
+            /**
+             * Business Timezone
+             * @default Asia/Hebron
+             * @constant
+             */
+            business_timezone: "Asia/Hebron";
+            /** Coverage Ends At */
+            coverage_ends_at: string | null;
+            /** Extension Allowed */
+            extension_allowed: boolean;
+            /** Merchant Active */
+            merchant_active: boolean;
+            /**
+             * Merchant Id
+             * Format: uuid
+             */
+            merchant_id: string;
+            period: components["schemas"]["PeriodView"] | null;
+            /** Prepaid Starts At */
+            prepaid_starts_at: string | null;
+            /**
+             * Purchase Type
+             * @enum {string}
+             */
+            purchase_type: "NEW_SUBSCRIPTION" | "RENEWAL";
+            /** Remaining Days */
+            remaining_days: number | null;
+            /** Reminder */
+            reminder?: ("EXPIRED" | 1 | 3 | 7 | 14 | 30) | null;
+            status: components["schemas"]["SubscriptionStatus"];
+            /** Trial Allowed */
+            trial_allowed: boolean;
+        };
         /** BranchUpdate */
         BranchUpdate: {
             /** Address Ar */
@@ -2820,6 +3282,87 @@ export interface components {
             /** Title En */
             title_en: string;
         };
+        /** CampaignInfo */
+        CampaignInfo: {
+            /**
+             * Accepted
+             * @default 0
+             */
+            accepted: number;
+            /** Branch Name */
+            branch_name: string | null;
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Daily Limit */
+            daily_limit: number;
+            /** Error */
+            error: string | null;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /** Failure Counts */
+            failure_counts: {
+                [key: string]: number;
+            };
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Merchant Id
+             * Format: uuid
+             */
+            merchant_id: string;
+            /** Merchant Name */
+            merchant_name: string;
+            /** Merchant Name Ar */
+            merchant_name_ar: string | null;
+            /** Merchant Name En */
+            merchant_name_en: string | null;
+            /** Message */
+            message: string;
+            /** Message Ar */
+            message_ar: string | null;
+            /** Message En */
+            message_en: string | null;
+            /**
+             * Pending
+             * @default 0
+             */
+            pending: number;
+            /**
+             * Recipients
+             * @default 0
+             */
+            recipients: number;
+            /** Scheduled At */
+            scheduled_at: string | null;
+            /**
+             * Skipped
+             * @default 0
+             */
+            skipped: number;
+            /** Started At */
+            started_at: string | null;
+            status: components["schemas"]["CampaignStatus"];
+            /** Target Branch Id */
+            target_branch_id: string | null;
+            target_type: components["schemas"]["TargetType"];
+            /** Title */
+            title: string;
+            /** Title Ar */
+            title_ar: string | null;
+            /** Title En */
+            title_en: string | null;
+        };
         /** CampaignInput */
         CampaignInput: {
             /** Link */
@@ -2838,11 +3381,107 @@ export interface components {
             /** Title En */
             title_en: string;
         };
+        /** CampaignRecord */
+        CampaignRecord: {
+            /**
+             * Accepted
+             * @default 0
+             */
+            accepted: number;
+            /** Branch Name */
+            branch_name: string | null;
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Daily Limit */
+            daily_limit: number;
+            /** Error */
+            error: string | null;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Merchant Id
+             * Format: uuid
+             */
+            merchant_id: string;
+            /** Merchant Name */
+            merchant_name: string;
+            /** Merchant Name Ar */
+            merchant_name_ar: string | null;
+            /** Merchant Name En */
+            merchant_name_en: string | null;
+            /**
+             * Pending
+             * @default 0
+             */
+            pending: number;
+            /**
+             * Recipients
+             * @default 0
+             */
+            recipients: number;
+            /** Scheduled At */
+            scheduled_at: string | null;
+            /**
+             * Skipped
+             * @default 0
+             */
+            skipped: number;
+            /** Started At */
+            started_at: string | null;
+            status: components["schemas"]["CampaignStatus"];
+            /** Target Branch Id */
+            target_branch_id: string | null;
+            target_type: components["schemas"]["TargetType"];
+            /** Title */
+            title: string;
+            /** Title Ar */
+            title_ar: string | null;
+            /** Title En */
+            title_en: string | null;
+        };
         /**
          * CampaignStatus
          * @enum {string}
          */
         CampaignStatus: "DRAFT" | "SCHEDULED" | "SENDING" | "COMPLETED" | "FAILED" | "CANCELLED";
+        /** CampaignSummary */
+        CampaignSummary: {
+            /**
+             * Apple Marketing Supported
+             * @default false
+             * @constant
+             */
+            apple_marketing_supported: false;
+            /** Google Blocker */
+            google_blocker: string;
+            /** Google Enabled */
+            google_enabled: boolean;
+            /** Merchant Daily Limit */
+            merchant_daily_limit: number | null;
+            /** Recipient States */
+            recipient_states: {
+                [key: string]: number;
+            };
+            /** Remaining Today */
+            remaining_today: number | null;
+            /** States */
+            states: {
+                [key: string]: number;
+            };
+        };
         /** CampaignView */
         CampaignView: {
             apple?: components["schemas"]["WalletOperationCounts"];
@@ -2940,6 +3579,47 @@ export interface components {
             /** Value */
             value: number | string;
         };
+        /** ConfirmBatch */
+        ConfirmBatch: {
+            /** Branches */
+            branches: components["schemas"]["ConfirmBatchBranch"][];
+            /**
+             * Idempotency Key
+             * Format: uuid
+             */
+            idempotency_key: string;
+            method: components["schemas"]["PaymentMethod"];
+            /** Notes */
+            notes?: string | null;
+            /** Paid At */
+            paid_at: string;
+            /** Total */
+            total: number | string;
+        };
+        /** ConfirmBatchBranch */
+        ConfirmBatchBranch: {
+            /** Agreed Price */
+            agreed_price?: number | string | null;
+            /** Amount */
+            amount: number | string;
+            /**
+             * Branch Id
+             * Format: uuid
+             */
+            branch_id: string;
+            /** Quote */
+            quote: string;
+            /**
+             * Quoted At
+             * Format: date-time
+             */
+            quoted_at: string;
+            /**
+             * Subscription Type
+             * @enum {string}
+             */
+            subscription_type: "SEMI_ANNUAL" | "ANNUAL";
+        };
         /** ConfirmPurchase */
         ConfirmPurchase: {
             /** Agreed Price */
@@ -2997,6 +3677,29 @@ export interface components {
              */
             branch_id: string;
             payment: components["schemas"]["PaymentConfirmation"];
+        };
+        /** ConfirmedBatch */
+        ConfirmedBatch: {
+            /** Allocations */
+            allocations: components["schemas"]["ConfirmedPurchase"][];
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Merchant Id
+             * Format: uuid
+             */
+            merchant_id: string;
+            /** Total */
+            total: string;
         };
         /** ConfirmedPurchase */
         ConfirmedPurchase: {
@@ -3190,6 +3893,21 @@ export interface components {
             /** Visits */
             visits: number;
         };
+        /** CustomerWalletSession */
+        CustomerWalletSession: {
+            /** Merchant Name */
+            merchant_name: string;
+            /** Merchant Name Ar */
+            merchant_name_ar: string | null;
+            /** Merchant Name En */
+            merchant_name_en: string | null;
+            /** Merchant Slug */
+            merchant_slug: string;
+            /** Points */
+            points: string;
+            /** Qr Code Data Uri */
+            qr_code_data_uri: string;
+        };
         /** CustomersReport */
         CustomersReport: {
             behavior: components["schemas"]["Behavior"];
@@ -3207,6 +3925,147 @@ export interface components {
             /** Purchases */
             purchases: components["schemas"]["Purchases"][];
             registrations_by_branch: components["schemas"]["PaginatedResponse_RegistrationRow_"];
+        };
+        /** DashboardBusinessType */
+        DashboardBusinessType: {
+            /** Count */
+            count: number;
+            /** Name */
+            name: string;
+            /** Name Ar */
+            name_ar: string | null;
+            /** Name En */
+            name_en: string | null;
+        };
+        /** DashboardCoverage */
+        DashboardCoverage: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Attention */
+            attention: components["schemas"]["BranchSubscriptionRow"][];
+            /** Disabled Branches */
+            disabled_branches: number;
+            /** Plans */
+            plans: {
+                [key: string]: number;
+            };
+            /** Prepaid Branches */
+            prepaid_branches: number;
+            /** Statuses */
+            statuses: {
+                [key: string]: number;
+            };
+            /** Trial Endings */
+            trial_endings: number;
+            /** Upcoming */
+            upcoming: {
+                [key: string]: number;
+            };
+        };
+        /** DashboardFinance */
+        DashboardFinance: {
+            /** Average Payment */
+            average_payment: string | null;
+            /** By Method */
+            by_method: {
+                [key: string]: string;
+            };
+            /** By Plan */
+            by_plan: {
+                [key: string]: string;
+            };
+            /** Charts */
+            charts: components["schemas"]["Series"][];
+            /** Paid Activations */
+            paid_activations: number;
+            /** Payment Count */
+            payment_count: number;
+            period: components["schemas"]["Period"];
+            /** Recent */
+            recent: components["schemas"]["DashboardPayment"][];
+            /** Renewals */
+            renewals: number;
+            revenue: components["schemas"]["Change"];
+        };
+        /** DashboardMerchantActivity */
+        DashboardMerchantActivity: {
+            /** Customers */
+            customers: number;
+            /** Effective Visits */
+            effective_visits: number;
+            /**
+             * Merchant Id
+             * Format: uuid
+             */
+            merchant_id: string;
+            /** Name */
+            name: string;
+            /** Name Ar */
+            name_ar: string | null;
+            /** Name En */
+            name_en: string | null;
+        };
+        /** DashboardPayment */
+        DashboardPayment: {
+            /** Amount */
+            amount: string;
+            /** Batch */
+            batch: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Name Ar */
+            name_ar: string | null;
+            /** Name En */
+            name_en: string | null;
+            /**
+             * Paid At
+             * Format: date-time
+             */
+            paid_at: string;
+            payment_method: components["schemas"]["PaymentMethod"];
+        };
+        /** DashboardRegistration */
+        DashboardRegistration: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Branch Id */
+            branch_id: string | null;
+            /**
+             * Merchant Id
+             * Format: uuid
+             */
+            merchant_id: string;
+            /** Name */
+            name: string;
+            /** Name Ar */
+            name_ar: string | null;
+            /** Name En */
+            name_en: string | null;
+        };
+        /** DashboardUsage */
+        DashboardUsage: {
+            /** Business Types */
+            business_types: components["schemas"]["DashboardBusinessType"][];
+            /** Charts */
+            charts: components["schemas"]["Series"][];
+            /** Current Points */
+            current_points: number | string;
+            /** Merchant Activity */
+            merchant_activity: components["schemas"]["DashboardMerchantActivity"][];
+            period: components["schemas"]["Period"];
+            /** Recent Registrations */
+            recent_registrations: components["schemas"]["DashboardRegistration"][];
         };
         /** DesignPatch */
         DesignPatch: {
@@ -3514,6 +4373,67 @@ export interface components {
             end: string;
             /** Start */
             start: string | null;
+        };
+        /**
+         * JobStatus
+         * @enum {string}
+         */
+        JobStatus: "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED";
+        /** JobView */
+        JobView: {
+            /** Attempts */
+            attempts: number;
+            /** Can Retry */
+            can_retry: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Error */
+            error: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "PASS_UPDATE" | "CLASS_SYNC" | "OBJECT_SYNC";
+            /**
+             * Merchant Id
+             * Format: uuid
+             */
+            merchant_id: string;
+            /** Merchant Name */
+            merchant_name: string;
+            /** Merchant Name Ar */
+            merchant_name_ar: string | null;
+            /** Merchant Name En */
+            merchant_name_en: string | null;
+            /**
+             * Next Attempt At
+             * Format: date-time
+             */
+            next_attempt_at: string;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "APPLE" | "GOOGLE";
+            /**
+             * Record Id
+             * Format: uuid
+             */
+            record_id: string;
+            status: components["schemas"]["JobStatus"];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** Leaderboard */
         Leaderboard: {
@@ -3955,6 +4875,32 @@ export interface components {
             /** Total Pages */
             total_pages: number;
         };
+        /** PaginatedResponse[BranchSubscriptionRow] */
+        PaginatedResponse_BranchSubscriptionRow_: {
+            /** Items */
+            items: components["schemas"]["BranchSubscriptionRow"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
+        /** PaginatedResponse[CampaignRecord] */
+        PaginatedResponse_CampaignRecord_: {
+            /** Items */
+            items: components["schemas"]["CampaignRecord"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
         /** PaginatedResponse[CampaignView] */
         PaginatedResponse_CampaignView_: {
             /** Items */
@@ -4011,6 +4957,19 @@ export interface components {
         PaginatedResponse_CustomerRow_: {
             /** Items */
             items: components["schemas"]["CustomerRow"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
+        /** PaginatedResponse[JobView] */
+        PaginatedResponse_JobView_: {
+            /** Items */
+            items: components["schemas"]["JobView"][];
             /** Page */
             page: number;
             /** Page Size */
@@ -4102,6 +5061,19 @@ export interface components {
         PaginatedResponse_PlatformPaymentView_: {
             /** Items */
             items: components["schemas"]["PlatformPaymentView"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
+        /** PaginatedResponse[ProximityRow] */
+        PaginatedResponse_ProximityRow_: {
+            /** Items */
+            items: components["schemas"]["ProximityRow"][];
             /** Page */
             page: number;
             /** Page Size */
@@ -4228,6 +5200,19 @@ export interface components {
             /** Total Pages */
             total_pages: number;
         };
+        /** PaginatedResponse[WalletRecord] */
+        PaginatedResponse_WalletRecord_: {
+            /** Items */
+            items: components["schemas"]["WalletRecord"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
         /** PasswordReplacement */
         PasswordReplacement: {
             /**
@@ -4288,6 +5273,8 @@ export interface components {
         PaymentView: {
             /** Amount */
             amount: string;
+            /** Batch Id */
+            batch_id?: string | null;
             /** Branch Id */
             branch_id: string | null;
             /**
@@ -4514,10 +5501,20 @@ export interface components {
         Plan: "TRIAL" | "SEMI_ANNUAL" | "ANNUAL";
         /** PlatformPaymentView */
         PlatformPaymentView: {
+            /** Allocation Branch Id */
+            allocation_branch_id?: string | null;
             /** Amount */
             amount: string;
+            /** Batch Id */
+            batch_id?: string | null;
             /** Branch Id */
             branch_id: string | null;
+            /** Branch Name */
+            branch_name?: string | null;
+            /** Branch Name Ar */
+            branch_name_ar?: string | null;
+            /** Branch Name En */
+            branch_name_en?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -4586,7 +5583,7 @@ export interface components {
          * Preset
          * @enum {string}
          */
-        Preset: "TODAY" | "YESTERDAY" | "LAST_7_DAYS" | "LAST_30_DAYS" | "THIS_MONTH" | "LAST_MONTH" | "LAST_3_MONTHS" | "LAST_6_MONTHS" | "THIS_YEAR" | "LAST_YEAR" | "ALL_TIME" | "CUSTOM_RANGE";
+        Preset: "TODAY" | "YESTERDAY" | "LAST_7_DAYS" | "LAST_30_DAYS" | "LAST_90_DAYS" | "THIS_MONTH" | "LAST_MONTH" | "LAST_3_MONTHS" | "LAST_6_MONTHS" | "LAST_12_MONTHS" | "THIS_YEAR" | "LAST_YEAR" | "ALL_TIME" | "CUSTOM_RANGE";
         /** PreviewInput */
         PreviewInput: {
             /** Branch Id */
@@ -4673,6 +5670,43 @@ export interface components {
              * @default 0
              */
             skipped: number;
+        };
+        /** ProximityRow */
+        ProximityRow: {
+            /** Apple Available */
+            apple_available: boolean;
+            /** Eligible */
+            eligible: boolean;
+            /** Google Available */
+            google_available: boolean;
+            /** Has Coverage */
+            has_coverage: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Merchant Id
+             * Format: uuid
+             */
+            merchant_id: string;
+            /** Merchant Name */
+            merchant_name: string;
+            /** Merchant Name Ar */
+            merchant_name_ar: string | null;
+            /** Merchant Name En */
+            merchant_name_en: string | null;
+            /** Name */
+            name: string;
+            /** Name Ar */
+            name_ar: string | null;
+            /** Name En */
+            name_en: string | null;
+            /** Open Now */
+            open_now?: boolean | null;
+            /** Requested Radius */
+            requested_radius: number | null;
         };
         /** ProximityStatus */
         ProximityStatus: {
@@ -5653,6 +6687,8 @@ export interface components {
         };
         /** TrialExtension */
         TrialExtension: {
+            /** Branch Id */
+            branch_id?: string | null;
             /** Days */
             days: number;
             /** Expected Expires At */
@@ -5868,6 +6904,59 @@ export interface components {
              */
             worker_health: "UNKNOWN";
         };
+        /** WalletRecord */
+        WalletRecord: {
+            /**
+             * Branch Id
+             * Format: uuid
+             */
+            branch_id: string;
+            /** Class Review */
+            class_review: ("DRAFT" | "UNDER_REVIEW" | "APPROVED" | "REJECTED") | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Customer Id
+             * Format: uuid
+             */
+            customer_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Merchant Id
+             * Format: uuid
+             */
+            merchant_id: string;
+            /** Merchant Name */
+            merchant_name: string;
+            /** Merchant Name Ar */
+            merchant_name_ar: string | null;
+            /** Merchant Name En */
+            merchant_name_en: string | null;
+            /**
+             * Observation
+             * @enum {string}
+             */
+            observation: "REGISTERED" | "REPORTED_SAVED" | "NOT_REPORTED" | "UNKNOWN";
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "APPLE" | "GOOGLE";
+            /** Save Link Generated */
+            save_link_generated: boolean;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** WalletStatus */
         WalletStatus: {
             /** Active */
@@ -5877,6 +6966,48 @@ export interface components {
             google: components["schemas"]["GoogleWalletStatus"];
             /** Pass Created At */
             pass_created_at: string | null;
+        };
+        /** WalletSummary */
+        WalletSummary: {
+            /** Apns Enabled */
+            apns_enabled: boolean;
+            /** Apple Configured */
+            apple_configured: boolean;
+            /** Apple Enabled */
+            apple_enabled: boolean;
+            /** Apple Ready */
+            apple_ready: boolean;
+            /** Apple Records */
+            apple_records: number;
+            /** Apple Registered */
+            apple_registered: number;
+            /** Completed */
+            completed: number;
+            /** Failed */
+            failed: number;
+            /** Google Configured */
+            google_configured: boolean;
+            /** Google Enabled */
+            google_enabled: boolean;
+            /** Google Links */
+            google_links: number;
+            /** Google Ready */
+            google_ready: boolean;
+            /** Google Records */
+            google_records: number;
+            /** Google Reported Saved */
+            google_reported_saved: number;
+            /** Last Completed At */
+            last_completed_at: string | null;
+            /** Pending */
+            pending: number;
+            /** Worker Seen At */
+            worker_seen_at: string | null;
+            /**
+             * Worker Status
+             * @enum {string}
+             */
+            worker_status: "OPERATIONAL" | "UNKNOWN" | "UNAVAILABLE";
         };
         /** WorkspaceDisplayName */
         WorkspaceDisplayName: {
@@ -5930,6 +7061,691 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    campaigns_api_v1_admin_marketing_campaigns_get: {
+        parameters: {
+            query?: {
+                date_from?: string | null;
+                date_to?: string | null;
+                search?: string | null;
+                is_active?: boolean | null;
+                page?: number;
+                page_size?: number;
+                sort_direction?: "asc" | "desc";
+                merchant_id?: string | null;
+                branch_id?: string | null;
+                status?: components["schemas"]["CampaignStatus"] | null;
+                target_type?: components["schemas"]["TargetType"] | null;
+                provider?: ("APPLE" | "GOOGLE") | null;
+                sort_by?: "created_at" | "scheduled_at" | "title";
+                sort_language?: ("ar" | "en") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_CampaignRecord_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    campaign_detail_api_v1_admin_marketing_campaigns__campaign_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignInfo"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    proximity_api_v1_admin_marketing_proximity_get: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                is_active?: boolean | null;
+                page?: number;
+                page_size?: number;
+                sort_direction?: "asc" | "desc";
+                merchant_id?: string | null;
+                branch_id?: string | null;
+                sort_language?: ("ar" | "en") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_ProximityRow_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    summary_api_v1_admin_marketing_summary_get: {
+        parameters: {
+            query?: {
+                date_from?: string | null;
+                date_to?: string | null;
+                search?: string | null;
+                is_active?: boolean | null;
+                page?: number;
+                page_size?: number;
+                sort_direction?: "asc" | "desc";
+                merchant_id?: string | null;
+                branch_id?: string | null;
+                status?: components["schemas"]["CampaignStatus"] | null;
+                target_type?: components["schemas"]["TargetType"] | null;
+                provider?: ("APPLE" | "GOOGLE") | null;
+                sort_by?: "created_at" | "scheduled_at" | "title";
+                sort_language?: ("ar" | "en") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignSummary"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    jobs_api_v1_admin_wallet_jobs_get: {
+        parameters: {
+            query?: {
+                date_from?: string | null;
+                date_to?: string | null;
+                search?: string | null;
+                is_active?: boolean | null;
+                page?: number;
+                page_size?: number;
+                sort_direction?: "asc" | "desc";
+                merchant_id?: string | null;
+                branch_id?: string | null;
+                provider?: ("APPLE" | "GOOGLE") | null;
+                sort_by?: "created_at" | "updated_at";
+                status?: components["schemas"]["JobStatus"] | null;
+                record_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_JobView_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    retry_api_v1_admin_wallet_jobs__job_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    records_api_v1_admin_wallet_records_get: {
+        parameters: {
+            query?: {
+                date_from?: string | null;
+                date_to?: string | null;
+                search?: string | null;
+                is_active?: boolean | null;
+                page?: number;
+                page_size?: number;
+                sort_direction?: "asc" | "desc";
+                merchant_id?: string | null;
+                branch_id?: string | null;
+                provider?: ("APPLE" | "GOOGLE") | null;
+                sort_by?: "created_at" | "updated_at";
+                observation?: ("REGISTERED" | "REPORTED_SAVED" | "NOT_REPORTED" | "UNKNOWN") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_WalletRecord_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    summary_api_v1_admin_wallet_summary_get: {
+        parameters: {
+            query?: {
+                merchant_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletSummary"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dashboard_coverage_api_v1_analytics_admin_dashboard_coverage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardCoverage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dashboard_finance_api_v1_analytics_admin_dashboard_finance_get: {
+        parameters: {
+            query?: {
+                preset?: "TODAY" | "LAST_7_DAYS" | "LAST_30_DAYS" | "LAST_90_DAYS" | "LAST_6_MONTHS" | "LAST_12_MONTHS" | "CUSTOM_RANGE";
+                start_date?: string | null;
+                end_date?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardFinance"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dashboard_usage_api_v1_analytics_admin_dashboard_usage_get: {
+        parameters: {
+            query?: {
+                preset?: "TODAY" | "LAST_7_DAYS" | "LAST_30_DAYS" | "LAST_90_DAYS" | "LAST_6_MONTHS" | "LAST_12_MONTHS" | "CUSTOM_RANGE";
+                start_date?: string | null;
+                end_date?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardUsage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_merchants_api_v1_analytics_admin_merchants_get: {
         parameters: {
             query?: {
@@ -10100,6 +11916,65 @@ export interface operations {
             };
         };
     };
+    branch_workspace_api_v1_merchants__merchant_id__subscription_branches__branch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                merchant_id: string;
+                branch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchSubscriptionWorkspace"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     merchant_period_api_v1_merchants__merchant_id__subscription_periods__period_id__get: {
         parameters: {
             query?: never;
@@ -10325,6 +12200,148 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConfirmedPurchase"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    confirm_batch_api_v1_merchants__merchant_id__subscription_purchase_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmBatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmedBatch"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    batch_preview_api_v1_merchants__merchant_id__subscription_purchase_batch_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                merchant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchPreview"];
                 };
             };
             /** @description Unauthorized */
@@ -14646,6 +16663,8 @@ export interface operations {
                 page_size?: number;
                 sort_direction?: "asc" | "desc";
                 merchant_id?: string | null;
+                branch_id?: string | null;
+                batch_id?: string | null;
                 payment_type?: components["schemas"]["PaymentType"] | null;
                 payment_method?: components["schemas"]["PaymentMethod"] | null;
                 sort_by?: "paid_at" | "amount" | "created_at";
@@ -14772,6 +16791,7 @@ export interface operations {
                 page_size?: number;
                 sort_direction?: "asc" | "desc";
                 merchant_id?: string | null;
+                branch_id?: string | null;
                 subscription_type?: components["schemas"]["Plan"] | null;
                 scheduled?: boolean | null;
                 sort_by?: "starts_at" | "expires_at" | "created_at";
@@ -15158,6 +17178,46 @@ export interface operations {
             };
         };
     };
+    customer_wallet_session_api_v1_public_customers_wallet_session_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                customer_proof?: string;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerWalletSession"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     public_rewards_api_v1_public_merchants__slug__rewards_get: {
         parameters: {
             query?: {
@@ -15374,6 +17434,262 @@ export interface operations {
             };
         };
     };
+    batch_details_api_v1_subscriptions_batches__batch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmedBatch"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    batch_receipt_api_v1_subscriptions_batches__batch_id__receipt_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    branch_subscriptions_api_v1_subscriptions_branches_get: {
+        parameters: {
+            query?: {
+                date_from?: string | null;
+                date_to?: string | null;
+                search?: string | null;
+                is_active?: boolean | null;
+                page?: number;
+                page_size?: number;
+                sort_direction?: "asc" | "desc";
+                status?: components["schemas"]["SubscriptionStatus"] | null;
+                remaining_days_max?: number | null;
+                subscription_type?: components["schemas"]["Plan"] | null;
+                sort_by?: "name" | "branch_name" | "coverage_ends_at";
+                sort_language?: ("ar" | "en") | null;
+                merchant_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_BranchSubscriptionRow_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    branch_summary_api_v1_subscriptions_branches_summary_get: {
+        parameters: {
+            query?: {
+                date_from?: string | null;
+                date_to?: string | null;
+                search?: string | null;
+                is_active?: boolean | null;
+                page?: number;
+                page_size?: number;
+                sort_direction?: "asc" | "desc";
+                status?: components["schemas"]["SubscriptionStatus"] | null;
+                remaining_days_max?: number | null;
+                subscription_type?: components["schemas"]["Plan"] | null;
+                sort_by?: "name" | "branch_name" | "coverage_ends_at";
+                sort_language?: ("ar" | "en") | null;
+                merchant_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionWorkspaceSummary"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     merchant_statuses_api_v1_subscriptions_merchants_get: {
         parameters: {
             query?: {
@@ -15454,6 +17770,8 @@ export interface operations {
                 page_size?: number;
                 sort_direction?: "asc" | "desc";
                 merchant_id?: string | null;
+                branch_id?: string | null;
+                batch_id?: string | null;
                 payment_type?: components["schemas"]["PaymentType"] | null;
                 payment_method?: components["schemas"]["PaymentMethod"] | null;
                 sort_by?: "paid_at" | "amount" | "created_at";
@@ -15522,6 +17840,8 @@ export interface operations {
                 page_size?: number;
                 sort_direction?: "asc" | "desc";
                 merchant_id?: string | null;
+                branch_id?: string | null;
+                batch_id?: string | null;
                 payment_type?: components["schemas"]["PaymentType"] | null;
                 payment_method?: components["schemas"]["PaymentMethod"] | null;
                 sort_by?: "paid_at" | "amount" | "created_at";
@@ -15706,6 +18026,7 @@ export interface operations {
                 page_size?: number;
                 sort_direction?: "asc" | "desc";
                 merchant_id?: string | null;
+                branch_id?: string | null;
                 subscription_type?: components["schemas"]["Plan"] | null;
                 scheduled?: boolean | null;
                 sort_by?: "starts_at" | "expires_at" | "created_at";

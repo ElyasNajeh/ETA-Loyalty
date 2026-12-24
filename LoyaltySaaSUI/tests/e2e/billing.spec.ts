@@ -16,7 +16,7 @@ const settings = {
   currency: 'USD',
   updated_at: dates.starts_at,
 }
-const paginated = <Row>(items: Row[]) => ({
+const paginated = <Row>(items: readonly Row[]) => ({
   items,
   page: 1,
   page_size: 20,
@@ -99,7 +99,7 @@ test('subscription reminders are cumulative and preserve server filters and RTL 
   await admin(page, 'ar', 'dark')
   await page.setViewportSize({ width: 390, height: 844 })
   const requests: URL[] = []
-  await page.route('**/api/v1/subscriptions/summary', (route) =>
+  await page.route('**/api/v1/subscriptions/branches/summary?**', (route) =>
     route.fulfill({
       json: {
         active: 1,
@@ -111,13 +111,19 @@ test('subscription reminders are cumulative and preserve server filters and RTL 
       },
     }),
   )
-  await page.route(/\/api\/v1\/subscriptions\/merchants\?/, (route) => {
+  await page.route(/\/api\/v1\/subscriptions\/branches\?/, (route) => {
     requests.push(new URL(route.request().url()))
     return route.fulfill({
       json: paginated([
         {
           ...shop,
           merchant_id: merchant,
+          branch_id: branch,
+          branch_name: 'Main Office',
+          branch_name_en: 'Main Office',
+          branch_name_ar: 'الفرع الرئيسي',
+          merchant_active: true,
+          prepaid_starts_at: null,
           subscription_type: 'ANNUAL',
           status: 'ACTIVE',
           ...dates,
@@ -137,6 +143,7 @@ test('subscription reminders are cumulative and preserve server filters and RTL 
   const link = new URL((await draft.getAttribute('href')) ?? '')
   expect(link.origin).toBe('https://wa.me')
   expect(link.searchParams.get('text')).toContain('سوق الأرز')
+  await page.getByText('تذكيرات الانتهاء', { exact: true }).click()
   await page
     .getByRole('button', { name: /خلال .* يومًا/ })
     .first()
@@ -158,13 +165,21 @@ test('paid checkout previews a custom price and retries the same payment after a
 }) => {
   await admin(page)
   await page.route(`**/api/v1/merchants/${merchant}`, (route) => route.fulfill({ json: shop }))
-  await page.route(`**/api/v1/merchants/${merchant}/subscription/workspace`, (route) =>
+  await page.route(`**/api/v1/merchants/${merchant}/subscription/branches/${branch}`, (route) =>
     route.fulfill({
       json: {
         merchant_id: merchant,
         status: 'INACTIVE',
         period: null,
-        covered_branches: [],
+        branch: {
+          id: branch,
+          name: 'Main Office',
+          name_en: 'Main Office',
+          name_ar: 'الفرع الرئيسي',
+          is_active: true,
+        },
+        merchant_active: true,
+        prepaid_starts_at: null,
         coverage_ends_at: null,
         remaining_days: null,
         purchase_type: 'NEW_SUBSCRIPTION',
@@ -176,20 +191,6 @@ test('paid checkout previews a custom price and retries the same payment after a
   )
   await page.route(/\/api\/v1\/subscriptions\/periods\?/, (route) =>
     route.fulfill({ json: paginated([]) }),
-  )
-  await page.route(/\/subscription\/branches\?/, (route) =>
-    route.fulfill({
-      json: paginated([
-        {
-          id: branch,
-          name: 'Main Office',
-          name_en: 'Main Office',
-          name_ar: 'الفرع الرئيسي',
-          covered: false,
-          is_active: true,
-        },
-      ]),
-    }),
   )
   await page.route('**/subscription/purchase/preview', async (route) => {
     expect(route.request().postDataJSON()).toMatchObject({
@@ -212,12 +213,11 @@ test('paid checkout previews a custom price and retries the same payment after a
       return route.fulfill({ status: 503, json: problem('SERVICE_UNAVAILABLE') })
     await route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.4 mock' })
   })
-  await page.goto(shopPath)
+  await page.goto(`${shopPath}/branches/${branch}`)
   await page.getByRole('button', { name: 'Activate subscription' }).click()
   await page.getByRole('combobox', { name: /^Plan/ }).selectOption('SEMI_ANNUAL')
   await page.getByRole('checkbox', { name: 'Custom pricing' }).check()
   await page.getByLabel('Agreed price (USD)').fill('325.50')
-  await page.getByRole('checkbox', { name: /Main Office/ }).check()
   await page.getByLabel('Payment method').selectOption('BANK_TRANSFER')
   const paidOn = page.getByLabel('Actual payment date')
   await page.getByRole('button', { name: 'Preview', exact: true }).click()
@@ -244,4 +244,64 @@ test('paid checkout previews a custom price and retries the same payment after a
   const downloading = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download receipt' }).click()
   expect((await downloading).suggestedFilename()).toBe(`ETA-${id}.pdf`)
+})
+
+test('batch preview identifies an ineligible branch and requires a fresh preview after removal', async ({
+  page,
+}) => {
+  await admin(page)
+  const stores = [
+    { id: branch, name: 'Main Office', is_active: true },
+    { id, name: 'North Branch', is_active: true },
+    { id: '75ca163b-350b-4a28-84f5-3eb9587e9eac', name: 'South Branch', is_active: true },
+  ] as const
+  await page.route(`**/api/v1/merchants/${merchant}`, (route) => route.fulfill({ json: shop }))
+  await page.route('**/api/v1/subscriptions/branches?**', (route) =>
+    route.fulfill({ json: paginated([]) }),
+  )
+  await page.route('**/subscription/workspace', (route) =>
+    route.fulfill({ json: { business_date: '2026-12-22' } }),
+  )
+  await page.route('**/subscription/branches?**', (route) =>
+    route.fulfill({ json: paginated(stores) }),
+  )
+  await page.route('**/subscription/purchase/batch/preview', (route) => {
+    const { branches } = route.request().postDataJSON()
+    const selected = stores.filter((store) =>
+      branches.some((entry: { branch_id: string }) => entry.branch_id === store.id),
+    )
+    return route.fulfill({
+      json: {
+        total: selected.includes(stores[2]) ? null : '600.00',
+        branches: selected.map((store) => ({
+          branch: store,
+          status: 'INACTIVE',
+          current_expiration: null,
+          quote:
+            store === stores[2]
+              ? null
+              : store === stores[0]
+                ? quote
+                : { ...quote, original_price: '200.00', final_price: '200.00' },
+          issue: store === stores[2] ? 'PREPAID_COVERAGE_CONFLICT' : null,
+        })),
+      },
+    })
+  })
+  await page.goto(shopPath)
+  await page.getByRole('button', { name: 'Process multiple branches' }).click()
+  for (const { name } of stores) await page.getByRole('checkbox', { name }).check()
+  const preview = page.getByRole('button', { name: 'Preview', exact: true })
+  const review = page.getByRole('button', { name: 'Review payment' })
+  await preview.click()
+  const ineligible = page.getByRole('listitem').filter({
+    hasText: 'These dates overlap prepaid coverage.',
+  })
+  await expect(ineligible).toContainText('South Branch')
+  await expect(review).toBeDisabled()
+  await page.getByRole('checkbox', { name: /South Branch/ }).uncheck()
+  await expect(review).toBeDisabled()
+  await preview.click()
+  await expect(ineligible).toHaveCount(0)
+  await expect(review).toBeEnabled()
 })

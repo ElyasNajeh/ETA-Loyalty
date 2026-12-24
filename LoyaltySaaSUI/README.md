@@ -104,12 +104,14 @@ Delay loading indicators for 300 ms and keep a visible indicator for at least 30
 
 ## Capability gaps
 
-- Future public enrollment and rewards pages need a public merchant-branding contract scoped to their existing links. The provider-specific Google Wallet asset endpoint depends on Wallet configuration.
+- Public enrollment and rewards use the existing public contracts. Displaying merchant logos on those pages requires a public branding contract scoped to those links. Google Wallet pass artwork uses its provider-specific asset endpoint.
 - The current Wallet design contract exposes a card title, colors, and artwork. It has no presentation-style field or stamp-progress contract. Earning modes describe how points are earned. Stamp-style cards and provider rendering require a separate capability decision.
 
 ## Verification
 
-After signing in as Super Admin, open **Subscriptions** to review expiration groups and open **Pricing settings** for a live USD preview. Select a merchant, open its **Subscription coverage** tab, and preview paid coverage or a trial before confirming. Create a branch from **Branches**, then use **Review subscription upgrade** for separate payment confirmation. Future prepaid periods have independent upgrade actions. Use **Payments** or the merchant's payment-history tab to download a receipt. WhatsApp actions open a localized draft for manual sending.
+After signing in as Super Admin, open **Subscriptions** to filter branch coverage and expand expiration reminders. Open a branch to preview a trial, purchase, or renewal and review its period and payment histories. Use a merchant's **Subscription coverage** tab to select multiple branches and preview each purchase or renewal before confirming one payment. Each branch keeps its own dates and payment allocation. Open **Settings → Pricing** for USD pricing and **Payments** for individual or combined receipts. WhatsApp actions open a localized draft for manual sending.
+
+**Wallet** shows provider readiness, observed card records, and update jobs. **Marketing** shows campaign delivery results and eligible proximity locations. Public enrollment and recovery links use the existing customer proof cookie to access wallet actions. The production host and official badge setup are documented in the repository's [Wallet deployment guide](../deploy/wallet-production.md).
 
 Run the subscription browser tests against the production preview after a build. For the real workflow, use the disposable Compose fixture setup below and run the live file separately.
 

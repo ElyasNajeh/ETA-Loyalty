@@ -48,7 +48,7 @@ async def create_merchant(db: AsyncSession, admin: TokenClaims, data: MerchantCr
             owner = await insert_account(db, data.owner, password_hash, RoleName.MERCHANT_OWNER, merchant_id=merchant.id)
             branch = await insert_branch(db, merchant.id, data.first_branch)
             if isinstance(data.subscription, NewMerchantTrial):
-                subscription = await subscriptions.activate_trial(db, merchant.id, admin.user_id, data.subscription.days)
+                subscription = await subscriptions.activate_trial(db, merchant.id, admin.user_id, data.subscription.days, [branch.id])
             if isinstance(data.subscription, NewMerchantPaid):
                 confirmed = await subscriptions.confirm_new_merchant(db, merchant.id, branch.id, admin.user_id, data.subscription)
                 subscription, payment = confirmed.subscription, confirmed.payment

@@ -58,9 +58,9 @@ async def enroll(db: AsyncSession, redis: Redis, code: str, data: EnrollmentInpu
         return await register(db, branch.merchant_id, branch.id, data), version
 
 
-def _qr_data_uri(url: str) -> str:
+def qr_data_uri(value: str) -> str:
     output = BytesIO()
-    qrcode.make(url).save(output, format="PNG")
+    qrcode.make(value).save(output, format="PNG")
     return "data:image/png;base64," + b64encode(output.getvalue()).decode("ascii")
 
 
@@ -75,4 +75,4 @@ async def registration_link(db: AsyncSession, actor: UserSession, branch_id: UUI
     if code is None:
         raise HTTPException(404, "Branch not found.")
     url = f"{settings.PUBLIC_BASE_URL.rstrip('/')}/enroll/{code}"
-    return RegistrationLink(url=url, qr_code_data_uri=await to_thread.run_sync(_qr_data_uri, url))
+    return RegistrationLink(url=url, qr_code_data_uri=await to_thread.run_sync(qr_data_uri, url))

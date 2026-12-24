@@ -152,8 +152,11 @@ Application paths in the table are relative to `/api/v1`. Health and Apple Walle
 | `POST /merchants/{merchant_id}/subscription/trial/extension` | Admin | — | Named merchant / nested IDs | Live administrator | `PeriodView` |
 | `POST /merchants/{merchant_id}/subscription/purchase/preview` | Admin | — | Named merchant / nested IDs | Live administrator | `QuoteView` |
 | `POST /merchants/{merchant_id}/subscription/purchase` | Admin | — | Named merchant / nested IDs | Live administrator | `ConfirmedPurchase` |
-| `POST /merchants/{merchant_id}/subscription/periods/{period_id}/upgrade/preview` | Admin | — | Named merchant / nested IDs | Live administrator | `QuoteView` |
-| `POST /merchants/{merchant_id}/subscription/periods/{period_id}/upgrade` | Admin | — | Named merchant / nested IDs | Live administrator | `ConfirmedPurchase` |
+| `POST /merchants/{merchant_id}/subscription/purchase/batch[/preview]` | Admin | — | Selected branches from named merchant | Live administrator and atomic confirmation | `BatchPreview` or `ConfirmedBatch` |
+| `GET /subscriptions/branches`, `/subscriptions/branches/summary` and `/merchants/{merchant_id}/subscription/branches/{branch_id}` | Admin | — | Platform or named branch | Live administrator | Branch summaries and current coverage |
+| `GET /subscriptions/batches/{id}[/receipt]` | Admin | — | Immutable payment group | Live administrator | Allocations or private PDF |
+| `GET /admin/wallet/{summary,records,jobs}` and `POST /admin/wallet/jobs/{id}/retry` | Admin | — | Platform list scope and named job | Live administrator, trusted origin and bounded eligible retry | Sanitized update evidence |
+| `GET /admin/marketing/{summary,campaigns,proximity}` and `GET /admin/marketing/campaigns/{id}` | Admin | — | Platform list scope and named campaign | Live administrator | Campaign and proximity monitoring |
 | `GET /my/subscription` | Owner | — | Own merchant | Live owner / authorized history | `SubscriptionView` |
 | `GET /my/subscription/periods` | Owner | — | Own merchant | Live owner / authorized history | `PaginatedResponse[PeriodView]` |
 | `GET /my/subscription/periods/{period_id}` | Owner | — | Own merchant | Live owner / authorized history | `PeriodDetail` |

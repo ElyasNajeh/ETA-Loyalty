@@ -68,13 +68,13 @@ async def test_default_and_dynamic_pricing_immutable_payments(browser, factory, 
     endpoint = service_path(merchant) + "/purchase"
     async with browser() as client:
         assert (await login(client, admin.username)).status_code == 200
-        for plan, expected in (("SEMI_ANNUAL", (250, 400, 550, 700, 850)), ("ANNUAL", (400, 600, 800, 1000, 1200))):
-            for count, total in enumerate(expected, start=1):
-                body = purchase_body(branches[:count], plan=plan)
-                quote = await preview(client, endpoint, body)
+        for plan, prices in (("SEMI_ANNUAL", (250, 150)), ("ANNUAL", (400, 200))):
+            for branch, total in zip(branches[:2], prices, strict=True):
+                quote = await preview(client, endpoint, purchase_body([branch], plan=plan))
                 assert Decimal(quote["original_price"]) == Decimal(quote["final_price"]) == total
                 assert quote["currency"] == "USD" and not quote["custom_pricing_required"]
-        custom = await preview(client, endpoint, purchase_body(branches))
+        ordered = sorted(branches, key=lambda branch: (branch.created_at, branch.id))
+        custom = await preview(client, endpoint, purchase_body([ordered[-1]]))
         assert custom["custom_pricing_required"] and custom["original_price"] is None and custom["final_price"] is None
         invalid = await client.patch(ADMIN + "/settings", json={"annual_base_price": "1.234"})
         assert invalid.status_code == 422
@@ -94,7 +94,7 @@ async def test_default_and_dynamic_pricing_immutable_payments(browser, factory, 
         assert Decimal(payment["amount"]) == 350 and Decimal(payment["original_amount"]) == 450
         assert (await client.patch(ADMIN + "/settings", json={"annual_base_price": "500"})).status_code == 200
         assert (await client.get(f"{ADMIN}/payments/{payment['id']}")).json()["original_amount"] == "450.00"
-        custom_body = purchase_body(branches[:5], kind="RENEWAL", agreed="920.00")
+        custom_body = purchase_body([ordered[-1]], agreed="920.00")
         custom_quote = await preview(client, endpoint, custom_body)
         assert custom_quote["custom_pricing_required"] and custom_quote["original_price"] is None
         confirmed = await client.post(endpoint, json=confirm_body(custom_body, custom_quote, method="BANK_TRANSFER"))
@@ -105,8 +105,8 @@ async def test_default_and_dynamic_pricing_immutable_payments(browser, factory, 
         assert report.status_code == 200, report.text
         totals = report.json()
         assert Decimal(totals["revenue"]) == 1270 and Decimal(totals["discounts"]) == 100
-        assert totals["payment_count"] == 2 and totals["renewal_count"] == 1
-        assert totals["statuses"]["ACTIVE"] == 1 and totals["covered_branches"] == 1
+        assert totals["payment_count"] == 2 and totals["renewal_count"] == 0
+        assert totals["statuses"]["ACTIVE"] == 1 and totals["covered_branches"] == 2
         assert Decimal(totals["revenue_by_method"]["BANK_TRANSFER"]) == 920
         assert len(totals["monthly_revenue"]) == 1 and len(totals["revenue_by_merchant"]["items"]) == 1
         page = await client.get(f"{ADMIN}/payments", params={"payment_method": "CASH", "search": "Pricing", "page_size": 1})
@@ -127,19 +127,19 @@ async def test_trial_preserved_and_multiple_prepayments_are_contiguous(browser, 
         assert (await login(member, owner.username)).status_code == 200
         assert (await member.get(MY)).json()["status"] == "INACTIVE"
         assert (await member.post(root + "/trial", json={})).status_code == 403
-        trial = await client.post(root + "/trial", json={"days": 9})
+        trial = await client.post(root + "/trial", json={"days": 9, "branch_ids": [str(branches[0].id)]})
         assert trial.status_code == 201, trial.text
         trial = trial.json()
-        extended = await client.post(root + "/trial/extension", json={"days": 4})
+        extended = await client.post(root + "/trial/extension", json={"days": 4, "branch_id": str(branches[0].id)})
         assert extended.status_code == 200, extended.text
         assert datetime.fromisoformat(extended.json()["expires_at"]) > datetime.fromisoformat(trial["expires_at"])
-        body = purchase_body(branches, plan="SEMI_ANNUAL")
+        body = purchase_body(branches[:1], plan="SEMI_ANNUAL")
         quote = await preview(client, root + "/purchase", body)
         first = await client.post(root + "/purchase", json=confirm_body(body, quote))
         assert first.status_code == 201, first.text
         period = first.json()["subscription"]
         assert period["starts_at"] == extended.json()["expires_at"]
-        assert (await client.post(root + "/trial/extension", json={"days": 2})).json()["detail"]["code"] == "PREPAID_COVERAGE_CONFLICT"
+        assert (await client.post(root + "/trial/extension", json={"days": 2, "branch_id": str(branches[0].id)})).json()["detail"]["code"] == "PREPAID_COVERAGE_CONFLICT"
         for plan in ("ANNUAL", "SEMI_ANNUAL"):
             renewal = purchase_body(branches[:1], plan=plan, kind="RENEWAL")
             next_quote = await preview(client, root + "/purchase", renewal)
@@ -151,7 +151,7 @@ async def test_trial_preserved_and_multiple_prepayments_are_contiguous(browser, 
             assert following["starts_at"] == period["expires_at"] and following["branch_count"] == 1
             period = following
         snapshot = (await member.get(MY)).json()
-        assert snapshot["status"] == "TRIAL" and len(snapshot["covered_branches"]) == 2
+        assert snapshot["status"] == "TRIAL" and len(snapshot["covered_branches"]) == 1
         assert snapshot["coverage_ends_at"] == period["expires_at"] and snapshot["reminder"] is None
         assert (await client.get(ADMIN + "/merchants", params={"status": "TRIAL", "remaining_days_max": 30})).json()["total"] == 0
         assert (await member.get(MY + "/payments")).json()["total"] == 3
@@ -166,62 +166,128 @@ async def test_trial_preserved_and_multiple_prepayments_are_contiguous(browser, 
         assert await db.scalar(select(func.count()).select_from(Payment)) == 3
 
 
-async def test_prorated_upgrade_current_and_full_price_future(browser, factory, make_tenant, make_user, login):
-    tenant = await make_tenant("Upgrade fixture", subscribed=False)
+async def test_independent_batch_renews_existing_branch_and_starts_uncovered_branch(
+    browser, factory, make_tenant, make_user, login, monkeypatch,
+):
+    from app.features.analytics import dashboard
+    from app.features.analytics.period import Preset, resolve
+    from app.features.analytics.schema import DashboardFilters
+    from app.features.subscriptions import route, service
+    from app.features.subscriptions.access import SubscriptionRule
+
+    tenant = await make_tenant("Independent batch", subscribed=False)
     merchant, branches = tenant
-    foreign, foreign_branches = await make_tenant(subscribed=False)
+    _, foreign_branches = await make_tenant(subscribed=False)
     admin = await make_user("branch-billing", role=RoleName.SUPER_ADMIN)
     owner = await make_user("branch-billing-owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
-    other = await make_user("other-billing-owner", role=RoleName.MERCHANT_OWNER, tenant=(foreign, foreign_branches))
-    starts = datetime.now(timezone.utc) - timedelta(days=183)
+    outside = await make_user("branch-billing-outside", role=RoleName.MERCHANT_OWNER,
+                              tenant=(await make_tenant(subscribed=False)))
+    clock = datetime(2026, 12, 24, 10, tzinfo=timezone.utc)
+
+    async def frozen(_db):
+        return clock
+
+    monkeypatch.setattr(service, "db_now", frozen)
     async with factory.begin() as db:
-        current = await paid_period(db, merchant, admin, branches[:1], starts)
+        current = await paid_period(db, merchant, admin, branches[:1], clock)
     root = service_path(merchant)
+    endpoint = root + "/purchase/batch"
+    payload = {"branches": [{"branch_id": str(branch.id), "subscription_type": "ANNUAL"} for branch in branches]}
     async with browser() as client, browser() as member, browser() as outsider:
-        for connection, account in ((client, admin), (member, owner), (outsider, other)):
-            assert (await login(connection, account.username)).status_code == 200
-        blocked = await member.patch(f"/api/v1/my/branches/{branches[1].id}", json={"name_ar": "اسم تجريبي", "name_en": "Pending coverage"})
-        assert blocked.status_code == 403 and blocked.json()["detail"]["code"] == "BRANCH_NOT_COVERED"
-        renewal = purchase_body(branches[:1], kind="RENEWAL")
-        future_quote = await preview(client, root + "/purchase", renewal)
-        future_request = await client.post(root + "/purchase", json=confirm_body(renewal, future_quote))
-        assert future_request.status_code == 201, future_request.text
-        future = future_request.json()["subscription"]
-        body = {"branch_id": str(branches[1].id), "agreed_price": "75.00"}
-        endpoint = f"{root}/periods/{current.id}/upgrade"
-        assert (await client.post(endpoint + "/preview", json={"branch_id": str(foreign_branches[0].id)})).status_code == 404
-        quote = await preview(client, endpoint, body)
-        assert Decimal("98") < Decimal(quote["original_price"]) < Decimal("102")
-        assert Decimal(quote["final_price"]) == 75 and not quote["future_upgrade"]
-        assert quote["other_prepaid_periods"][0]["branch_covered"] is False
-        data = confirm_body(body, quote)
-        started = perf_counter()
+        assert (await login(client, admin.username)).status_code == 200
+        assert (await login(member, owner.username)).status_code == 200
+        assert (await login(outsider, outside.username)).status_code == 200
+        assert (await member.post(endpoint + "/preview", json=payload)).status_code == 403
+        foreign = {"branches": [payload["branches"][0], {"branch_id": str(foreign_branches[0].id), "subscription_type": "ANNUAL"}]}
+        assert (await client.post(endpoint + "/preview", json=foreign)).status_code == 404
+        assert (await client.post(root + "/purchase/preview", json=purchase_body(branches))).status_code == 422
+        assert (await client.post(f"{root}/periods/{current.id}/upgrade/preview", json={"branch_id": str(branches[1].id)})).status_code == 410
+        quote = await preview(client, endpoint, payload)
+        assert Decimal(quote["total"]) == 600
+        by_branch = {entry["branch"]["id"]: entry for entry in quote["branches"]}
+        first = by_branch[str(branches[0].id)]
+        second = by_branch[str(branches[1].id)]
+        assert first["status"] == "ACTIVE" and second["status"] == "INACTIVE"
+        assert first["quote"]["payment_type"] == "RENEWAL" and second["quote"]["payment_type"] == "NEW_SUBSCRIPTION"
+        assert Decimal(first["quote"]["final_price"]) == 400 and Decimal(second["quote"]["final_price"]) == 200
+        assert datetime.fromisoformat(first["quote"]["expires_at"]).date().isoformat() == "2028-12-24"
+        assert datetime.fromisoformat(second["quote"]["expires_at"]).date().isoformat() == "2027-12-24"
+        data = {"idempotency_key": str(uuid4()), "method": "CASH", "paid_at": "2026-12-24", "total": quote["total"],
+                "branches": [{**item, "amount": by_branch[item["branch_id"]]["quote"]["final_price"],
+                              "quote": by_branch[item["branch_id"]]["quote"]["quote"],
+                              "quoted_at": by_branch[item["branch_id"]]["quote"]["quoted_at"]} for item in payload["branches"]]}
+        assert (await client.post(endpoint, json={**data, "total": "599.99"})).status_code == 422
+        write = service.record_purchase
+        calls = 0
+
+        async def reject_second(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise SubscriptionRule("SYNTHETIC_FAILURE", "Disposable persistence failure.")
+            return await write(*args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(service, "record_purchase", reject_second)
+            assert (await client.post(endpoint, json=data)).status_code == 409
+        assert calls == 2
+        async with factory() as db:
+            assert await db.scalar(select(func.count()).select_from(Payment)) == 1
+            assert await db.scalar(select(func.count()).select_from(Subscription)) == 1
         results = await asyncio.gather(*(client.post(endpoint, json=data) for _ in range(2)))
-        print(f"Two concurrent upgrade confirmations: {(perf_counter()-started)*1000:.2f} ms")
-        assert [result.status_code for result in results] == [201, 201], [result.text for result in results]
+        assert [item.status_code for item in results] == [201, 201], [item.text for item in results]
         result = results[0].json()
-        assert result["payment"]["id"] == results[1].json()["payment"]["id"]
-        assert datetime.fromisoformat(result["subscription"]["expires_at"]) == current.expires_at
-        assert (await client.post(endpoint + "/preview", json=body)).json()["detail"]["code"] == "BRANCH_ALREADY_COVERED"
-        data["payment"]["notes"] = "changed after confirmation"
-        replay = await client.post(endpoint, json=data)
-        assert replay.status_code == 409 and replay.json()["detail"]["code"] == "IDEMPOTENCY_KEY_REUSED"
-        future_endpoint = f"{root}/periods/{future['id']}/upgrade"
-        future_body = {"branch_id": str(branches[1].id)}
-        future_price = await preview(client, future_endpoint, future_body)
-        assert future_price["future_upgrade"] and Decimal(future_price["original_price"]) == 200
-        upgraded = await client.post(future_endpoint, json=confirm_body(future_body, future_price))
-        assert upgraded.status_code == 201, upgraded.text
-        assert upgraded.json()["subscription"]["branch_count"] == 2
-        status = f"/api/v1/merchants/{merchant.id}/branches/{branches[1].id}/status"
-        assert (await client.put(status, json={"is_active": False})).status_code == 200
-        rows = (await member.get(MY)).json()["covered_branches"]
-        assert any(branch["id"] == str(branches[1].id) and not branch["is_active"] for branch in rows)
-        assert (await client.put(status, json={"is_active": True})).status_code == 200
-        assert (await member.patch(f"/api/v1/my/branches/{branches[1].id}", json={"name_ar": "اسم تجريبي", "name_en": "Now covered"})).status_code == 200
-        assert (await outsider.get(MY + "/payments/" + result["payment"]["id"])).status_code == 404
+        assert result == results[1].json()
+        assert result["id"] == data["idempotency_key"] and Decimal(result["total"]) == 600
+        assert {item["payment"]["branch_id"] for item in result["allocations"]} == set(by_branch)
+        assert all(item["payment"]["batch_id"] == result["id"] for item in result["allocations"])
+        assert (await outsider.get(MY + "/payments/" + result["allocations"][0]["payment"]["id"])).status_code == 404
         assert (await outsider.get(MY + "/periods/" + str(current.id))).status_code == 404
-        assert (await outsider.get(MY + "/payments", params={"merchant_id": merchant.id})).status_code == 404
+        assert (await outsider.get(MY + "/payments", params={"merchant_id": str(merchant.id)})).status_code == 404
+        next_year = datetime(2027, 12, 25, 10, tzinfo=timezone.utc)
+        async with factory() as db:
+            assert await db.scalar(coverage_query(merchant.id, branches[0].id, instant=next_year)) is not None
+            assert await db.scalar(coverage_query(merchant.id, branches[1].id, instant=next_year)) is None
+            instant = clock + timedelta(minutes=1)
+            report = await dashboard.finance(db, resolve(DashboardFilters(preset=Preset.TODAY), instant))
+            assert report.revenue.current == Decimal("950") and report.payment_count == 2
+            assert report.average_payment == Decimal("475") and report.by_plan["ANNUAL"] == Decimal("950")
+            group = next(row for row in report.recent if row.batch)
+            assert str(group.id) == result["id"] and group.amount == Decimal("600")
+            coverage = await dashboard.coverage(db, datetime(2027, 12, 22, 10, tzinfo=timezone.utc))
+            assert coverage.upcoming[3] == 1
+            assert [item.branch_id for item in coverage.attention if item.merchant_id == merchant.id] == [branches[1].id]
+        assert (await client.post(endpoint, json={**data, "notes": "changed"})).json()["code"] == "IDEMPOTENCY_KEY_REUSED"
+        assert (await client.post(endpoint, json={**data, "idempotency_key": str(uuid4())})).status_code == 409
+        workspace = await client.get(root + "/workspace")
+        assert workspace.status_code == 200 and workspace.json()["business_date"] == "2026-12-24"
+        period = await client.get(f"{root}/periods/{current.id}")
+        assert period.status_code == 200
+        assert {branch["id"] for branch in period.json()["covered_branches"]} == {str(branches[0].id)}
+        summary = await client.get(ADMIN + "/payments/summary", params={"batch_id": result["id"]})
+        assert summary.json()["count"] == 1 and Decimal(summary.json()["total"]) == 600, summary.text
+        branch_rows = await client.get(ADMIN + "/branches", params={"merchant_id": str(merchant.id), "sort_by": "branch_name"})
+        assert branch_rows.status_code == 200 and branch_rows.json()["total"] == 2, branch_rows.text
+        branch_totals = await client.get(ADMIN + "/payments/summary", params={"batch_id": result["id"], "branch_id": str(branches[1].id)})
+        assert branch_totals.json()["count"] == 1 and Decimal(branch_totals.json()["total"]) == 200, branch_totals.text
+        group = f"{ADMIN}/batches/{result['id']}"
+        missing = f"{ADMIN}/batches/{uuid4()}"
+        assert (await member.get(group)).status_code == 403
+        assert (await client.get(missing)).status_code == 404
+        assert (await client.get(f"{missing}/receipt")).status_code == 404
+        assert (await client.get(group)).json() == result
+        assert (await member.get(f"{group}/receipt")).status_code == 403
+        receipt = await client.get(f"{group}/receipt")
+        assert receipt.status_code == 200 and receipt.content.startswith(b"%PDF"), receipt.text[:200]
+
+        def failed_renderer(*_args):
+            raise OSError("Synthetic renderer failure")
+
+        monkeypatch.setattr(route, "render_batch_receipt", failed_renderer)
+        unavailable = await client.get(f"{group}/receipt")
+        assert unavailable.status_code == 503 and unavailable.json()["code"] == "RECEIPT_UNAVAILABLE"
+        assert "Synthetic renderer failure" not in unavailable.text
+        assert (await client.get(group)).json() == result
 
 
 async def test_exact_expiration_owner_read_only_staff_and_marketing_guards(browser, factory, make_tenant, make_user, login):
@@ -432,7 +498,7 @@ async def test_database_rejects_overlapping_and_unpaid_periods_and_late_renewal_
     with pytest.raises(IntegrityError) as overlap:
         async with factory.begin() as db:
             await paid_period(db, merchant, admin, branches[:1], start + timedelta(days=3))
-    assert "ex_subscriptions_merchant_period" in str(overlap.value)
+    assert "ex_subscription_branches_period" in str(overlap.value)
     with pytest.raises(IntegrityError, match="matching confirmed payment"):
         async with factory.begin() as db:
             until = calendar_end(previous.expires_at, Plan.ANNUAL)
@@ -446,7 +512,7 @@ async def test_database_rejects_overlapping_and_unpaid_periods_and_late_renewal_
         assert (await login(client, admin.username)).status_code == 200
         root = service_path(merchant)
         assert (await client.get(root)).json()["status"] == "EXPIRED"
-        body = purchase_body(branches, plan="SEMI_ANNUAL", kind="RENEWAL")
+        body = purchase_body(branches[:1], plan="SEMI_ANNUAL", kind="RENEWAL")
         quote = await preview(client, root + "/purchase", body)
         before = datetime.now(timezone.utc)
         response = await client.post(root + "/purchase", json=confirm_body(body, quote))
@@ -454,3 +520,13 @@ async def test_database_rejects_overlapping_and_unpaid_periods_and_late_renewal_
         new = response.json()["subscription"]
         assert before <= datetime.fromisoformat(new["starts_at"]) <= datetime.now(timezone.utc)
         assert (await client.get(root)).json()["status"] == "ACTIVE"
+        async with factory.begin() as db:
+            await paid_period(db, merchant, admin, branches[1:], before + timedelta(days=5))
+        batch_quote = await preview(client, root + "/purchase/batch", {
+            "branches": [{"branch_id": str(branch.id), "subscription_type": "ANNUAL"} for branch in branches],
+        })
+        assert batch_quote["total"] is None
+        lines = {line["branch"]["id"]: line for line in batch_quote["branches"]}
+        assert lines[str(branches[0].id)]["quote"]["payment_type"] == "RENEWAL"
+        assert lines[str(branches[1].id)]["issue"] == "PREPAID_COVERAGE_CONFLICT"
+        assert lines[str(branches[1].id)]["quote"] is None

@@ -1,0 +1,95 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { createMemoryRouter } from 'react-router'
+import { beforeAll, expect, test } from 'vitest'
+import { routes } from '@/app/router'
+import { SessionApp } from '@/app/session-app'
+import { AuthProvider } from '@/features/auth/provider'
+import { defaults, writePreferences } from '@/features/preferences/preferences'
+import { fixtureIdentity } from '../fixtures/auth'
+import {
+  dashboard,
+  dashboardBranch,
+  dashboardMerchant,
+  dashboardPayment,
+} from '../fixtures/dashboard'
+import { server } from './setup'
+
+const base = 'http://localhost:5173/api/v1'
+const admin = fixtureIdentity()
+
+beforeAll(async () => {
+  await Promise.all([
+    import('@/features/dashboard/page'),
+    import('@/features/dashboard/charts'),
+    import('@/features/workspace/workspace-shell'),
+  ])
+}, 20_000)
+
+function dashboardPage(path = '/admin') {
+  writePreferences({ ...defaults, language: 'en' }, admin.id)
+  const router = createMemoryRouter(routes, { initialEntries: [path] })
+  render(
+    <AuthProvider>
+      <SessionApp router={router} />
+    </AuthProvider>,
+  )
+  return router
+}
+
+test('dashboard keeps snapshots independent of reporting filters and supports partial failure recovery', async () => {
+  const financeRequests: URLSearchParams[] = []
+  const snapshotRequests: URLSearchParams[] = []
+  let available = false
+  server.use(
+    http.get(`${base}/auth/me`, () => HttpResponse.json(admin)),
+    ...Object.entries(dashboard).map(([path, fixture]) =>
+      http.get(`${base}${path}`, ({ request }) => {
+        const params = new URL(request.url).searchParams
+        if (path.endsWith('/coverage')) snapshotRequests.push(params)
+        if (path.endsWith('/finance')) {
+          financeRequests.push(params)
+          if (!available) return new HttpResponse(null, { status: 500 })
+        }
+        return HttpResponse.json(fixture)
+      }),
+    ),
+  )
+  const user = userEvent.setup()
+  const router = dashboardPage()
+  expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeVisible()
+  const finance = screen.getByRole('region', { name: 'Subscription finances' })
+  const coverage = screen.getByRole('region', { name: 'Branch subscriptions' })
+  expect(await within(coverage).findByRole('link', { name: 'North Branch' })).toHaveAttribute(
+    'href',
+    `/admin/merchants/${dashboardMerchant}/subscription/branches/${dashboardBranch}`,
+  )
+  expect(await within(finance).findByRole('button', { name: 'Try again' })).toBeVisible()
+  expect(await screen.findByText('9,007,199,254,740,993')).toBeVisible()
+  available = true
+  await user.click(within(finance).getByRole('button', { name: 'Try again' }))
+  expect(await within(finance).findByRole('link', { name: 'Cedar Market' })).toHaveAttribute(
+    'href',
+    `/admin/payments?batch_id=${dashboardPayment}`,
+  )
+  expect(within(finance).getAllByText('$600.00')).not.toHaveLength(0)
+  expect(within(finance).getByText('$300.00')).toBeVisible()
+  expect(snapshotRequests.map(String)).toEqual([''])
+
+  await user.selectOptions(screen.getByLabelText('Reporting period'), 'CUSTOM_RANGE')
+  await user.click(screen.getByRole('button', { name: 'Apply dates' }))
+  expect(screen.getByText(/Enter an ordered date range/)).toBeVisible()
+  expect(screen.getByLabelText('Start date')).toHaveFocus()
+  await user.type(screen.getByLabelText('Start date'), '2026-10-01')
+  await user.type(screen.getByLabelText('End date'), '2026-10-31')
+  await user.click(screen.getByRole('button', { name: 'Apply dates' }))
+  await within(finance).findByRole('link', { name: 'Cedar Market' })
+  expect(financeRequests.at(-1)?.get('start_date')).toBe('2026-10-01')
+  expect(new URLSearchParams(router.state.location.search).get('end_date')).toBe('2026-10-31')
+  expect(snapshotRequests.map(String)).toEqual([''])
+  await user.selectOptions(screen.getByLabelText('Reporting period'), 'LAST_90_DAYS')
+  await within(finance).findByRole('link', { name: 'Cedar Market' })
+  expect(financeRequests.at(-1)?.get('preset')).toBe('LAST_90_DAYS')
+  expect(router.state.location.search).toBe('?preset=LAST_90_DAYS')
+}, 20_000)

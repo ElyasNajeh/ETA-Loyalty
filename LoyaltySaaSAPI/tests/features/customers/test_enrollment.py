@@ -36,6 +36,14 @@ async def test_public_duplicate_looks_like_new_enrollment_and_keeps_original_bra
         assert set(first_result.json()) == {"message"}
         assert "HttpOnly" in first_result.headers["set-cookie"] and "no-store" in repeated.headers["cache-control"]
         assert len(a.cookies[PROOF_COOKIE]) == len(duplicate.cookies[PROOF_COOKIE])
+        context = await a.get("/api/v1/public/customers/wallet-session")
+        assert context.status_code == 200
+        card = context.json()
+        assert card["merchant_slug"] == first.slug and card["points"] == "0"
+        assert b64decode(card["qr_code_data_uri"].split(",", 1)[1]).startswith(b"\x89PNG")
+        assert "phone" not in card and "customer_id" not in card
+        assert "no-store" in context.headers["cache-control"]
+        assert (await duplicate.get("/api/v1/public/customers/wallet-session")).status_code == 401
     async with factory() as db:
         rows = {customer.merchant_id: customer for customer in await db.scalars(select(Customer))}
         assert len(rows) == 2
@@ -162,6 +170,7 @@ async def test_public_rate_limit_origin_and_body_validation(browser, make_tenant
     _, branches = await make_tenant()
     monkeypatch.setitem(rate_limit._PUBLIC_LIMITS, "enrollment_page", 1)
     monkeypatch.setitem(rate_limit._PUBLIC_LIMITS, "enrollment_submit", 3)
+    monkeypatch.setitem(rate_limit._PUBLIC_LIMITS, "wallet_session", 1)
     url = f"{PUBLIC}/{branches[0].registration_code}"
     async with browser() as client:
         assert (await client.get(url)).status_code == 200
@@ -174,3 +183,6 @@ async def test_public_rate_limit_origin_and_body_validation(browser, make_tenant
         )).status_code == 403
         assert (await client.post(url, json={"full_name": "Test", "phone": "0599123456", "is_active": False})).status_code == 422
         assert (await client.post(url, json={"full_name": "Test", "phone": "0599123456"})).status_code == 429
+        session_url = "/api/v1/public/customers/wallet-session"
+        assert (await client.get(session_url)).status_code == 401
+        assert (await client.get(session_url)).status_code == 429

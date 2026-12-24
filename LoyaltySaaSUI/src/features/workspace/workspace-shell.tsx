@@ -72,7 +72,13 @@ export function Component() {
           ? t('navigation.appearance')
           : page === 'merchants'
             ? t('workspace.merchants')
-            : page === 'subscriptions' || page === 'payments' || page === 'pricing'
+            : page === 'dashboard' ||
+                page === 'subscriptions' ||
+                page === 'payments' ||
+                page === 'pricing' ||
+                page === 'settings' ||
+                page === 'wallet' ||
+                page === 'marketing'
               ? t(`workspace.${page}`)
               : t('feedback.notFoundTitle')
 

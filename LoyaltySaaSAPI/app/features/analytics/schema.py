@@ -1,13 +1,14 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
-from app.features.analytics.period import DateFilters, Grain, Period
+from app.features.analytics.period import DateFilters, Grain, Period, Preset
 from app.features.marketing.model import CampaignStatus
-from app.features.subscriptions.model import PaymentMethod, PaymentType, SubscriptionStatus
+from app.features.subscriptions.model import PaymentMethod, PaymentType, Plan, SubscriptionStatus
+from app.features.subscriptions.schema import BranchSubscriptionRow
 from app.shared.fields import ExactInteger, exact_integer
 from app.shared.pagination import Page, PageSize, PaginatedResponse
 
@@ -136,6 +137,86 @@ class Series(BaseModel):
     granularity: Grain
     truncated: bool = False
     points: list[ChartPoint]
+
+
+class DashboardFilters(DateFilters):
+    preset: Literal[Preset.TODAY, Preset.LAST_7_DAYS, Preset.LAST_30_DAYS, Preset.LAST_90_DAYS,
+                    Preset.LAST_6_MONTHS, Preset.LAST_12_MONTHS, Preset.CUSTOM_RANGE] = Preset.LAST_30_DAYS
+
+    @model_validator(mode="after")
+    def bounded_history(self) -> Self:
+        if self.start_date and self.end_date and (self.end_date - self.start_date).days > 365:
+            raise ValueError("Select at most 366 calendar days.")
+        return self
+
+
+class DashboardPayment(BaseModel):
+    id: UUID
+    batch: bool
+    paid_at: datetime
+    name: str
+    name_ar: str | None
+    name_en: str | None
+    payment_method: PaymentMethod
+    amount: Decimal
+
+
+class DashboardFinance(BaseModel):
+    period: Period
+    revenue: Change
+    payment_count: int
+    average_payment: Decimal | None
+    by_plan: dict[str, Decimal]
+    by_method: dict[PaymentMethod, Decimal]
+    paid_activations: int
+    renewals: int
+    charts: list[Series]
+    recent: list[DashboardPayment]
+
+
+class DashboardCoverage(BaseModel):
+    as_of: datetime
+    statuses: dict[SubscriptionStatus, int]
+    plans: dict[Plan, int]
+    disabled_branches: int
+    prepaid_branches: int
+    upcoming: dict[int, int]
+    trial_endings: int
+    attention: list[BranchSubscriptionRow]
+
+
+class DashboardRegistration(BaseModel):
+    merchant_id: UUID
+    branch_id: UUID | None
+    name: str
+    name_ar: str | None
+    name_en: str | None
+    at: datetime
+
+
+class DashboardBusinessType(BaseModel):
+    name: str
+    name_ar: str | None
+    name_en: str | None
+    count: int
+
+
+class DashboardMerchantActivity(BaseModel):
+    merchant_id: UUID
+    name: str
+    name_ar: str | None
+    name_en: str | None
+    customers: int
+    effective_visits: int
+
+
+class DashboardUsage(BaseModel):
+    period: Period
+    current_points: ExactInteger
+    business_types: list[DashboardBusinessType]
+    merchant_activity: list[DashboardMerchantActivity]
+    charts: list[Series]
+    recent_registrations: list[DashboardRegistration]
 
 
 class Report(BaseModel):

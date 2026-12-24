@@ -1,7 +1,10 @@
 {
   "priceSnapshot": "التسعير المسجّل",
   "adminInactive": "معطّل إداريًا",
-  "snapshot": { "base_price": "الفرع الأول", "extra_branch_price": "الفرع الإضافي" },
+  "snapshot": {
+    "base_price": "الفرع الأول",
+    "extra_branch_price": "الفرع الإضافي"
+  },
   "errors": {
     "STALE_SUBSCRIPTION_SETTINGS": "تغيّرت إعدادات التسعير. تجاهل تعديلاتك وأعد تحميل الإعدادات الحالية.",
     "PRICE_LIMIT_EXCEEDED": "خفّض حد التسعير التلقائي أو عدّل الأسعار.",
@@ -12,7 +15,9 @@
     "PAID_PERIOD_REQUIRED": "اختر فترة مدفوعة سارية أو مستقبلية.",
     "BRANCH_ALREADY_COVERED": "تشمل هذه الفترة الفرع المحدد بالفعل.",
     "CUSTOM_PRICE_REQUIRED": "أدخل السعر المتفق عليه واطلب معاينة جديدة.",
-    "WRONG_PURCHASE_TYPE": "تغيّر اشتراك التاجر. أعد تحميل التغطية وحاول مجددًا."
+    "WRONG_PURCHASE_TYPE": "تغيّر اشتراك التاجر. أعد تحميل التغطية وحاول مجددًا.",
+    "SHARED_TRIAL_HISTORY": "تم الاحتفاظ بفترة التجربة المشتركة كما سُجلت.",
+    "BRANCH_REQUIRED": "اختر الفرع أولًا."
   },
   "aboveLimit": "أكثر من {{value}}",
   "activate": "تفعيل الاشتراك",
@@ -119,8 +124,8 @@
   "upgradePrepaid": "ترقية فترة مدفوعة مسبقًا",
   "viewNotes": "عرض الملاحظات",
   "whatsapp": "فتح مسودة واتساب",
-  "whatsappExpired": "مرحبًا {{name}}، انتهى اشتراككم في LoyaltySaaS بتاريخ {{expires}}. يُرجى التواصل مع إي تي إيه تكنولوجي لترتيب التجديد.",
-  "whatsappUpcoming": "مرحبًا {{name}}، ينتهي اشتراككم في LoyaltySaaS بتاريخ {{expires}}. يُرجى التواصل مع إي تي إيه تكنولوجي لترتيب التجديد.",
+  "whatsappExpired": "مرحبًا {{name}}، انتهى اشتراك ETA Loyalty للفرع {{branch}} بتاريخ {{expires}}. يرجى التواصل مع إي تي إيه تكنولوجي للتجديد.",
+  "whatsappUpcoming": "مرحبًا {{name}}، ينتهي اشتراك ETA Loyalty للفرع {{branch}} بتاريخ {{expires}}. يرجى التواصل مع إي تي إيه تكنولوجي للتجديد.",
   "within": "خلال {{days}} يومًا",
   "methods": {
     "CASH": "نقدًا",
@@ -137,8 +142,8 @@
     "TRIAL": "تجريبي"
   },
   "status": {
-    "ACTIVE": "اشتراكات سارية",
-    "TRIAL": "تجارب",
+    "ACTIVE": "الفروع باشتراك مدفوع",
+    "TRIAL": "الفروع التجريبية",
     "EXPIRED": "منتهية",
     "INACTIVE": "دون اشتراك"
   },
@@ -157,7 +162,11 @@
     "amount": "المبلغ المدفوع",
     "created_at": "وقت التسجيل",
     "starts_at": "تاريخ البدء",
-    "expires_at": "تاريخ الانتهاء"
+    "expires_at": "تاريخ الانتهاء",
+    "branch_name": "اسم الفرع",
+    "updated_at": "آخر تحديث",
+    "scheduled_at": "الموعد المجدول",
+    "title": "عنوان الحملة"
   },
   "validation": {
     "paymentDate": "أدخل تاريخ دفع صالحًا.",
@@ -169,5 +178,28 @@
     "limit": "أدخل عددًا صحيحًا بين 1 و2,147,483,647.",
     "notes": "استخدم حتى 1,000 حرف.",
     "priceLimit": "يتجاوز السعر التلقائي عند الحد الأقصى للفروع مبلغ الدولار المدعوم."
-  }
+  },
+  "branch": "الفرع",
+  "branchSubscriptions": "اشتراكات الفروع",
+  "branchStatus": {
+    "ACTIVE": "نشط",
+    "TRIAL": "تجريبي",
+    "EXPIRED": "منتهي",
+    "INACTIVE": "دون اشتراك"
+  },
+  "manageBranch": "إدارة الاشتراك",
+  "prepaidFrom": "تغطية مدفوعة مسبقًا من {{date}}",
+  "advancedFilters": "عوامل تصفية متقدمة",
+  "merchantDisabled": "التاجر معطّل",
+  "daysRemaining": "الأيام المتبقية",
+  "sharedHistorical": "سجل تاريخي مشترك",
+  "chooseBranch": "اختر الفرع",
+  "clearSelection": "إلغاء التحديد",
+  "batchCheckout": "معالجة اشتراكات عدة فروع",
+  "batchReceipt": "تنزيل إيصال الدفع المجمّع",
+  "batchHelp": "اختر الفروع وعاين الأسعار وفترات التغطية لكل فرع قبل تسجيل دفعة مجمّعة.",
+  "batchLimit": "اختر فرعين إلى 20 فرعًا.",
+  "confirmBatch": "هل تريد تسجيل دفعات الفروع معًا وفق الأسعار والفترات المعروضة؟",
+  "paymentDetails": "تفاصيل الدفع",
+  "independentPrices": "أمثلة لإجمالي اشتراكات مستقلة. لكل فرع سعره ومدته."
 }

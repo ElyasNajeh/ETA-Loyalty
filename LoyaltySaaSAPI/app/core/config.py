@@ -114,7 +114,7 @@ class Settings(BaseSettings):
     APPLE_WALLET_ENABLED: bool = False
     APPLE_TEAM_ID: str | None = None
     APPLE_PASS_TYPE_ID: str | None = None
-    APPLE_ORGANIZATION_NAME: str | None = None
+    APPLE_ORGANIZATION_NAME: str | None = "ETA Technology"
     APPLE_CERT_PATH: str | None = None
     APPLE_KEY_PATH: str | None = None
     APPLE_WWDR_CERT_PATH: str | None = None

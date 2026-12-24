@@ -11,12 +11,13 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.database import DB
-from app.features.analytics import admin, integrations, merchant, people
+from app.features.analytics import admin, dashboard, integrations, merchant, people
 from app.features.analytics.metrics import Scope
 from app.features.analytics.period import resolve
 from app.features.analytics.schema import (
     AdminFilters, AdminMerchantFilters, AdminMerchants, AdminOverview, AdminRecentFilters, AdminWalletFilters, BranchFilters,
-    CustomerFilters, CustomersReport, EmployeeOverview, Leaderboard, LeaderboardFilters, LoyaltyFilters, LoyaltyReport,
+    CustomerFilters, CustomersReport, DashboardCoverage, DashboardFilters, DashboardFinance, DashboardUsage,
+    EmployeeOverview, Leaderboard, LeaderboardFilters, LoyaltyFilters, LoyaltyReport,
     MarketingFilters, MarketingOverview, MerchantFilters, MerchantOverview, PerformanceFilters, PerformanceReport, RecentFilters,
     RecentReport, WalletOverview,
 )
@@ -77,6 +78,26 @@ async def admin_overview(filters: Annotated[AdminFilters, Query()], actor: Platf
     async with snapshot(db) as now:
         await check_merchant(db, filters.merchant_id)
         return await admin.overview(db, filters, resolve(filters, now))
+
+
+@router.get("/admin/dashboard/finance")
+async def dashboard_finance(filters: Annotated[DashboardFilters, Query()], actor: PlatformAdmin, db: DB) -> DashboardFinance:
+    async with snapshot(db) as now:
+        result = await dashboard.finance(db, resolve(filters, now))
+    await audit_financial_read(db, actor, None, "analytics.subscription_finance_viewed")
+    return result
+
+
+@router.get("/admin/dashboard/coverage")
+async def dashboard_coverage(actor: PlatformAdmin, db: DB) -> DashboardCoverage:
+    async with snapshot(db) as now:
+        return await dashboard.coverage(db, now)
+
+
+@router.get("/admin/dashboard/usage")
+async def dashboard_usage(filters: Annotated[DashboardFilters, Query()], actor: PlatformAdmin, db: DB) -> DashboardUsage:
+    async with snapshot(db) as now:
+        return await dashboard.usage(db, resolve(filters, now))
 
 
 @router.get("/admin/merchants")

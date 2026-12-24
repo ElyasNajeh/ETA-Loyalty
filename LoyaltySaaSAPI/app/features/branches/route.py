@@ -35,7 +35,7 @@ async def list_branches(
 
 @platform_router.post("", status_code=201, dependencies=WRITE)
 async def create_branch(merchant_id: UUID, data: BranchCreate, admin: PlatformAdmin, db: DB,
-                        cover_trial: bool = True) -> BranchResponse:
+                        cover_trial: bool = False) -> BranchResponse:
     return await service.create_branch(db, admin.claims, merchant_id, data, cover_trial=cover_trial)
 
 

@@ -101,11 +101,17 @@ services:
     restart: "on-failure:5"
     stop_grace_period: 90s
     healthcheck:
-      disable: true
+      test: ["CMD", "python", "-c", "import time; from pathlib import Path; assert time.time() - Path('/tmp/eta-wallet-worker-heartbeat').stat().st_mtime < 45"]
+      interval: 10s
+      timeout: 4s
+      retries: 3
+      start_period: 30s
     depends_on:
       migrate:
         condition: service_completed_successfully
       redis:
+        condition: service_healthy
+      api:
         condition: service_healthy
 
   # =========================

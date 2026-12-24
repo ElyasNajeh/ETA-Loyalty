@@ -27,7 +27,8 @@ async def test_trial_preview_scoped_coverage_and_optimistic_extension(browser, m
         assert (await login(platform, admin.username)).is_success
         assert (await login(member, owner.username)).is_success
         assert (await member.get(f"{path}/workspace")).status_code == 403
-        initial = (await platform.get(f"{path}/workspace")).json()
+        branch_path = f"{path}/branches/{branches[0].id}"
+        initial = (await platform.get(branch_path)).json()
         assert initial["trial_allowed"] and initial["purchase_type"] == "NEW_SUBSCRIPTION"
         assert (await platform.post(f"{path}/trial/preview", json={
             "branch_ids": [str(outside_branches[0].id)],
@@ -37,18 +38,26 @@ async def test_trial_preview_scoped_coverage_and_optimistic_extension(browser, m
         assert quoted["branch_count"] == 1 and Decimal(quoted["cost"]) == 0
         trial = (await platform.post(f"{path}/trial", json=select)).json()
         assert trial["subscription_type"] == "TRIAL"
+        assert (await platform.post(f"{path}/trial", json=select)).status_code == 409
         new_branch = await platform.post(f"{base}/branches", params={"cover_trial": False}, json={
             "name_en": "Uncovered", "name_ar": "فرع جديد", "address_en": "Market Street", "address_ar": "شارع السوق",
         })
         assert new_branch.status_code == 201, new_branch.text
         result = await platform.get(f"{path}/branches", params={"period_id": trial["id"], "covered": False})
         assert {row["id"] for row in result.json()["items"]} == {str(branches[1].id), new_branch.json()["id"]}
-        estimated = (await platform.post(f"{path}/trial/extension/preview", json={"days": 2})).json()
+        second_select = {"days": 4, "branch_ids": [str(branches[1].id)]}
+        second = await platform.post(f"{path}/trial", json=second_select)
+        assert second.status_code == 201, second.text
+        assert second.json()["id"] != trial["id"]
+        estimated = (await platform.post(f"{path}/trial/extension/preview", json={"days": 2, "branch_id": str(branches[0].id)})).json()
         assert estimated["current_expiration"] == trial["expires_at"]
-        payload = {"days": 2, "expected_expires_at": estimated["current_expiration"]}
+        payload = {"days": 2, "branch_id": str(branches[0].id), "expected_expires_at": estimated["current_expiration"]}
         responses = await asyncio.gather(*(platform.post(f"{path}/trial/extension", json=payload) for _ in range(2)))
         assert sorted(item.status_code for item in responses) == [200, 409]
-        assert (await platform.get(f"{path}/workspace")).json()["period"]["expires_at"] == estimated["expires_at"]
+        assert (await platform.get(branch_path)).json()["period"]["expires_at"] == estimated["expires_at"]
+        assert (await platform.get(f"{path}/branches/{branches[1].id}")).json()["period"]["expires_at"] == second.json()["expires_at"]
+        summary = await platform.get(f"{ROOT}/branches/summary", params={"merchant_id": str(merchant.id)})
+        assert summary.status_code == 200 and summary.json()["trial"] == 2 and summary.json()["inactive"] == 1, summary.text
         assert (await platform.get(f"{ROOT}/payments/summary")).json()["count"] == 0
 
 

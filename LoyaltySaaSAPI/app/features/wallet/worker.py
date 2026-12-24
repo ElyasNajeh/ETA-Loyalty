@@ -22,6 +22,7 @@ from app.features.marketing.worker import run_campaigns
 from app.features.subscriptions.transition import run_expirations
 from app.features.wallet.google import AMBIGUOUS_ERRORS, GoogleError, GoogleWallet, load_google_credentials
 from app.features.wallet.google_service import sync_resource
+from app.features.wallet.health import HEARTBEAT_FILE, publish_heartbeat
 from app.features.wallet.model import GoogleClass, GoogleObject, JobStatus, WalletDevice, WalletJob, WalletPass, WalletRegistration
 from app.features.wallet.passkit import apns_ssl_context, load_credentials
 
@@ -347,7 +348,8 @@ async def main() -> None:
         await verify_runtime_role()
         async with AsyncExitStack() as resources:
             async with asyncio.TaskGroup() as workers:
-                wallet = redis = None
+                wallet = None
+                redis = await resources.enter_async_context(create_redis())
                 if apple:
                     context = apns_ssl_context(load_credentials())
                     apns = await resources.enter_async_context(httpx.AsyncClient(
@@ -358,12 +360,13 @@ async def main() -> None:
                 if google:
                     wallet = GoogleWallet(load_google_credentials())
                     resources.push_async_callback(wallet.aclose)
-                    redis = await resources.enter_async_context(create_redis())
                     workers.create_task(run_worker(wallet, stop, redis))
-                workers.create_task(run_campaigns(stop, wallet, redis))
+                workers.create_task(run_campaigns(stop, wallet, redis if google else None))
                 workers.create_task(run_expirations(stop))
+                workers.create_task(publish_heartbeat(redis, stop))
                 log_event(logging.INFO, "wallet_worker_started", apple=apple, google=google)
     finally:
+        HEARTBEAT_FILE.unlink(missing_ok=True)
         await engine.dispose()
         log_event(logging.INFO, "wallet_worker_stopped")
 

@@ -18,11 +18,14 @@ from app.features.authorization.dependency import MerchantOwner, PlatformAdmin, 
 from app.features.authorization.registry import RoleName
 from app.features.authorization.staff import lock_owner_merchant, lock_role_session
 from app.features.authorization.tenant import lock_merchant
-from app.features.subscriptions import pricing, reporting, service
-from app.features.subscriptions.model import Payment, Subscription, SubscriptionStatus
-from app.features.subscriptions.receipt import receipt_data, receipt_number, render_receipt
+from app.features.merchants.model import Merchant
+from app.features.subscriptions import batch, pricing, reporting, service
+from app.features.subscriptions.model import Payment, PaymentBatch, Plan, Subscription, SubscriptionStatus
+from app.features.subscriptions.receipt import receipt_data, receipt_number, render_batch_receipt, render_receipt
 from app.features.subscriptions.schema import (
-    AnalyticsFilters, ConfirmedPurchase, ConfirmPurchase, ConfirmUpgrade, CoverageBranch, CoverageFilters, MerchantSubscriptionFilters, MerchantSubscriptionRow,
+    AnalyticsFilters, BatchPreview, BatchRequest, BranchCoverage, BranchSubscriptionFilters, BranchSubscriptionRow, BranchSubscriptionWorkspace,
+    ConfirmBatch, ConfirmedBatch,
+    ConfirmedPurchase, ConfirmPurchase, ConfirmUpgrade, CoverageBranch, CoverageFilters, MerchantSubscriptionFilters, MerchantSubscriptionRow,
     NewMerchantPrice, PaymentFilters, PaymentSummary, PaymentView, PeriodDetail, PeriodFilters, PeriodView, PlatformPaymentView,
     PurchaseRequest, QuoteView, SettingsPatch, SettingsView, SubscriptionAnalytics, SubscriptionView,
     SubscriptionWorkspace, SubscriptionWorkspaceSummary, TrialExtension, TrialPreview, TrialSelection, UpgradeRequest,
@@ -37,10 +40,11 @@ PaymentsQuery = Annotated[PaymentFilters, Query()]
 PeriodsQuery = Annotated[PeriodFilters, Query()]
 
 
-async def _platform(db: AsyncSession, admin: UserSession, merchant_id: UUID | None = None, *, write: bool = False) -> None:
+async def _platform(db: AsyncSession, admin: UserSession, merchant_id: UUID | None = None, *, write: bool = False) -> Merchant | None:
     await lock_role_session(db, admin.claims, RoleName.SUPER_ADMIN)
     if merchant_id is not None:
-        await lock_merchant(db, merchant_id, exclusive=write, active_only=False)
+        return await lock_merchant(db, merchant_id, exclusive=write, active_only=False)
+    return None
 
 
 def _audit_read(db: AsyncSession, admin: UserSession, action: str, *, merchant: UUID | None = None, entity: UUID | None = None) -> None:
@@ -113,6 +117,22 @@ async def merchant_summary(admin: PlatformAdmin, db: DB) -> SubscriptionWorkspac
         return await reporting.subscription_summary(db, await service.db_now(db))
 
 
+@platform_router.get("/branches")
+async def branch_subscriptions(filters: Annotated[BranchSubscriptionFilters, Query()], admin: PlatformAdmin,
+                               db: DB) -> PaginatedResponse[BranchSubscriptionRow]:
+    async with db.begin():
+        await _platform(db, admin, filters.merchant_id)
+        return await reporting.branch_subscriptions(db, filters, await service.db_now(db))
+
+
+@platform_router.get("/branches/summary")
+async def branch_summary(filters: Annotated[BranchSubscriptionFilters, Query()], admin: PlatformAdmin,
+                         db: DB) -> SubscriptionWorkspaceSummary:
+    async with db.begin():
+        await _platform(db, admin, filters.merchant_id)
+        return await reporting.branch_summary(db, filters, await service.db_now(db))
+
+
 @platform_router.get("/payments")
 async def platform_payments(filters: PaymentsQuery, admin: PlatformAdmin, db: DB) -> PaginatedResponse[PlatformPaymentView]:
     async with db.begin():
@@ -154,6 +174,41 @@ async def payment_receipt(payment_id: UUID, admin: PlatformAdmin, db: DB,
         raise APIError(503, "RECEIPT_UNAVAILABLE", "The payment receipt is temporarily unavailable.") from None
     return Response(document, media_type="application/pdf", headers={
         "Content-Disposition": f'attachment; filename="{receipt_number(payment_id)}.pdf"',
+        "Cache-Control": "private, no-store",
+    })
+
+
+@platform_router.get("/batches/{batch_id}")
+async def batch_details(batch_id: UUID, admin: PlatformAdmin, db: DB) -> ConfirmedBatch:
+    async with db.begin():
+        await _platform(db, admin)
+        group = await db.get(PaymentBatch, batch_id)
+        if group is None:
+            raise HTTPException(404, "Payment group not found.")
+        _audit_read(db, admin, "support_batch_viewed", merchant=group.merchant_id, entity=batch_id)
+        return await batch.get_result(db, group)
+
+
+@platform_router.get("/batches/{batch_id}/receipt", response_class=Response,
+                     responses={200: {"content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}}}})
+async def batch_receipt(batch_id: UUID, admin: PlatformAdmin, db: DB,
+                        redis: Annotated[Redis, Depends(get_redis)]) -> Response:
+    await limit_request(redis, "subscription-receipt", str(admin.profile.id), 30)
+    async with db.begin():
+        await _platform(db, admin)
+        group = await db.get(PaymentBatch, batch_id)
+        if group is None:
+            raise HTTPException(404, "Payment group not found.")
+        payments = (await db.scalars(select(Payment).where(Payment.batch_id == batch_id,
+                                    Payment.merchant_id == group.merchant_id).order_by(Payment.branch_id))).all()
+        allocations = [(PaymentView.model_validate(item), item.pricing_snapshot["receipt"]) for item in payments]
+        _audit_read(db, admin, "support_batch_receipt_requested", merchant=group.merchant_id, entity=batch_id)
+    try:
+        document = await run_in_threadpool(render_batch_receipt, batch_id, allocations)
+    except (OSError, KeyError, ValueError, RuntimeError):
+        raise APIError(503, "RECEIPT_UNAVAILABLE", "The payment receipt is temporarily unavailable.") from None
+    return Response(document, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="{receipt_number(batch_id)}.pdf"',
         "Cache-Control": "private, no-store",
     })
 
@@ -214,6 +269,40 @@ async def workspace_branches(merchant_id: UUID, filters: Annotated[CoverageFilte
         return await reporting.coverage_branches(db, merchant_id, filters)
 
 
+@merchant_router.get("/branches/{branch_id}")
+async def branch_workspace(merchant_id: UUID, branch_id: UUID, admin: PlatformAdmin, db: DB) -> BranchSubscriptionWorkspace:
+    async with db.begin():
+        merchant = await _platform(db, admin, merchant_id)
+        assert merchant is not None
+        branch = await service.resolve_branch(db, merchant_id, branch_id)
+        now = await service.db_now(db)
+        all_periods = service.branch_periods(merchant_id, branch_id)
+        period = await db.scalar(all_periods.where(Subscription.starts_at <= now)
+                                 .order_by(Subscription.starts_at.desc(), Subscription.id.desc()).limit(1))
+        prepaid_starts_at = await db.scalar(all_periods.with_only_columns(func.min(Subscription.starts_at))
+                                             .where(Subscription.starts_at > now))
+        today = now.astimezone(BUSINESS_ZONE).date()
+        state = SubscriptionStatus.INACTIVE
+        days = reminder = None
+        if period is not None:
+            if period.expires_at <= now:
+                state, days, reminder = SubscriptionStatus.EXPIRED, 0, "EXPIRED"
+            else:
+                state = SubscriptionStatus.TRIAL if period.subscription_type == Plan.TRIAL else SubscriptionStatus.ACTIVE
+                days = (period.expires_at.astimezone(BUSINESS_ZONE).date() - today).days
+                reminder = next((value for value in (1, 3, 7, 14, 30) if days <= value), None)
+        extension_allowed = (period is not None and state == SubscriptionStatus.TRIAL and period.branch_count == 1
+                             and (prepaid_starts_at is None or pricing.trial_end(period.expires_at, 1) <= prepaid_starts_at))
+        return BranchSubscriptionWorkspace(
+            branch=BranchCoverage.model_validate(branch, from_attributes=True), merchant_id=merchant_id,
+            merchant_active=merchant.is_active, status=state, period=PeriodView.model_validate(period) if period else None,
+            coverage_ends_at=period.expires_at if period else None, remaining_days=days, reminder=reminder,
+            purchase_type=await service.purchase_type(db, merchant_id, branch_id),
+            trial_allowed=period is None and prepaid_starts_at is None, extension_allowed=extension_allowed,
+            business_date=today, prepaid_starts_at=prepaid_starts_at,
+        )
+
+
 @merchant_router.post("/trial/preview", dependencies=WRITE)
 async def trial_preview(merchant_id: UUID, data: TrialSelection, admin: PlatformAdmin, db: DB) -> TrialPreview:
     async with db.begin():
@@ -226,7 +315,7 @@ async def trial_preview(merchant_id: UUID, data: TrialSelection, admin: Platform
 async def extension_preview(merchant_id: UUID, data: TrialExtension, admin: PlatformAdmin, db: DB) -> TrialPreview:
     async with db.begin():
         await _platform(db, admin, merchant_id)
-        preview, _ = await service.trial_extension_quote(db, merchant_id, data.days)
+        preview, _ = await service.trial_extension_quote(db, merchant_id, data.days, branch_id=data.branch_id)
         return preview
 
 
@@ -241,7 +330,8 @@ async def start_trial(merchant_id: UUID, data: TrialSelection, admin: PlatformAd
 async def extend_trial(merchant_id: UUID, data: TrialExtension, admin: PlatformAdmin, db: DB) -> PeriodView:
     async with db.begin():
         await _platform(db, admin, merchant_id, write=True)
-        return await service.extend_trial(db, merchant_id, admin.profile.id, data.days, data.expected_expires_at)
+        return await service.extend_trial(db, merchant_id, admin.profile.id, data.days, data.expected_expires_at,
+                                          branch_id=data.branch_id)
 
 
 @merchant_router.post("/purchase/preview", dependencies=WRITE)
@@ -259,20 +349,32 @@ async def purchase(merchant_id: UUID, data: ConfirmPurchase, admin: PlatformAdmi
         return await service.confirm_purchase(db, merchant_id, admin.profile.id, request, data.payment)
 
 
-@merchant_router.post("/periods/{period_id}/upgrade/preview", dependencies=WRITE)
+@merchant_router.post("/purchase/batch/preview", dependencies=WRITE)
+async def batch_preview(merchant_id: UUID, data: BatchRequest, admin: PlatformAdmin, db: DB) -> BatchPreview:
+    async with db.begin():
+        await _platform(db, admin, merchant_id)
+        return await batch.preview(db, merchant_id, admin.profile.id, data)
+
+
+@merchant_router.post("/purchase/batch", status_code=201, dependencies=WRITE)
+async def confirm_batch(merchant_id: UUID, data: ConfirmBatch, admin: PlatformAdmin, db: DB) -> ConfirmedBatch:
+    async with db.begin():
+        await _platform(db, admin, merchant_id, write=True)
+        return await batch.confirm(db, merchant_id, admin.profile.id, data)
+
+
+@merchant_router.post("/periods/{period_id}/upgrade/preview", dependencies=WRITE, deprecated=True)
 async def upgrade_preview(merchant_id: UUID, period_id: UUID, data: UpgradeRequest, admin: PlatformAdmin, db: DB) -> QuoteView:
     async with db.begin():
         await _platform(db, admin, merchant_id)
-        price, _ = await service.quote_upgrade(db, merchant_id, period_id, admin.profile.id, data, now=await service.db_now(db))
-        return price.view
+        raise APIError(410, "BRANCH_UPGRADE_RETIRED", "Purchase independent coverage for the selected branch.")
 
 
-@merchant_router.post("/periods/{period_id}/upgrade", status_code=201, dependencies=WRITE)
+@merchant_router.post("/periods/{period_id}/upgrade", status_code=201, dependencies=WRITE, deprecated=True)
 async def upgrade(merchant_id: UUID, period_id: UUID, data: ConfirmUpgrade, admin: PlatformAdmin, db: DB) -> ConfirmedPurchase:
     async with db.begin():
-        await _platform(db, admin, merchant_id, write=True)
-        request = UpgradeRequest.model_validate(data.model_dump(exclude={"payment"}))
-        return await service.confirm_upgrade(db, merchant_id, period_id, admin.profile.id, request, data.payment)
+        await _platform(db, admin, merchant_id)
+        raise APIError(410, "BRANCH_UPGRADE_RETIRED", "Purchase independent coverage for the selected branch.")
 
 
 async def _owner_scope(db: AsyncSession, owner: UserSession, requested: UUID | None = None) -> UUID:

@@ -5,7 +5,7 @@ from sqlalchemy import text
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 PREVIOUS = "0008_google_wallet"
-HEAD = "0013_email_change"
+HEAD = "head"
 
 
 async def test_populated_migration_preserves_wallet_and_branch_data(database, run_migration):

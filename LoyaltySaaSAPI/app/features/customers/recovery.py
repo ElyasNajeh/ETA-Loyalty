@@ -40,7 +40,7 @@ async def consume_recovery_link(db: AsyncSession, token: str) -> tuple[Customer,
     digest = hash_token(token)
     async with db.begin():
         candidate = (await db.execute(
-            select(CustomerRecoveryToken.customer_id, Customer.merchant_id)
+            select(CustomerRecoveryToken.customer_id, Customer.merchant_id, Customer.registration_branch_id)
             .join(Customer, Customer.id == CustomerRecoveryToken.customer_id)
             .where(
                 CustomerRecoveryToken.token_hash == digest,
@@ -49,7 +49,7 @@ async def consume_recovery_link(db: AsyncSession, token: str) -> tuple[Customer,
                 CustomerRecoveryToken.expires_at > func.clock_timestamp(),
             )
         )).one_or_none()
-        if candidate is None or not await lock_active_scope(db, candidate.merchant_id, None):
+        if candidate is None or not await lock_active_scope(db, candidate.merchant_id, candidate.registration_branch_id):
             raise invalid
         try:
             customer = await scoped_customer(
@@ -57,7 +57,7 @@ async def consume_recovery_link(db: AsyncSession, token: str) -> tuple[Customer,
             )
         except HTTPException:
             raise invalid from None
-        await require_coverage(db, candidate.merchant_id)
+        await require_coverage(db, candidate.merchant_id, candidate.registration_branch_id)
 
         consumed = await db.scalar(
             update(CustomerRecoveryToken)

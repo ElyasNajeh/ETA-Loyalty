@@ -30,12 +30,15 @@ def covered(merchant_id, branch_id=None):
     return coverage_query(merchant_id, branch_id).exists()
 
 
-def continuously_covered(merchant_id, since):
+def continuously_covered(merchant_id, since, branch_id=None):
     now = func.statement_timestamp()
     interval = func.tstzrange(since, now, literal_column("'[]'"))
-    return select(func.coalesce(func.range_agg(period_range()).bool_op("@>")(interval), False)).where(
+    query = select(func.coalesce(func.range_agg(period_range()).bool_op("@>")(interval), False)).select_from(Subscription).where(
         Subscription.merchant_id == merchant_id, Subscription.expires_at > since, Subscription.starts_at <= now,
-    ).correlate_except(Subscription).scalar_subquery()
+    )
+    if branch_id is not None:
+        query = query.join(CoveredBranch, CoveredBranch.subscription_id == Subscription.id).where(CoveredBranch.branch_id == branch_id)
+    return query.correlate_except(Subscription, CoveredBranch).scalar_subquery()
 
 
 class SubscriptionRule(HTTPException):

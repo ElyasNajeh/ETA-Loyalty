@@ -45,6 +45,7 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-info: var(--info);
+  --color-link: var(--link, var(--info));
   --color-scrim: rgb(5 13 28 / 64%);
   --shadow-control: 0 1px 2px rgb(15 23 42 / 12%);
   --shadow-popover: 0 12px 36px rgb(0 0 0 / 25%);

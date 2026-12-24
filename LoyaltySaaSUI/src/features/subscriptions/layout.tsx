@@ -1,10 +1,10 @@
 import { useLayoutEffect, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
-import { NavLink, Outlet, useParams } from 'react-router'
+import { NavLink, Outlet, useMatches, useParams } from 'react-router'
 import { Component as ManagementLayout } from '@/features/merchants/management-layout'
 import ar from './ar.json'
 import en from './en.json'
-import { merchantBillingPath } from './api'
+import { branchBillingPath, merchantBillingPath } from './api'
 
 export function Component() {
   const { i18n } = useTranslation()
@@ -27,7 +27,8 @@ export function Component() {
 export function MerchantSubscriptionTabs() {
   const { t } = useTranslation()
   const { merchantId = '' } = useParams()
-  const path = merchantBillingPath(merchantId)
+  const branch = useMatches().at(-1)?.params.branchId
+  const path = branch ? branchBillingPath(merchantId, branch) : merchantBillingPath(merchantId)
   return (
     <div className="grid gap-4">
       <nav

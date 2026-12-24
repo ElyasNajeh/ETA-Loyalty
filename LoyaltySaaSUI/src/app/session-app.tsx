@@ -1,11 +1,16 @@
-import type { ComponentProps } from 'react'
+import { useSyncExternalStore, type ComponentProps } from 'react'
 import { RouterProvider } from 'react-router/dom'
 import { useAuth } from '@/features/auth/context'
 import { AppProviders } from './providers'
 
 export function SessionApp({ router }: ComponentProps<typeof RouterProvider>) {
   const session = useAuth()
-  const identity = session.status === 'authenticated' ? session.identity : undefined
+  // Wallet enrollment and recovery keep device preferences while the admin session restores.
+  const publicWallet = useSyncExternalStore(router.subscribe, () =>
+    router.state.matches.some(({ route }) => route.handle === 'publicWallet'),
+  )
+  const identity =
+    !publicWallet && session.status === 'authenticated' ? session.identity : undefined
   return (
     <AppProviders
       scope={

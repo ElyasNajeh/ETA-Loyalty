@@ -1,5 +1,5 @@
 import { Check, Languages, Monitor, Moon, Palette, RotateCcw, ShieldCheck, Sun } from 'lucide-react'
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { useController } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import * as z from 'zod/mini'
@@ -10,7 +10,16 @@ import { ConfirmDialog } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { useValidatedForm } from '@/lib/forms'
 import { usePreferences } from './context'
-import { colorPattern, defaults, presets, themes } from './preferences'
+import {
+  accessiblePalette,
+  colorPattern,
+  defaults,
+  paletteColors,
+  presets,
+  themePalette,
+  themes,
+  type PaletteColor,
+} from './preferences'
 
 const themeIcons = { system: Monitor, light: Sun, dark: Moon }
 const colorSchema = z.object({
@@ -20,6 +29,7 @@ const colorSchema = z.object({
 export function Component() {
   const { t } = useTranslation()
   const { preferences, update, reset } = usePreferences()
+  const [resetVersion, setResetVersion] = useState(0)
   const colorId = useId()
   const form = useValidatedForm(colorSchema, { color: preferences.primary })
   const { field, fieldState } = useController({ name: 'color', control: form.control })
@@ -31,6 +41,7 @@ export function Component() {
 
   function restoreDefaults() {
     reset()
+    setResetVersion((version) => version + 1)
     form.reset({ color: defaults.primary })
     // The reset also restores Arabic. Use the Arabic string for the confirmation.
     toast.success(t('appearance.resetDone', { lng: defaults.language }))
@@ -166,6 +177,16 @@ export function Component() {
               </FormField>
             </div>
           </section>
+          <section className="settings-panel grid gap-3" aria-labelledby="workspace-colors-title">
+            <h2 id="workspace-colors-title" className="panel-title">
+              {t('appearance.workspaceColors')}
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {paletteColors.map((color) => (
+                <PaletteField key={`${color}-${resetVersion}`} color={color} />
+              ))}
+            </div>
+          </section>
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
@@ -194,8 +215,59 @@ export function Component() {
             <span>{t('appearance.colorTitle')}</span>
             <bdi className="font-mono">{preferences.primary}</bdi>
           </div>
+          <div className="mt-3 rounded-lg border border-border bg-background p-3 text-foreground">
+            <div className="rounded-md border border-border bg-surface p-3">
+              <p className="font-semibold text-link">{t('workspace.subscriptions')}</p>
+              <p className="text-sm text-muted-foreground">{t('appearance.previewCaption')}</p>
+            </div>
+          </div>
         </aside>
       </div>
     </>
+  )
+}
+
+function PaletteField({ color }: { color: PaletteColor }) {
+  const { t } = useTranslation()
+  const { preferences, effectiveTheme, update } = usePreferences()
+  const id = useId()
+  const [draft, setDraft] = useState<string>()
+  const requested = preferences.palette?.[color]
+  const effective = accessiblePalette(preferences, effectiveTheme)[color]
+  const colorLabel = t(`appearance.palette.${color}`)
+  const error =
+    draft !== undefined && !colorPattern.test(draft)
+      ? 'validation.hexColor'
+      : requested && requested !== effective
+        ? 'appearance.contrastFallback'
+        : undefined
+
+  function change(value: string) {
+    setDraft(value.toUpperCase())
+    if (colorPattern.test(value))
+      update({ palette: { ...preferences.palette, [color]: value.toUpperCase() } })
+  }
+
+  return (
+    <FormField id={id} label={colorLabel} error={error}>
+      <div className="color-field">
+        <input
+          type="color"
+          value={requested ?? themePalette[effectiveTheme][color]}
+          aria-label={t('appearance.pickColor', { color: colorLabel })}
+          onChange={(event) => change(event.currentTarget.value)}
+        />
+        <input
+          id={id}
+          dir="ltr"
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={Boolean(error) || undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
+          value={draft ?? requested ?? effective}
+          onChange={(event) => change(event.currentTarget.value)}
+        />
+      </div>
+    </FormField>
   )
 }

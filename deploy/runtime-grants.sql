@@ -15,12 +15,12 @@ GRANT SELECT ON audit_logs, auth_sessions, merchants, roles, permissions, user_p
     customer_recovery_tokens, marketing_campaigns, marketing_campaign_recipients, loyalty_settings, loyalty_transactions,
     customer_branch_balances, loyalty_transaction_allocations, rewards, card_designs, apple_wallet_passes,
     apple_wallet_devices, apple_wallet_registrations, google_wallet_classes, google_wallet_objects, wallet_update_jobs,
-    subscription_settings, subscriptions, subscription_branches, subscription_payments, users TO :"runtime_role";
+    subscription_settings, subscriptions, subscription_branches, subscription_payments, subscription_payment_batches, users TO :"runtime_role";
 GRANT INSERT ON audit_logs, auth_sessions, merchants, user_permissions, branches, customers, customer_recovery_tokens,
     marketing_campaigns, marketing_campaign_recipients, loyalty_settings, loyalty_transactions, customer_branch_balances,
     loyalty_transaction_allocations, rewards, card_designs, apple_wallet_passes, apple_wallet_devices,
     apple_wallet_registrations, google_wallet_classes, google_wallet_objects, wallet_update_jobs, subscriptions,
-    subscription_branches, subscription_payments, users TO :"runtime_role";
+    subscription_branches, subscription_payments, subscription_payment_batches, users TO :"runtime_role";
 GRANT UPDATE ON auth_sessions, merchants, branches, customers, customer_recovery_tokens, marketing_campaigns,
     marketing_campaign_recipients, loyalty_settings, customer_branch_balances, rewards, card_designs, apple_wallet_passes,
     apple_wallet_devices, apple_wallet_registrations, google_wallet_classes, google_wallet_objects, wallet_update_jobs,

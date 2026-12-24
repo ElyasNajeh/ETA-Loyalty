@@ -123,6 +123,29 @@ async def test_reports_use_effective_transactions_execution_branch_and_attributi
         assert "purchases" not in personal and all(item["name"] is None for item in personal["recent"])
         assert (await clerk.get(ROOT + "/employee/leaderboard", params={"branch_id": west.id})).status_code == 404
         assert (await clerk.get(ROOT + "/admin/overview")).status_code == 403
+        for section in ("finance", "coverage", "usage"):
+            assert (await clerk.get(f"{ROOT}/admin/dashboard/{section}")).status_code == 403
+            assert (await staff.get(f"{ROOT}/admin/dashboard/{section}")).status_code == 403
+        dashboard_usage = await report(platform, "/admin/dashboard/usage", preset="LAST_90_DAYS")
+        charts = {series["metric"]: series["points"] for series in dashboard_usage["charts"]}
+        assert sum(row["value"] for row in charts["visits"]) == 3
+        assert sum(row["value"] for row in charts["earned_points"]) == 13
+        assert sum(row["value"] for row in charts["redeemed_points"]) == 10
+        assert sum(row["value"] for row in charts["redemptions"]) == 1
+        assert sum(row["value"] for row in charts["new_customer_records"]) == 2
+        assert dashboard_usage["current_points"] == 3
+        assert [{"customers": row["customers"], "visits": row["effective_visits"]} for row in dashboard_usage["merchant_activity"]] == [
+            {"customers": 1, "visits": 3},
+        ]
+        assert "phone" not in str(dashboard_usage) and "Tracked Member" not in str(dashboard_usage)
+        coverage = await report(platform, "/admin/dashboard/coverage")
+        assert coverage["statuses"]["TRIAL"] == 4 and coverage["plans"]["TRIAL"] == 4
+        empty_finance = await report(platform, "/admin/dashboard/finance", preset="LAST_12_MONTHS")
+        assert Decimal(empty_finance["revenue"]["current"]) == 0 and empty_finance["revenue"]["percentage"] is None
+        assert empty_finance["payment_count"] == 0 and empty_finance["average_payment"] is None
+        assert (await platform.get(ROOT + "/admin/dashboard/usage", params={
+            "preset": "CUSTOM_RANGE", "start_date": "2020-01-01", "end_date": "2025-01-01",
+        })).status_code == 422
         assert (await clerk.get(ROOT + "/merchant/overview")).status_code == 403
         async with factory.begin() as db:
             await db.execute(update(User).where(User.id == employee.id).values(branch_id=west.id))

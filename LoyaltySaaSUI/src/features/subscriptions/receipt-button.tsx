@@ -8,7 +8,7 @@ import { normalizeApiError } from '@/lib/api/errors'
 import { useSubmissionLock } from '@/lib/forms'
 import { base, useBillingApi } from './api'
 
-export function ReceiptButton({ payment }: { payment: string }) {
+export function ReceiptButton({ payment, batch = false }: { payment: string; batch?: boolean }) {
   const { t } = useTranslation()
   const api = useBillingApi()
   const lock = useSubmissionLock()
@@ -20,9 +20,12 @@ export function ReceiptButton({ payment }: { payment: string }) {
     await lock(async () => {
       setBusy(true)
       try {
-        const blob = await api.request<Blob>(`${base}/payments/${payment}/receipt`, {
-          responseType: 'blob',
-        })
+        const blob = await api.request<Blob>(
+          `${base}/${batch ? 'batches' : 'payments'}/${payment}/receipt`,
+          {
+            responseType: 'blob',
+          },
+        )
         if (blob.type !== 'application/pdf' || blob.size === 0) throw Error('Invalid receipt')
         const url = URL.createObjectURL(blob)
         const link = document.createElement('a')
@@ -49,7 +52,7 @@ export function ReceiptButton({ payment }: { payment: string }) {
       onClick={() => void download()}
     >
       <Download className="size-4" aria-hidden="true" />
-      {t('billing.receipt')}
+      {t(batch ? 'billing.batchReceipt' : 'billing.receipt')}
     </LoadingButton>
   )
 }

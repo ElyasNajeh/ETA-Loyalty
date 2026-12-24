@@ -14,10 +14,12 @@ class Preset(StrEnum):
     YESTERDAY = "YESTERDAY"
     LAST_7_DAYS = "LAST_7_DAYS"
     LAST_30_DAYS = "LAST_30_DAYS"
+    LAST_90_DAYS = "LAST_90_DAYS"
     THIS_MONTH = "THIS_MONTH"
     LAST_MONTH = "LAST_MONTH"
     LAST_3_MONTHS = "LAST_3_MONTHS"
     LAST_6_MONTHS = "LAST_6_MONTHS"
+    LAST_12_MONTHS = "LAST_12_MONTHS"
     THIS_YEAR = "THIS_YEAR"
     LAST_YEAR = "LAST_YEAR"
     ALL_TIME = "ALL_TIME"
@@ -100,17 +102,18 @@ def resolve(filters: DateFilters, now: datetime) -> Period:
     preset = filters.preset
     if preset == Preset.ALL_TIME:
         return Period(preset=preset, current=_window(None, local), previous=None, as_of=now, granularity="month")
-    days = {Preset.TODAY: 1, Preset.YESTERDAY: 1, Preset.LAST_7_DAYS: 7, Preset.LAST_30_DAYS: 30}.get(preset)
+    days = {Preset.TODAY: 1, Preset.YESTERDAY: 1, Preset.LAST_7_DAYS: 7,
+            Preset.LAST_30_DAYS: 30, Preset.LAST_90_DAYS: 90}.get(preset)
     months = {Preset.THIS_MONTH: 1, Preset.LAST_MONTH: 1, Preset.LAST_3_MONTHS: 3, Preset.LAST_6_MONTHS: 6,
-              Preset.THIS_YEAR: 12, Preset.LAST_YEAR: 12}.get(preset)
+              Preset.LAST_12_MONTHS: 12, Preset.THIS_YEAR: 12, Preset.LAST_YEAR: 12}.get(preset)
     if days is not None:
         start = today - timedelta(days=days - 1 + int(preset == Preset.YESTERDAY))
         end = min(start + timedelta(days=days), local)
     elif months is not None:
-        base = year if months == 12 else month
+        base = year if preset in (Preset.THIS_YEAR, Preset.LAST_YEAR) else month
         if preset in (Preset.LAST_MONTH, Preset.LAST_YEAR):
             offset = -months
-        elif preset in (Preset.LAST_3_MONTHS, Preset.LAST_6_MONTHS):
+        elif preset in (Preset.LAST_3_MONTHS, Preset.LAST_6_MONTHS, Preset.LAST_12_MONTHS):
             offset = 1 - months
         else:
             offset = 0

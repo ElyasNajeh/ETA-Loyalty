@@ -61,6 +61,7 @@ class Subscription(Base):
     __tablename__ = "subscriptions"
     __table_args__ = (
         UniqueConstraint("merchant_id", "id", name="uq_subscriptions_merchant_id"),
+        UniqueConstraint("id", "starts_at", "expires_at", name="uq_subscriptions_allocation_dates"),
         CheckConstraint("isfinite(starts_at) AND isfinite(expires_at) AND starts_at < expires_at AND branch_count > 0",
                         name="ck_subscriptions_dates_branches"),
         CheckConstraint("(subscription_type = 'TRIAL' AND final_price = 0 AND original_price IS NOT DISTINCT FROM 0) OR "
@@ -68,8 +69,6 @@ class Subscription(Base):
                         "AND (original_price IS NULL OR original_price BETWEEN 0.01 AND 9999999999.99))",
                         name="ck_subscriptions_prices"),
         CheckConstraint("jsonb_typeof(pricing_snapshot) = 'object'", name="ck_subscriptions_price_snapshot"),
-        ExcludeConstraint(("merchant_id", "="), (text("tstzrange(starts_at, expires_at, '[)')"), "&&"),
-                          name="ex_subscriptions_merchant_period", using="gist"),
         Index("ix_subscriptions_merchant_start", "merchant_id", "starts_at", "id"),
         Index("ix_subscriptions_due", "expires_at", "id", postgresql_where=text("expiration_processed_at IS NULL")),
     )
@@ -97,11 +96,30 @@ class CoveredBranch(Base):
                              name="fk_subscription_branches_period", ondelete="RESTRICT"),
         ForeignKeyConstraint(["merchant_id", "branch_id"], ["branches.merchant_id", "branches.id"],
                              name="fk_subscription_branches_branch", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["subscription_id", "starts_at", "expires_at"],
+                             ["subscriptions.id", "subscriptions.starts_at", "subscriptions.expires_at"],
+                             name="fk_subscription_branches_dates", onupdate="CASCADE"),
+        ExcludeConstraint(("branch_id", "="), (text("tstzrange(starts_at, expires_at, '[)')"), "&&"),
+                          name="ex_subscription_branches_period", using="gist"),
+        Index("ix_subscription_branches_branch_start", "branch_id", "starts_at", "subscription_id"),
     )
 
     subscription_id: Mapped[UUID] = mapped_column(primary_key=True)
     branch_id: Mapped[UUID] = mapped_column(primary_key=True)
     merchant_id: Mapped[UUID]
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PaymentBatch(Base):
+    __tablename__ = "subscription_payment_batches"
+    __table_args__ = (UniqueConstraint("merchant_id", "id", name="uq_subscription_batches_scope"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    merchant_id: Mapped[UUID] = mapped_column(ForeignKey("merchants.id", ondelete="RESTRICT"))
+    recorded_by: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    request_fingerprint: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.clock_timestamp())
 
 
 class Payment(Base):
@@ -109,10 +127,14 @@ class Payment(Base):
     __table_args__ = (
         ForeignKeyConstraint(["merchant_id", "subscription_id"], ["subscriptions.merchant_id", "subscriptions.id"],
                              name="fk_subscription_payments_period", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["merchant_id", "batch_id"], ["subscription_payment_batches.merchant_id", "subscription_payment_batches.id"],
+                             name="fk_subscription_payments_batch", ondelete="RESTRICT"),
+        CheckConstraint("batch_id IS NULL OR (branch_id IS NOT NULL AND payment_type <> 'BRANCH_UPGRADE')",
+                        name="ck_subscription_payments_batch_allocation"),
         ForeignKeyConstraint(["subscription_id", "branch_id"],
                              ["subscription_branches.subscription_id", "subscription_branches.branch_id"],
                              name="fk_subscription_payments_coverage", ondelete="RESTRICT"),
-        CheckConstraint("(payment_type = 'BRANCH_UPGRADE') = (branch_id IS NOT NULL)",
+        CheckConstraint("payment_type <> 'BRANCH_UPGRADE' OR branch_id IS NOT NULL",
                         name="ck_subscription_payments_branch"),
         CheckConstraint("(amount BETWEEN 0.01 AND 9999999999.99 OR (amount = 0 AND payment_type = 'BRANCH_UPGRADE' "
                         "AND original_amount IS NOT DISTINCT FROM 0)) "
@@ -120,17 +142,20 @@ class Payment(Base):
                         name="ck_subscription_payments_amount"),
         CheckConstraint("jsonb_typeof(pricing_snapshot) = 'object'", name="ck_subscription_payments_price_snapshot"),
         Index("uq_subscription_payments_period", "subscription_id", unique=True,
-              postgresql_where=text("branch_id IS NULL")),
+              postgresql_where=text("payment_type <> 'BRANCH_UPGRADE'")),
         Index("uq_subscription_payments_upgrade", "subscription_id", "branch_id", unique=True,
-              postgresql_where=text("branch_id IS NOT NULL")),
+              postgresql_where=text("payment_type = 'BRANCH_UPGRADE'")),
         Index("ix_subscription_payments_merchant_date", "merchant_id", "paid_at", "id"),
         Index("ix_subscription_payments_date", "paid_at", "id"),
+        Index("uq_subscription_payment_batch_branch", "batch_id", "branch_id", unique=True,
+              postgresql_where=text("batch_id IS NOT NULL")),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     merchant_id: Mapped[UUID]
     subscription_id: Mapped[UUID]
     branch_id: Mapped[UUID | None]
+    batch_id: Mapped[UUID | None]
     payment_type: Mapped[PaymentType] = mapped_column(ENUM(PaymentType, name="subscription_payment_type"))
     payment_method: Mapped[PaymentMethod] = mapped_column(ENUM(PaymentMethod, name="subscription_payment_method"))
     original_amount: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))

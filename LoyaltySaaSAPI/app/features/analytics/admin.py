@@ -10,7 +10,7 @@ from app.features.analytics.schema import (AdminFilters, AdminMerchantFilters, A
 from app.features.branches.model import Branch
 from app.features.customers.model import Customer
 from app.features.merchants.model import Merchant
-from app.features.subscriptions.model import Payment, PaymentMethod, PaymentType, Plan, Subscription, SubscriptionStatus
+from app.features.subscriptions.model import CoveredBranch, Payment, PaymentMethod, PaymentType, Plan, Subscription, SubscriptionStatus
 from app.features.subscriptions.reporting import merchant_states, valid_discount
 from app.shared.bilingual import translated_sort
 from app.shared.pagination import paginate
@@ -84,8 +84,12 @@ async def _revenue(db: AsyncSession, filters: AdminFilters, period: Period, stat
         by_type[kind] += amount
         by_method[method] += amount
     following = aliased(Subscription)
+    next_branch = aliased(CoveredBranch)
+    same_branch = select(CoveredBranch.branch_id).join(next_branch, next_branch.branch_id == CoveredBranch.branch_id).where(
+        CoveredBranch.subscription_id == Subscription.id, next_branch.subscription_id == following.id,
+    ).correlate(Subscription, following).exists()
     contiguous = select(following.id).where(following.merchant_id == Subscription.merchant_id,
-                    following.starts_at == Subscription.expires_at, following.subscription_type != Plan.TRIAL).exists()
+                    following.starts_at == Subscription.expires_at, following.subscription_type != Plan.TRIAL, same_branch).exists()
     eligible, renewed = (await db.execute(select(func.count(), func.count().filter(contiguous)).select_from(Subscription).where(
         *tenant_filter(Subscription.merchant_id, filters, states), Subscription.subscription_type != Plan.TRIAL,
         *period.current.contains(Subscription.expires_at),

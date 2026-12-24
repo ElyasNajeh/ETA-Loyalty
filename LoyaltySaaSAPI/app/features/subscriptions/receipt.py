@@ -54,6 +54,75 @@ def _plain(value: str) -> str:
     return "".join(ch for ch in value if category(ch) not in {"Cc", "Cf"} or ch == "\n").strip()
 
 
+def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    face = "Bold" if bold else "Regular"
+    return ImageFont.truetype(ASSETS / f"IBMPlexSansArabic-{face}.ttf", size, layout_engine=ImageFont.Layout.RAQM)
+
+
+def render_batch_receipt(batch_id: UUID, allocations: list[tuple[PaymentView, dict]]) -> bytes:
+    if not allocations or not features.check_feature("raqm"):
+        raise RuntimeError("Receipt rendering is unavailable.")
+    body, small, title = _font(32), _font(26), _font(49, True)
+    total = sum(payment.amount for payment, _ in allocations)
+    pages = []
+    for offset in range(0, len(allocations), 12):
+        page = Image.new("RGB", (1654, 2339), "white")
+        draw = ImageDraw.Draw(page)
+
+        def paint(x: int, y: int, value: str, font: ImageFont.FreeTypeFont = body, *, rtl: bool = False, width: int = 680) -> None:
+            label = _plain(value).replace("\n", " ")
+            direction = "rtl" if rtl else "ltr"
+            if draw.textlength(label, font=font, direction=direction) > width:
+                while label and draw.textlength(label + "…", font=font, direction=direction) > width:
+                    label = label[:-1]
+                label += "…"
+            draw.text((x, y), label, font=font, fill=INK, direction=direction, anchor="rt" if rtl else "lt")
+
+        with Image.open(ASSETS / "eta.png", formats=("PNG",)) as asset:
+            mark = asset.convert("RGBA")
+            mark.thumbnail((105, 105))
+            page.paste(mark, (115, 88), mark)
+        paint(244, 90, settings.RECEIPT_COMPANY_NAME, title)
+        paint(244, 153, settings.RECEIPT_COMPANY_WEBSITE, small)
+        paint(1080, 94, settings.RECEIPT_COMPANY_EMAIL, small, width=440)
+        paint(1080, 141, settings.RECEIPT_COMPANY_PHONE, small, width=440)
+        paint(115, 258, "Combined payment receipt", title)
+        paint(1539, 258, "إيصال دفع مجمّع", title, rtl=True)
+        paint(115, 332, receipt_number(batch_id), small)
+        names = allocations[0][1]["merchant"]
+        paint(115, 382, names.get("name_en") or names["name"])
+        if names.get("name_ar"):
+            paint(1539, 382, names["name_ar"], rtl=True)
+        payment = allocations[0][0]
+        en, ar = METHODS[payment.payment_method]
+        paint(115, 433, f"{_business_date(payment.paid_at)} · {en}", small)
+        paint(1539, 433, ar, small, rtl=True)
+        draw.rounded_rectangle((115, 485, 1539, 585), radius=16, fill="#edf3fa")
+        paint(139, 511, f"Total paid · USD {total:,.2f}", title, width=970)
+        paint(1510, 518, "إجمالي المبلغ المدفوع", body, rtl=True)
+        y = 626
+        for item, snapshot in allocations[offset:offset + 12]:
+            names = snapshot["branch"]
+            operation_en, operation_ar = OPERATIONS[item.payment_type]
+            plan_en, plan_ar = PLANS[snapshot["plan"]]
+            starts, expires = (_business_date(datetime.fromisoformat(snapshot[key])) for key in ("starts_at", "expires_at"))
+            paint(115, y, names.get("name_en") or names["name"])
+            if names.get("name_ar"):
+                paint(1539, y, names["name_ar"], rtl=True)
+            paint(115, y + 43, f"{operation_en} · {plan_en} · {starts} → {expires}", small, width=985)
+            paint(1539, y + 45, f"{operation_ar} · {plan_ar}", small, rtl=True, width=460)
+            paint(115, y + 81, receipt_number(item.id), small)
+            paint(1050, y + 81, f"USD {item.amount:,.2f}", small, width=470)
+            draw.line((115, y + 117, 1539, y + 117), fill="#cbd5e1", width=2)
+            y += 125
+        paint(115, 2220, "Thank you for your payment.")
+        paint(1539, 2220, "شكرًا لكم على الدفع.", rtl=True)
+        pages.append(page)
+    output = BytesIO()
+    pages[0].save(output, "PDF", resolution=DPI, quality=90, title=receipt_number(batch_id), save_all=True, append_images=pages[1:])
+    return output.getvalue()
+
+
 def render_receipt(payment: PaymentView, info: dict, current_name: str, plan: str, starts: datetime, expires: datetime) -> bytes:
     """Draw a print-resolution A4 page with Pillow's HarfBuzz/FriBidi layout."""
     image = Image.new("RGB", (1654, 2339), "white")
@@ -61,11 +130,7 @@ def render_receipt(payment: PaymentView, info: dict, current_name: str, plan: st
     if not features.check_feature("raqm"):
         raise RuntimeError("Receipt Arabic shaping is unavailable.")
 
-    def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
-        face = "Bold" if bold else "Regular"
-        return ImageFont.truetype(ASSETS / f"IBMPlexSansArabic-{face}.ttf", size, layout_engine=ImageFont.Layout.RAQM)
-
-    title, heading, body, small = font(64, True), font(40, True), font(36), font(28)
+    title, heading, body, small = _font(64, True), _font(40, True), _font(36), _font(28)
     names = info.get("merchant") or {}
     merchant_en = names.get("name_en") or names.get("name") or current_name
     merchant_ar = names.get("name_ar")
@@ -109,7 +174,7 @@ def render_receipt(payment: PaymentView, info: dict, current_name: str, plan: st
         return lines
 
     left, right = 120, 1534
-    with Image.open(ASSETS / "eta.png") as asset:
+    with Image.open(ASSETS / "eta.png", formats=("PNG",)) as asset:
         mark = asset.convert("RGBA")
         mark.thumbnail((108, 108))
         image.paste(mark, (left, 109), mark)
@@ -141,7 +206,8 @@ def render_receipt(payment: PaymentView, info: dict, current_name: str, plan: st
     if isinstance(count, int) and count > 0:
         y = row(y, "Covered branches at payment", "الفروع المشمولة وقت الدفع", str(count))
     if branch := info.get("branch"):
-        y = row(y, "Added branch", "الفرع المضاف", branch.get("name_en") or branch["name"], branch.get("name_ar"), limit=2)
+        labels = ("Added branch", "الفرع المضاف") if payment.payment_type == "BRANCH_UPGRADE" else ("Branch", "الفرع")
+        y = row(y, *labels, branch.get("name_en") or branch["name"], branch.get("name_ar"), limit=2)
     y = row(y, "Subscription coverage", "فترة تغطية الاشتراك", f"{start}   →   {end}")
     y = row(y, "Actual payment date and method", "تاريخ الدفع الفعلي وطريقة الدفع",
             f"{_business_date(payment.paid_at)}  ·  {method_en}", method_ar)
