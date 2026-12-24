@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from '../fixtures/mocked-api'
 import { fixtureIdentity } from '../fixtures/auth'
 
 const actor = fixtureIdentity()

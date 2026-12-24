@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { test } from '../fixtures/mocked-api'
 import { fixtureIdentity, problem } from '../fixtures/auth'
 
 const id = '61a0a303-33dc-4a7a-bdeb-7875e7880f4e'
@@ -258,6 +259,20 @@ test('batch preview identifies an ineligible branch and requires a fresh preview
   await page.route(`**/api/v1/merchants/${merchant}`, (route) => route.fulfill({ json: shop }))
   await page.route('**/api/v1/subscriptions/branches?**', (route) =>
     route.fulfill({ json: paginated([]) }),
+  )
+  await page.route(
+    (url) => url.pathname === '/api/v1/subscriptions/branches/summary',
+    (route) =>
+      route.fulfill({
+        json: {
+          active: 0,
+          trial: 0,
+          expired: 0,
+          inactive: stores.length,
+          administratively_disabled: 0,
+          upcoming: { 1: 0, 3: 0, 7: 0, 14: 0, 30: 0 },
+        },
+      }),
   )
   await page.route('**/subscription/workspace', (route) =>
     route.fulfill({ json: { business_date: '2026-12-22' } }),

@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
 import { fixtureIdentity } from '../fixtures/auth'
+import { mockDashboard, test } from '../fixtures/mocked-api'
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: fixtureIdentity() }))
@@ -83,6 +84,7 @@ test('early preferences apply before the application module loads', async ({ pag
 })
 
 test('unknown paths show the localized fallback with a route back', async ({ page }) => {
+  await mockDashboard(page)
   await page.goto('/missing-path')
   await expect(page.getByRole('heading', { name: 'الصفحة غير موجودة' })).toBeVisible()
   await page.getByRole('link').click()

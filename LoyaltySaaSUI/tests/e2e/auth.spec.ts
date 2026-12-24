@@ -1,10 +1,12 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { fixtureIdentity, problem } from '../fixtures/auth'
 import type { Identity, Role } from '../../src/features/auth/contracts'
+import { mockDashboard, test } from '../fixtures/mocked-api'
 
 async function simulateSession(page: Page, initial?: Identity) {
   let identity = initial
+  await mockDashboard(page)
   await page.route('**/api/v1/auth/me', (route) =>
     route.fulfill(
       identity ? { json: identity } : { status: 401, json: problem('AUTHENTICATION_REQUIRED') },
@@ -19,6 +21,11 @@ async function simulateSession(page: Page, initial?: Identity) {
   })
   await page.route('**/api/v1/my/merchant', (route) =>
     route.fulfill({ json: { name: 'Fixture shop', logo: null } }),
+  )
+  await page.route('**/api/v1/my/merchant/branding', (route) =>
+    route.fulfill({
+      json: { merchant: { name: 'Fixture shop' }, branch: { name: 'Main branch' } },
+    }),
   )
   await page.route('**/api/v1/my/merchant/branding/logo', (route) => route.fulfill({ status: 404 }))
   return (next: Identity) => {

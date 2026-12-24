@@ -1,7 +1,8 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import type { Identity, Role } from '../../src/features/auth/contracts'
 import { fixtureIdentity, problem } from '../fixtures/auth'
+import { mockDashboard, test } from '../fixtures/mocked-api'
 
 const merchant = { name: 'Cedar Market', name_ar: 'أسواق الأرز', name_en: 'Cedar Market' }
 const branch = { name: 'Old Town', name_ar: 'البلدة القديمة', name_en: 'Old Town' }
@@ -10,6 +11,7 @@ const workspaceBase = { SUPER_ADMIN: '/admin', MERCHANT_OWNER: '/merchant', EMPL
 async function workspaceFixture(page: Page, role: Role, language: 'ar' | 'en' = 'en') {
   const identity = fixtureIdentity(role)
   const requests = { identity: 0, branding: 0 }
+  if (role === 'SUPER_ADMIN') await mockDashboard(page)
   await page.addInitScript(
     ({ id, language }) => {
       const key = `loyaltysaas.preferences.v1.account.${id}`
@@ -250,6 +252,19 @@ for (const [index, width] of viewports.entries()) {
     ).toBeVisible()
     await expect(page.locator('html')).toHaveAttribute('dir', language === 'ar' ? 'rtl' : 'ltr')
     await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme)
+    if (width === 320) {
+      const color = page.getByRole('textbox', { name: 'الخلفية', exact: true })
+      await expect(color).toBeVisible()
+      await color.fill('#123')
+      await expect(color).toHaveAttribute('aria-invalid', 'true')
+      expect(
+        await color.evaluate((input) => {
+          const field = input.parentElement?.getBoundingClientRect()
+          const bounds = input.getBoundingClientRect()
+          return field !== undefined && bounds.left >= field.left && bounds.right <= field.right
+        }),
+      ).toBe(true)
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     )

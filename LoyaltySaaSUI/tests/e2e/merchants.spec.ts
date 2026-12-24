@@ -1,6 +1,8 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
+import { mockDashboard, test } from '../fixtures/mocked-api'
 import { fixtureIdentity, problem } from '../fixtures/auth'
+import { dashboardPayment } from '../fixtures/dashboard'
 
 const merchantId = '29903c88-88ed-4afd-a0d9-73c3e8ab0fa1'
 const merchant = {
@@ -229,6 +231,7 @@ for (const [role, home] of [
     page,
   }) => {
     const identity = await setIdentity(page, role)
+    if (role === 'SUPER_ADMIN') await mockDashboard(page)
     await page.route('**/api/v1/my/merchant', (route) => route.fulfill({ json: merchant }))
     await page.route('**/api/v1/my/merchant/branding', (route) =>
       route.fulfill({ json: { merchant: { name: 'Cedar Market' }, branch: { name: 'North' } } }),
@@ -292,6 +295,12 @@ for (const [role, home] of [
     await brand.focus()
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(new RegExp(`${home}$`))
+    await expect(page.getByRole('main').getByText('Updated user', { exact: true })).toBeVisible()
+    if (role === 'SUPER_ADMIN') {
+      await expect(
+        page.locator(`a[href="/admin/payments?batch_id=${dashboardPayment}"]`),
+      ).toBeVisible()
+    }
     if (role !== 'SUPER_ADMIN') {
       await page.goto('/admin/merchants')
       await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible()

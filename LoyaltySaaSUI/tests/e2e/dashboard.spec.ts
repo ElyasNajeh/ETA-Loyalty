@@ -1,11 +1,12 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test } from '@playwright/test'
-import { fixtureIdentity } from '../fixtures/auth'
+import { expect } from '@playwright/test'
+import { fixtureIdentity, problem } from '../fixtures/auth'
 import { dashboard, dashboardPayment } from '../fixtures/dashboard'
+import { mockDashboard, test } from '../fixtures/mocked-api'
 
 for (const { language, width, heading } of [
   { language: 'en', width: 1440, heading: 'Dashboard' },
-  { language: 'ar', width: 360, heading: 'لوحة المعلومات' },
+  { language: 'ar', width: 320, heading: 'لوحة المعلومات' },
 ]) {
   test(`dashboard renders real contract values and accessible charts at ${width}px (${language})`, async ({
     page,
@@ -26,12 +27,7 @@ for (const { language, width, heading } of [
       { id: identity.id, language },
     )
     await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: identity }))
-    for (const [path, fixture] of Object.entries(dashboard)) {
-      await page.route(
-        (url) => url.pathname === `/api/v1${path}`,
-        (route) => route.fulfill({ json: fixture }),
-      )
-    }
+    await mockDashboard(page)
     await page.goto('/admin?preset=LAST_90_DAYS')
     await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible()
     await expect(page.locator('html')).toHaveAttribute('dir', language === 'ar' ? 'rtl' : 'ltr')
@@ -59,3 +55,49 @@ for (const { language, width, heading } of [
     expect(violations).toEqual([])
   })
 }
+
+test('the Arabic dashboard fits at 320px during loading, a report error, and recovery', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 950 })
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: fixtureIdentity() }))
+  await mockDashboard(page)
+  const path = '/analytics/admin/dashboard/finance'
+  let release = () => {}
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let attempts = 0
+  await page.route(
+    (url) => url.pathname === `/api/v1${path}`,
+    async (route) => {
+      if (attempts++ > 0) return route.fulfill({ json: dashboard[path] })
+      await pending
+      return route.fulfill({
+        status: 503,
+        json: problem('SERVICE_UNAVAILABLE'),
+        headers: { 'Retry-After': '1' },
+      })
+    },
+  )
+  await page.goto('/admin')
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  const finance = page.getByRole('region', { name: 'مالية الاشتراكات' })
+  const documentWidth = () => page.evaluate(() => document.documentElement.scrollWidth)
+  try {
+    await expect(finance.getByRole('status')).toBeVisible()
+    expect(await documentWidth()).toBeLessThanOrEqual(320)
+  } finally {
+    release()
+  }
+  const retry = finance.getByRole('button', { name: 'حاول مرة أخرى' })
+  await expect(retry).toBeVisible()
+  expect(await documentWidth()).toBeLessThanOrEqual(320)
+  await retry.click()
+  await expect(
+    finance.locator(`a[href="/admin/payments?batch_id=${dashboardPayment}"]`),
+  ).toBeVisible()
+  expect(await documentWidth()).toBeLessThanOrEqual(320)
+})

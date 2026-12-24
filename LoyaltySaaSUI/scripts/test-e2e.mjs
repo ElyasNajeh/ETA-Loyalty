@@ -4,9 +4,18 @@ import { preview } from 'vite'
 
 const require = createRequire(import.meta.url)
 const external = process.env.PLAYWRIGHT_BASE_URL
+const real = process.env.PLAYWRIGHT_AUTH_REAL === '1'
 const server = external
   ? undefined
-  : await preview({ preview: { host: '127.0.0.1', port: 0, strictPort: true } })
+  : await preview({
+      preview: {
+        host: '127.0.0.1',
+        port: 0,
+        strictPort: true,
+        // Mocked runs must stay offline even while a browser context is being closed.
+        proxy: real ? undefined : {},
+      },
+    })
 
 try {
   const address = server?.httpServer.address()

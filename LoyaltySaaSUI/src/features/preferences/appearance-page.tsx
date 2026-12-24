@@ -259,6 +259,7 @@ function PaletteField({ color }: { color: PaletteColor }) {
         />
         <input
           id={id}
+          type="text"
           dir="ltr"
           autoComplete="off"
           spellCheck={false}
