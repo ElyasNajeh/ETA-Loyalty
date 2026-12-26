@@ -11,6 +11,7 @@ export function TextField({
   type = 'text',
   autoComplete,
   inputMode,
+  max,
   dir = 'auto',
 }: {
   label: string
@@ -21,6 +22,7 @@ export function TextField({
   type?: string
   autoComplete?: string
   inputMode?: 'tel' | 'decimal' | 'email'
+  max?: string
   dir?: 'auto' | 'ltr'
 }) {
   const id = useId()
@@ -39,7 +41,7 @@ export function TextField({
       {multiline ? (
         <textarea {...props} rows={3} className="auth-input py-2.5" />
       ) : (
-        <input {...props} type={type} className="auth-input" />
+        <input {...props} type={type} max={max} className="auth-input" />
       )}
     </FormField>
   )

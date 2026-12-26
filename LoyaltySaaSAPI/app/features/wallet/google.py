@@ -177,7 +177,7 @@ class GoogleWallet:
                 await before_write()
             initial = {key: value for key, value in desired.items() if value is not None}
             if collection == "loyaltyClass":
-                initial["reviewStatus"] = "DRAFT"
+                initial["reviewStatus"] = "UNDER_REVIEW"
             try:
                 current = await self.request("POST", collection, initial)
             except GoogleError as conflict:
@@ -187,13 +187,15 @@ class GoogleWallet:
 
         self._validate_identity(collection, current, desired)
         changes = {key: value for key, value in desired.items() if key != "id" and not _matches(current.get(key), value)}
+        if collection == "loyaltyClass":
+            review = review_status(current)
+            if (review == "DRAFT" and allow_create) or (changes and review in {"APPROVED", "UNDER_REVIEW"}):
+                changes["reviewStatus"] = "UNDER_REVIEW"
+            elif changes and review == "DRAFT":
+                changes["reviewStatus"] = "DRAFT"
+            elif changes:
+                raise GoogleError("GOOGLE_CLASS_REVIEW_REQUIRED")
         if changes:
-            if collection == "loyaltyClass":
-                review = review_status(current)
-                if review not in {"DRAFT", "APPROVED", "UNDER_REVIEW"}:
-                    raise GoogleError("GOOGLE_CLASS_REVIEW_REQUIRED")
-                # Google requires UNDER_REVIEW when changing an approved class.
-                changes["reviewStatus"] = "DRAFT" if review == "DRAFT" else "UNDER_REVIEW"
             if before_write is not None:
                 await before_write()
             current = await self.request("PATCH", resource_path, changes)

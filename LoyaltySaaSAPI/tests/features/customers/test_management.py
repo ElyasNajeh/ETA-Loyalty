@@ -24,8 +24,8 @@ async def test_cross_branch_access_permissions_and_cross_merchant_guards(browser
     async with browser() as owner, browser() as employee, browser() as outsider, browser() as admin:
         for client, username in ((owner, "owner"), (employee, "employee"), (outsider, "other"), (admin, "platform")):
             assert (await login(client, username)).status_code == 200
-        assert (await owner.post(STAFF, json={"full_name": "Missing Branch", "phone": "0599123456"})).status_code == 422
-        payload = {"full_name": "First Merchant Customer", "phone": "0599123456", "registration_branch_id": str(branches[1].id)}
+        assert (await owner.post(STAFF, json={"full_name": "Missing Branch", "date_of_birth": "1990-02-28", "phone": "0599123456"})).status_code == 422
+        payload = {"full_name": "First Merchant Customer", "date_of_birth": "1990-02-28", "phone": "0599123456", "registration_branch_id": str(branches[1].id)}
         assert (await owner.post(STAFF, json={**payload, "registration_branch_id": str(foreign_branches[0].id)})).status_code == 404
         result = await owner.post(STAFF, json=payload)
         assert result.status_code == 201, result.text
@@ -34,7 +34,7 @@ async def test_cross_branch_access_permissions_and_cross_merchant_guards(browser
         assert customer["merchant_id"] == str(merchant.id)
         assert (await owner.post(STAFF, json={**payload, "phone": "00970599123456"})).status_code == 409
         foreign_customer = await outsider.post(
-            STAFF, json={**payload, "full_name": "Foreign Customer", "registration_branch_id": str(foreign_branches[0].id)},
+            STAFF, json={**payload, "full_name": "Foreign Customer", "date_of_birth": "1990-02-28", "registration_branch_id": str(foreign_branches[0].id)},
         )
         assert foreign_customer.status_code == 201 and foreign_customer.json()["merchant_id"] == str(foreign.id)
         prefix, foreign_id = f"{STAFF}/{customer['id']}", foreign_customer.json()["id"]
@@ -67,7 +67,7 @@ async def test_cross_branch_access_permissions_and_cross_merchant_guards(browser
         assert (await employee.get(prefix)).status_code == 403
         assert (await employee.get(f"/api/v1/my/branches/{branches[0].id}/registration")).status_code == 200
         assert (await employee.get(f"/api/v1/my/branches/{branches[1].id}/registration")).status_code == 404
-        new_customer = {"full_name": "Branch One", "phone": "+12025550143"}
+        new_customer = {"full_name": "Branch One", "date_of_birth": "1990-02-28", "phone": "+12025550143"}
         assert (await employee.post(STAFF, json={**new_customer, "registration_branch_id": str(branches[1].id)})).status_code == 403
         assert (await employee.post(STAFF, json=new_customer)).json()["registration_branch_id"] == str(branches[0].id)
 

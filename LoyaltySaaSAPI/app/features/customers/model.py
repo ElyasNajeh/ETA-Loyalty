@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String
+from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index, String
 from sqlalchemy import UniqueConstraint
 from sqlalchemy import func, text, true
 from sqlalchemy.orm import Mapped, mapped_column
@@ -21,6 +21,7 @@ class Customer(Base):
         ),
         CheckConstraint("btrim(full_name) <> ''", name="ck_customers_name"),
         CheckConstraint("phone ~ '^[+][1-9][0-9]{1,14}$'", name="ck_customers_phone"),
+        CheckConstraint("date_of_birth <= (created_at AT TIME ZONE 'Asia/Hebron')::date", name="ck_customers_birth_date"),
         CheckConstraint("points_balance >= 0", name="ck_customers_points_balance"),
         CheckConstraint("loyalty_code ~ '^[0-9a-f]{32}$'", name="ck_customers_loyalty_code"),
         Index("ix_customers_merchant_created", "merchant_id", "created_at", "id"),
@@ -35,6 +36,7 @@ class Customer(Base):
     registration_branch_id: Mapped[UUID]
     full_name: Mapped[str] = mapped_column(String(200))
     phone: Mapped[str] = mapped_column(String(16))
+    date_of_birth: Mapped[date | None] = mapped_column(Date)
     points_balance: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     loyalty_code: Mapped[str] = mapped_column(String(32), server_default=text("replace(gen_random_uuid()::text, '-', '')"))
     is_active: Mapped[bool] = mapped_column(server_default=true())
@@ -42,6 +44,25 @@ class Customer(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.statement_timestamp(),
     )
+
+
+class CustomerMarketingConsent(Base):
+    __tablename__ = "customer_marketing_consent"
+    __table_args__ = (
+        ForeignKeyConstraint(["merchant_id", "customer_id"], ["customers.merchant_id", "customers.id"],
+                             name="fk_customer_marketing_consent_scope", ondelete="RESTRICT"),
+        CheckConstraint("language IN ('ar', 'en')", name="ck_customer_marketing_consent_language"),
+        CheckConstraint("withdrawn_at IS NULL OR (granted AND withdrawn_at >= recorded_at)",
+                        name="ck_customer_marketing_consent_withdrawal"),
+    )
+
+    merchant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    customer_id: Mapped[UUID] = mapped_column(primary_key=True)
+    granted: Mapped[bool]
+    language: Mapped[str] = mapped_column(String(2))
+    terms_version: Mapped[str] = mapped_column(String(32))
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class CustomerRecoveryToken(Base):

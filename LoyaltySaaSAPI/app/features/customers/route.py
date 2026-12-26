@@ -2,7 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from anyio import to_thread
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Body, Cookie, Depends, HTTPException, Query, Response
 from redis.asyncio import Redis
 
 from app.db.database import DB
@@ -12,7 +12,7 @@ from app.features.auth.dependency import ActiveUser, UserSession
 from app.features.authorization.dependency import require_roles
 from app.features.authorization.registry import CUSTOMERS_VIEW, LOYALTY_EARN, LOYALTY_TRANSACTIONS_VIEW, REWARDS_REDEEM, RoleName
 from app.features.authorization.staff import staff_scope
-from app.features.customers import enrollment, recovery, service
+from app.features.customers import consent, enrollment, recovery, service
 from app.features.customers.proof import PROOF_COOKIE, set_customer_proof, wallet_profile
 from app.features.customers.rate_limit import public_limit
 from app.features.customers.schema import (
@@ -117,6 +117,13 @@ async def enrollment_info(code: RegistrationCode, db: DB) -> EnrollmentPage:
     return await enrollment.enrollment_page(db, code)
 
 
+@public_router.get("/enroll/{code}/logo", dependencies=[Depends(public_limit("enrollment_logo"))],
+                   responses={200: {"content": {"image/png": {}}}}, response_class=Response)
+async def enrollment_logo(code: RegistrationCode, db: DB) -> Response:
+    return Response(await enrollment.enrollment_logo(db, code), media_type="image/png",
+                    headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+
 @public_router.post(
     "/enroll/{code}", status_code=202, dependencies=[Depends(public_limit("enrollment_submit")), *WRITE],
 )
@@ -146,10 +153,21 @@ async def customer_wallet_session(db: DB, response: Response,
     result = await wallet_profile(db, proof)
     if result is None:
         raise HTTPException(401, "A valid customer proof is required.")
-    merchant, customer = result
+    merchant, customer, promotional_consent = result
     response.headers["Cache-Control"] = "no-store"
     return CustomerWalletSession(
         merchant_slug=merchant.slug, merchant_name=merchant.name, merchant_name_ar=merchant.name_ar,
         merchant_name_en=merchant.name_en, points=str(customer.points_balance),
         qr_code_data_uri=await to_thread.run_sync(enrollment.qr_data_uri, customer.loyalty_code),
+        promotional_consent=promotional_consent,
     )
+
+
+@public_router.delete("/wallet-session/promotional-consent", status_code=204,
+                      dependencies=[Depends(public_limit("marketing_withdrawal")), *WRITE])
+async def withdraw_marketing_consent(db: DB, redis: Annotated[Redis, Depends(get_redis)],
+                                     proof: Annotated[str, Cookie(alias=PROOF_COOKIE)] = "",
+                                     payload: Annotated[None, Body()] = None) -> Response:
+    """Withdraw this customer's consent for the merchant identified by the wallet proof."""
+    await consent.withdraw(db, redis, proof)
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})

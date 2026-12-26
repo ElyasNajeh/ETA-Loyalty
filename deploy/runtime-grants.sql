@@ -29,5 +29,7 @@ GRANT DELETE ON user_permissions, marketing_campaign_recipients, rewards, apple_
     apple_wallet_registrations, wallet_update_jobs TO :"runtime_role";
 GRANT USAGE ON SEQUENCE wallet_update_tag_seq TO :"runtime_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON email_change_challenges TO :"runtime_role";
+GRANT SELECT, INSERT ON customer_marketing_consent TO :"runtime_role";
+GRANT UPDATE (withdrawn_at) ON customer_marketing_consent TO :"runtime_role";
 
 COMMIT;

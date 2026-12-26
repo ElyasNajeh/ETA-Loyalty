@@ -12,8 +12,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import log_event
+from app.core.config import settings
 from app.db.database import SessionLocal
 from app.features.customers.model import Customer
+from app.features.customers.consent import consent_key
 from app.features.branches.model import Branch
 from app.features.marketing import service
 from app.features.marketing.model import Campaign, CampaignRecipient, CampaignStatus, RecipientStatus
@@ -102,11 +104,14 @@ def _reason(provider_enabled: bool):
          "BRANCH_COVERAGE_ENDED"),
         (Merchant.marketing_enabled.is_(False), "MARKETING_DISABLED"),
         (Customer.is_active.is_(False), "CUSTOMER_INACTIVE"),
+        (~exists().where(User.id == Campaign.created_by_user_id, User.merchant_id == Campaign.merchant_id,
+                         User.role_id == OWNER_ROLE, User.is_active), "CREATOR_NO_LONGER_AUTHORIZED"),
+        (~service.google_authorized(Merchant.id, Customer.id), "MARKETING_AUTHORIZATION_REQUIRED"),
         (literal(not provider_enabled), "GOOGLE_WALLET_DISABLED"),
+        (literal(not settings.GOOGLE_PROMOTIONAL_DELIVERY_ENABLED), "GOOGLE_PROMOTIONS_DISABLED"),
         (GoogleObject.id.is_(None), "GOOGLE_OBJECT_MISSING"),
         (or_(GoogleObject.has_users.is_not(True), GoogleObject.synced_tag.is_(None)), "GOOGLE_PASS_NOT_REPORTED_SAVED"),
         (GoogleClass.review_status.is_distinct_from("APPROVED"), "GOOGLE_CLASS_NOT_APPROVED"),
-        (~service.google_authorized(Merchant.id, Customer.id), "MARKETING_AUTHORIZATION_REQUIRED"),
     )
 
 
@@ -246,7 +251,8 @@ async def process(claim: Claim, client: GoogleWallet, redis: Redis, slots: async
     async with slots:
         try:
             async with asyncio.timeout(32):
-                outcome = await _attempt(claim, client, redis)
+                async with redis.lock(consent_key(claim.merchant_id, claim.customer_id), timeout=60, blocking_timeout=2):
+                    outcome = await _attempt(claim, client, redis)
         except (RedisError, LockError):
             outcome = Outcome(RecipientStatus.PENDING, "GOOGLE_COORDINATION_UNAVAILABLE", 15)
         except TimeoutError:

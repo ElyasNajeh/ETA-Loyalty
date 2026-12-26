@@ -339,6 +339,10 @@ html:has(.workspace-drawer[open]) {
 .workspace-main:focus {
   outline: none;
 }
+
+.workspace-main:has(.workspace-panel) {
+  max-inline-size: none;
+}
 .workspace-page-header {
   margin-block-end: clamp(1rem, 3vw, 1.65rem);
 }

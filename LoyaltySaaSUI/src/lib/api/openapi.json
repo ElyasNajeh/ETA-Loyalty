@@ -2418,8 +2418,15 @@
             "type": "boolean"
           },
           "google_blocker": {
-            "title": "Google Blocker",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Google Blocker"
           },
           "google_enabled": {
             "title": "Google Enabled",
@@ -3681,6 +3688,10 @@
             "title": "Points",
             "type": "string"
           },
+          "promotional_consent": {
+            "title": "Promotional Consent",
+            "type": "boolean"
+          },
           "qr_code_data_uri": {
             "title": "Qr Code Data Uri",
             "type": "string"
@@ -3692,7 +3703,8 @@
           "merchant_name_ar",
           "merchant_name_en",
           "points",
-          "qr_code_data_uri"
+          "qr_code_data_uri",
+          "promotional_consent"
         ],
         "title": "CustomerWalletSession",
         "type": "object"
@@ -4696,6 +4708,26 @@
       "EnrollmentInput": {
         "additionalProperties": false,
         "properties": {
+          "consent_language": {
+            "default": "ar",
+            "enum": [
+              "ar",
+              "en"
+            ],
+            "title": "Consent Language",
+            "type": "string"
+          },
+          "consent_version": {
+            "const": "promotional-v1",
+            "default": "promotional-v1",
+            "title": "Consent Version",
+            "type": "string"
+          },
+          "date_of_birth": {
+            "format": "date",
+            "title": "Date Of Birth",
+            "type": "string"
+          },
           "full_name": {
             "maxLength": 200,
             "minLength": 1,
@@ -4707,11 +4739,17 @@
             "minLength": 1,
             "title": "Phone",
             "type": "string"
+          },
+          "promotional_consent": {
+            "default": false,
+            "title": "Promotional Consent",
+            "type": "boolean"
           }
         },
         "required": [
           "full_name",
-          "phone"
+          "phone",
+          "date_of_birth"
         ],
         "title": "EnrollmentInput",
         "type": "object"
@@ -4744,6 +4782,16 @@
               }
             ],
             "title": "Branch Name En"
+          },
+          "consent_version": {
+            "const": "promotional-v1",
+            "default": "promotional-v1",
+            "title": "Consent Version",
+            "type": "string"
+          },
+          "has_merchant_logo": {
+            "title": "Has Merchant Logo",
+            "type": "boolean"
           },
           "merchant_name": {
             "title": "Merchant Name",
@@ -4778,7 +4826,8 @@
           "merchant_name_en",
           "branch_name",
           "branch_name_ar",
-          "branch_name_en"
+          "branch_name_en",
+          "has_merchant_logo"
         ],
         "title": "EnrollmentPage",
         "type": "object"
@@ -5562,6 +5611,11 @@
       "ManualRegistration": {
         "additionalProperties": false,
         "properties": {
+          "date_of_birth": {
+            "format": "date",
+            "title": "Date Of Birth",
+            "type": "string"
+          },
           "full_name": {
             "maxLength": 200,
             "minLength": 1,
@@ -5589,7 +5643,8 @@
         },
         "required": [
           "full_name",
-          "phone"
+          "phone",
+          "date_of_birth"
         ],
         "title": "ManualRegistration",
         "type": "object"
@@ -30216,6 +30271,57 @@
         ]
       }
     },
+    "/api/v1/public/customers/enroll/{code}/logo": {
+      "get": {
+        "operationId": "enrollment_logo_api_v1_public_customers_enroll__code__logo_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "minLength": 32,
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "summary": "Enrollment Logo",
+        "tags": [
+          "Public Enrollment"
+        ]
+      }
+    },
     "/api/v1/public/customers/google-wallet/{slug}": {
       "post": {
         "description": "Create a sensitive save URL for the customer identified by the proof cookie.",
@@ -30433,6 +30539,73 @@
           }
         },
         "summary": "Customer Wallet Session",
+        "tags": [
+          "Public Enrollment"
+        ]
+      }
+    },
+    "/api/v1/public/customers/wallet-session/promotional-consent": {
+      "delete": {
+        "description": "Withdraw this customer's consent for the merchant identified by the wallet proof.",
+        "operationId": "withdraw_marketing_consent_api_v1_public_customers_wallet_session_promotional_consent_delete",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "customer_proof",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Customer Proof",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "title": "Payload",
+                "type": "null"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "summary": "Withdraw Marketing Consent",
         "tags": [
           "Public Enrollment"
         ]

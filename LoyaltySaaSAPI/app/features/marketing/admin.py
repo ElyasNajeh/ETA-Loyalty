@@ -75,7 +75,7 @@ class CampaignSummary(BaseModel):
     merchant_daily_limit: int | None
     remaining_today: int | None
     google_enabled: bool
-    google_blocker: str
+    google_blocker: str | None
     apple_marketing_supported: Literal[False] = False
 
 

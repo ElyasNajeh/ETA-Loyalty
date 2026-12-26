@@ -2,7 +2,7 @@ from datetime import datetime, time, timedelta, timezone
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import ColumnElement, delete, exists, false, func, literal, select
+from sqlalchemy import ColumnElement, case, delete, exists, func, literal, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.features.audit.service import record
 from app.features.branches.service import branch_for_merchant
 from app.features.customers.model import Customer
+from app.features.customers.proof import has_promotional_consent
 from app.features.marketing.model import Campaign, CampaignRecipient, CampaignStatus, RecipientStatus, TargetType
 from app.features.marketing.schema import (
     AudiencePreview, CampaignDetail, CampaignEdit, CampaignFilters, CampaignInput, CampaignView,
@@ -30,13 +31,13 @@ class CampaignRule(HTTPException):
 
 
 def google_authorized(merchant_id: ColumnElement, customer_id: ColumnElement) -> ColumnElement[bool]:
-    # Enrollment, recovery and a saved Wallet object establish loyalty access.
-    # The current product has no verified authorization source for marketing.
-    return false()
+    return has_promotional_consent(merchant_id, customer_id)
 
 
-def google_blocker() -> str:
-    return "GOOGLE_WALLET_DISABLED" if not settings.GOOGLE_WALLET_ENABLED else "MARKETING_AUTHORIZATION_REQUIRED"
+def google_blocker() -> str | None:
+    if not settings.GOOGLE_WALLET_ENABLED:
+        return "GOOGLE_WALLET_DISABLED"
+    return None if settings.GOOGLE_PROMOTIONAL_DELIVERY_ENABLED else "GOOGLE_PROMOTIONS_DISABLED"
 
 
 def day_window(instant: datetime) -> tuple[datetime, datetime]:
@@ -215,28 +216,37 @@ async def preview(db: AsyncSession, campaign: Campaign, merchant: Merchant) -> A
         apple_registered_customers=registered if merchant.is_active else 0,
         google_reported_saved_customers=saved if merchant.is_active else 0,
         google_marketing_eligible_customers=authorized if merchant.is_active and merchant.marketing_enabled
-        and settings.GOOGLE_WALLET_ENABLED else 0,
+        and google_blocker() is None else 0,
         google_delivery_blocker=google_blocker() if merchant.marketing_enabled else "MARKETING_DISABLED",
     )
 
 
 async def materialize(db: AsyncSession, campaign: Campaign, instant: datetime) -> None:
     selected = audience(campaign)
+    recipient = CampaignRecipient.__table__
+    state_type = recipient.c.google_status.type
+    pending = literal(RecipientStatus.PENDING, type_=state_type)
+    skipped = literal(RecipientStatus.SKIPPED, type_=state_type)
+    authorized = google_authorized(literal(campaign.merchant_id), Customer.id)
     if campaign.target_type == TargetType.SELECTED_CUSTOMERS:
+        eligible = CampaignRecipient.customer_id.in_(selected.where(authorized))
         await db.execute(
-            CampaignRecipient.__table__.update().where(
+            recipient.update().where(
                 CampaignRecipient.merchant_id == campaign.merchant_id, CampaignRecipient.campaign_id == campaign.id,
                 CampaignRecipient.customer_id.in_(selected),
-            ).values(google_status=RecipientStatus.PENDING, next_attempt_at=instant)
+            ).values(google_status=case((eligible, pending), else_=skipped),
+                     next_attempt_at=case((eligible, instant)),
+                     last_error=case((~eligible, "MARKETING_AUTHORIZATION_REQUIRED")))
         )
         return
     targets = selected.with_only_columns(
         literal(campaign.id), literal(campaign.merchant_id), Customer.id,
-        literal(RecipientStatus.PENDING, type_=CampaignRecipient.__table__.c.google_status.type),
-        literal(instant, type_=CampaignRecipient.__table__.c.next_attempt_at.type),
+        case((authorized, pending), else_=skipped),
+        case((authorized, literal(instant, type_=recipient.c.next_attempt_at.type))),
+        case((~authorized, "MARKETING_AUTHORIZATION_REQUIRED")),
     )
     await db.execute(insert(CampaignRecipient).from_select(
-        ["campaign_id", "merchant_id", "customer_id", "google_status", "next_attempt_at"], targets,
+        ["campaign_id", "merchant_id", "customer_id", "google_status", "next_attempt_at", "last_error"], targets,
     ).on_conflict_do_nothing())
 
 

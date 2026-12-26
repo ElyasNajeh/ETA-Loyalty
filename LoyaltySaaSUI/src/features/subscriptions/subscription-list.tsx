@@ -154,6 +154,11 @@ export function BranchSubscriptions({ merchant }: { merchant?: string }) {
               {t('billing.prepaidFrom', { date: date(original.prepaid_starts_at, language) })}
             </p>
           )}
+          {original.coverage_ends_at && original.coverage_ends_at !== original.expires_at && (
+            <p className="text-xs text-muted-foreground">
+              {t('billing.continuousUntil', { date: date(original.coverage_ends_at, language) })}
+            </p>
+          )}
         </div>
       ),
     },
@@ -169,7 +174,12 @@ export function BranchSubscriptions({ merchant }: { merchant?: string }) {
           </span>
           {original.remaining_days != null && original.status !== 'EXPIRED' && (
             <span className="text-xs text-muted-foreground">
-              {t('billing.remaining', { count: original.remaining_days })}
+              {t(
+                original.coverage_ends_at === original.expires_at
+                  ? 'billing.remaining'
+                  : 'billing.continuousRemaining',
+                { count: original.remaining_days },
+              )}
             </span>
           )}
         </div>
@@ -182,7 +192,9 @@ export function BranchSubscriptions({ merchant }: { merchant?: string }) {
         const expires = date(original.coverage_ends_at, language)
         const isExpired = original.status === 'EXPIRED'
         const remind =
-          isExpired || (original.remaining_days != null && original.remaining_days <= 30)
+          original.is_active &&
+          original.merchant_active &&
+          (isExpired || (original.remaining_days != null && original.remaining_days <= 30))
         const name =
           translatedField(original.name, original.name_ar, original.name_en, language) ??
           original.name
@@ -254,7 +266,7 @@ export function BranchSubscriptions({ merchant }: { merchant?: string }) {
           />
         )}
       </QuerySection>
-      <details className="account-card space-y-2">
+      <details className="workspace-panel space-y-2">
         <summary className="cursor-pointer font-semibold">{t('billing.reminders')}</summary>
         <p className="text-sm text-muted-foreground">{t('billing.reminderHelp')}</p>
         <div className="flex flex-wrap gap-2">
@@ -280,7 +292,7 @@ export function BranchSubscriptions({ merchant }: { merchant?: string }) {
           ))}
         </div>
       </details>
-      <section className="account-card min-w-0">
+      <section className="workspace-panel">
         <FilterBar>
           <ListCriteria controls={state} sorts={sorts} />
           <ListSelect

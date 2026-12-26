@@ -125,6 +125,7 @@ class Settings(BaseSettings):
     APPLE_APNS_HOST: str = "https://api.push.apple.com"
 
     GOOGLE_WALLET_ENABLED: bool = False
+    GOOGLE_PROMOTIONAL_DELIVERY_ENABLED: bool = False
     GOOGLE_WALLET_ISSUER_ID: str | None = None
     GOOGLE_WALLET_CREDENTIALS_PATH: str | None = None
     GOOGLE_WALLET_PROJECT_ID: str | None = None

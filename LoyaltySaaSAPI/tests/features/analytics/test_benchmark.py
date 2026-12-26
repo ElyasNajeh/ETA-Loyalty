@@ -178,7 +178,7 @@ async def test_analytics_and_operational_workload(browser, factory, make_tenant,
                                 "loyalty.transactions.view", "rewards.redeem"],
             })).status_code == 200
         branch = branches[0]
-        customer = (await staff.post(f"{ROOT}/my/customers", json={"full_name": "Operational Benchmark", "phone": "+12025550183",
+        customer = (await staff.post(f"{ROOT}/my/customers", json={"full_name": "Operational Benchmark", "date_of_birth": "1990-02-28", "phone": "+12025550183",
                                                                    "registration_branch_id": str(branch.id)})).json()
         reward = (await staff.post(f"{ROOT}/my/rewards", json={"name_ar": "اسم تجريبي", "name_en": "Benchmark", "reward_type": "FREE_ITEM", "points_required": 1})).json()
         data = {"customer_id": customer["id"], "branch_id": str(branch.id)}

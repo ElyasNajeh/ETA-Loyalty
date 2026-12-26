@@ -188,6 +188,8 @@
     "INACTIVE": "No subscription"
   },
   "manageBranch": "Manage subscription",
+  "continuousUntil": "Continuous coverage through {{date}}",
+  "continuousRemaining": "Days of continuous coverage: {{count}}",
   "prepaidFrom": "Prepaid from {{date}}",
   "advancedFilters": "Advanced filters",
   "merchantDisabled": "Merchant disabled",

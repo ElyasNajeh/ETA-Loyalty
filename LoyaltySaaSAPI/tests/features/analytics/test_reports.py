@@ -68,11 +68,11 @@ async def test_reports_use_effective_transactions_execution_branch_and_attributi
         permissions = [CUSTOMERS_CREATE, LOYALTY_EARN, LOYALTY_TRANSACTIONS_VIEW, REWARDS_REDEEM]
         for user in (employee, teammate):
             assert (await staff.put(f"/api/v1/my/employees/{user.id}/permissions", json={"permissions": permissions})).status_code == 200
-        registered = await clerk.post("/api/v1/my/customers", json={"full_name": "Tracked Member", "phone": "+12025550111"})
+        registered = await clerk.post("/api/v1/my/customers", json={"full_name": "Tracked Member", "date_of_birth": "1990-02-28", "phone": "+12025550111"})
         assert registered.status_code == 201, registered.text
         person = registered.json()["id"]
         response = await public.post(f"/api/v1/public/customers/enroll/{west.registration_code}",
-                                     json={"full_name": "Self Registered", "phone": "+12025550112"})
+                                     json={"full_name": "Self Registered", "date_of_birth": "1990-02-28", "phone": "+12025550112"})
         assert response.status_code == 202
         cancelled = await award(clerk, person, east, "120")
         await reverse(staff, cancelled, east)

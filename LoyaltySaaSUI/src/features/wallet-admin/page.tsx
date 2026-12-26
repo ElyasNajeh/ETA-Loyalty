@@ -300,7 +300,7 @@ export function Component() {
           {t('monitor.jobs')}
         </Button>
       </div>
-      <section className="account-card min-w-0">
+      <section className="workspace-panel">
         <FilterBar>
           <ListCriteria controls={state} sorts={sorts} />
           <ListSelect

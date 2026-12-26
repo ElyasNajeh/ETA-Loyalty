@@ -1,10 +1,11 @@
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import AfterValidator, ConfigDict, SecretStr, StringConstraints, field_validator, model_validator
 
+from app.core.business_time import BUSINESS_ZONE
 from app.features.customers.phone import normalize_phone
 from app.features.loyalty.schema import CustomerLoyaltyDetails
 from app.shared.fields import Name, StrictBool, StrictInput
@@ -12,14 +13,35 @@ from app.shared.pagination import ListFilters
 
 CustomerPhone = Annotated[str, StringConstraints(strict=True, min_length=1, max_length=48), AfterValidator(normalize_phone)]
 RegistrationCode = Annotated[str, StringConstraints(min_length=32, max_length=32, pattern=r"^[a-f0-9]{32}$")]
+CONSENT_VERSION = "promotional-v1"
 
 
-class EnrollmentInput(StrictInput):
+class CustomerRegistration(StrictInput):
     full_name: Name
     phone: CustomerPhone
+    date_of_birth: date
+
+    @field_validator("date_of_birth", mode="before")
+    @classmethod
+    def validate_birth_date(cls, value: object) -> date:
+        if isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            try:
+                birth_date = date.fromisoformat(value)
+            except ValueError:
+                pass
+            else:
+                if birth_date <= datetime.now(BUSINESS_ZONE).date():
+                    return birth_date
+        raise ValueError("Enter a valid date of birth on or before today.")
 
 
-class ManualRegistration(EnrollmentInput):
+class EnrollmentInput(CustomerRegistration):
+    promotional_consent: StrictBool = False
+    consent_language: Literal["ar", "en"] = "ar"
+    consent_version: Literal["promotional-v1"] = CONSENT_VERSION
+
+
+class ManualRegistration(CustomerRegistration):
     registration_branch_id: UUID | None = None
 
 
@@ -34,11 +56,12 @@ class CustomerPatch(StrictInput):
         return self
 
 
-class CustomerResponse(EnrollmentInput):
+class CustomerResponse(StrictInput):
     model_config = ConfigDict(from_attributes=True)
 
     # Stored canonical numbers are already normalized; keep historical records readable
     # if numbering metadata changes in a future dependency release.
+    full_name: Name
     phone: str
     id: UUID
     merchant_id: UUID
@@ -71,6 +94,8 @@ class EnrollmentPage(StrictInput):
     branch_name: str
     branch_name_ar: str | None
     branch_name_en: str | None
+    has_merchant_logo: bool
+    consent_version: Literal["promotional-v1"] = CONSENT_VERSION
 
 
 class EnrollmentAccepted(StrictInput):
@@ -84,6 +109,7 @@ class CustomerWalletSession(StrictInput):
     merchant_name_en: str | None
     points: str
     qr_code_data_uri: str
+    promotional_consent: bool
 
 
 class RegistrationLink(StrictInput):

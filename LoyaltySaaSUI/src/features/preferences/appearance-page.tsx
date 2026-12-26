@@ -1,18 +1,14 @@
 import { Check, Languages, Monitor, Moon, Palette, RotateCcw, ShieldCheck, Sun } from 'lucide-react'
-import { useId, useState } from 'react'
-import { useController } from 'react-hook-form'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import * as z from 'zod/mini'
 import { toast } from 'sonner'
-import { FormField } from '@/components/shared/form-field'
 import { LanguageSwitcher } from '@/components/shared/language-switcher'
 import { ConfirmDialog } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { useValidatedForm } from '@/lib/forms'
 import { usePreferences } from './context'
+import { ColorPicker } from './color-picker'
 import {
   accessiblePalette,
-  colorPattern,
   defaults,
   paletteColors,
   presets,
@@ -22,27 +18,14 @@ import {
 } from './preferences'
 
 const themeIcons = { system: Monitor, light: Sun, dark: Moon }
-const colorSchema = z.object({
-  color: z.string().check(z.regex(colorPattern, 'validation.hexColor')),
-})
-
 export function Component() {
   const { t } = useTranslation()
   const { preferences, update, reset } = usePreferences()
   const [resetVersion, setResetVersion] = useState(0)
-  const colorId = useId()
-  const form = useValidatedForm(colorSchema, { color: preferences.primary })
-  const { field, fieldState } = useController({ name: 'color', control: form.control })
-
-  function chooseColor(color: string) {
-    update({ primary: color.toUpperCase() })
-    form.reset({ color: color.toUpperCase() })
-  }
 
   function restoreDefaults() {
     reset()
     setResetVersion((version) => version + 1)
-    form.reset({ color: defaults.primary })
     // The reset also restores Arabic. Use the Arabic string for the confirmation.
     toast.success(t('appearance.resetDone', { lng: defaults.language }))
   }
@@ -132,7 +115,7 @@ export function Component() {
                     className="peer sr-only"
                     name="primary-preset"
                     checked={preferences.primary.toUpperCase() === color}
-                    onChange={() => chooseColor(color)}
+                    onChange={() => update({ primary: color })}
                   />
                   <span className="swatch-ring">
                     <span data-color={name} className="swatch">
@@ -146,35 +129,12 @@ export function Component() {
               ))}
             </fieldset>
             <div className="mt-5 border-t border-border pt-4">
-              <FormField
-                id={colorId}
+              <ColorPicker
+                key={resetVersion}
                 label={t('appearance.custom')}
-                error={fieldState.error?.message}
-              >
-                <div className="color-field">
-                  <input
-                    type="color"
-                    aria-label={t('appearance.colorPicker')}
-                    value={preferences.primary}
-                    onChange={(event) => chooseColor(event.currentTarget.value)}
-                  />
-                  <input
-                    {...field}
-                    id={colorId}
-                    dir="ltr"
-                    type="text"
-                    spellCheck={false}
-                    autoComplete="off"
-                    aria-invalid={fieldState.invalid || undefined}
-                    aria-describedby={fieldState.error ? `${colorId}-error` : undefined}
-                    onChange={(event) => {
-                      const value = event.currentTarget.value
-                      field.onChange(value)
-                      if (colorPattern.test(value)) update({ primary: value.toUpperCase() })
-                    }}
-                  />
-                </div>
-              </FormField>
+                value={preferences.primary}
+                onChange={(color) => update({ primary: color })}
+              />
             </div>
           </section>
           <section className="settings-panel grid gap-3" aria-labelledby="workspace-colors-title">
@@ -213,7 +173,7 @@ export function Component() {
           <p className="panel-description">{t('appearance.liveDescription')}</p>
           <div className="appearance-live-color">
             <span>{t('appearance.colorTitle')}</span>
-            <bdi className="font-mono">{preferences.primary}</bdi>
+            <Check className="size-5" aria-hidden="true" />
           </div>
           <div className="mt-3 rounded-lg border border-border bg-background p-3 text-foreground">
             <div className="rounded-md border border-border bg-surface p-3">
@@ -230,45 +190,21 @@ export function Component() {
 function PaletteField({ color }: { color: PaletteColor }) {
   const { t } = useTranslation()
   const { preferences, effectiveTheme, update } = usePreferences()
-  const id = useId()
-  const [draft, setDraft] = useState<string>()
   const requested = preferences.palette?.[color]
   const effective = accessiblePalette(preferences, effectiveTheme)[color]
-  const colorLabel = t(`appearance.palette.${color}`)
-  const error =
-    draft !== undefined && !colorPattern.test(draft)
-      ? 'validation.hexColor'
-      : requested && requested !== effective
-        ? 'appearance.contrastFallback'
-        : undefined
-
-  function change(value: string) {
-    setDraft(value.toUpperCase())
-    if (colorPattern.test(value))
-      update({ palette: { ...preferences.palette, [color]: value.toUpperCase() } })
-  }
-
   return (
-    <FormField id={id} label={colorLabel} error={error}>
-      <div className="color-field">
-        <input
-          type="color"
-          value={requested ?? themePalette[effectiveTheme][color]}
-          aria-label={t('appearance.pickColor', { color: colorLabel })}
-          onChange={(event) => change(event.currentTarget.value)}
-        />
-        <input
-          id={id}
-          type="text"
-          dir="ltr"
-          autoComplete="off"
-          spellCheck={false}
-          aria-invalid={Boolean(error) || undefined}
-          aria-describedby={error ? `${id}-error` : undefined}
-          value={draft ?? requested ?? effective}
-          onChange={(event) => change(event.currentTarget.value)}
-        />
-      </div>
-    </FormField>
+    <div className="min-w-0">
+      <ColorPicker
+        label={t(`appearance.palette.${color}`)}
+        value={requested ?? themePalette[effectiveTheme][color]}
+        display={effective}
+        onChange={(value) => update({ palette: { ...preferences.palette, [color]: value } })}
+      />
+      {requested && requested !== effective && (
+        <p role="status" className="mt-1 text-sm text-muted-foreground">
+          {t('appearance.contrastFallback')}
+        </p>
+      )}
+    </div>
   )
 }

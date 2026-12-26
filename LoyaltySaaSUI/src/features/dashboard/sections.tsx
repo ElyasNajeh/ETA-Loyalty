@@ -1,4 +1,5 @@
 import type { UseQueryResult } from '@tanstack/react-query'
+import type { LucideIcon } from 'lucide-react'
 import { lazy, Suspense, useId, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -15,7 +16,7 @@ import { formatCurrency, formatDate, formatInteger } from '@/lib/format'
 const Trend = lazy(() => import('./charts'))
 type Schema = components['schemas']
 type Query<T> = UseQueryResult<T, ApiError>
-type Stat = { label: string; value: string; to?: string }
+type Stat = { label: string; value: string; to?: string; icon?: LucideIcon; detail?: string }
 const linkStyle = 'text-link underline-offset-2 hover:underline focus-visible:underline'
 
 export function Panel({
@@ -30,7 +31,7 @@ export function Panel({
   const { t } = useTranslation()
   const heading = useId()
   return (
-    <section aria-labelledby={heading} className="account-card grid min-w-0 content-start gap-3">
+    <section aria-labelledby={heading} className="workspace-panel grid content-start gap-4">
       <header className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id={heading} className="text-lg font-bold">
           {title}
@@ -48,13 +49,16 @@ export function Panel({
 
 export function StatGrid({ stats }: { stats: Stat[] }) {
   return (
-    <dl className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
-      {stats.map(({ label, value, to }) => (
+    <dl className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+      {stats.map(({ label, value, to, icon: Icon, detail }) => (
         <div
           key={label}
-          className="min-w-0 rounded-lg border border-border bg-background px-3 py-2.5"
+          className={
+            Icon ? 'min-w-0 rounded-xl bg-muted/55 p-3' : 'min-w-0 border-s-2 border-border ps-2.5'
+          }
         >
-          <dt className="text-xs font-medium text-muted-foreground">
+          <dt className="flex min-w-0 items-center gap-2 text-sm font-medium text-muted-foreground">
+            {Icon && <Icon className="size-4 shrink-0 text-link" aria-hidden="true" />}
             {to ? (
               <Link className={linkStyle} to={to}>
                 {label}
@@ -63,9 +67,10 @@ export function StatGrid({ stats }: { stats: Stat[] }) {
               label
             )}
           </dt>
-          <dd className="mt-1 text-xl font-bold wrap-anywhere">
+          <dd className="mt-1 text-xl font-bold wrap-anywhere tabular-nums sm:text-2xl">
             <bdi>{value}</bdi>
           </dd>
+          {detail && <dd className="mt-1 text-xs text-muted-foreground">{detail}</dd>}
         </div>
       ))}
     </dl>
@@ -74,7 +79,7 @@ export function StatGrid({ stats }: { stats: Stat[] }) {
 
 function TrendPanel({ title, series }: { title: string; series: Schema['Series'][] }) {
   return (
-    <section className="grid min-w-0 content-start gap-2 rounded-lg border border-border p-3">
+    <section className="grid min-w-0 content-start gap-2 border-t border-border pt-3">
       <h3 className="font-semibold">{title}</h3>
       <Suspense fallback={<AsyncContent state="loading" />}>
         <Trend series={series} />
@@ -172,7 +177,7 @@ export function Coverage({ query }: { query: Query<Schema['DashboardCoverage']> 
                       branch.name
                     const expired = branch.status === 'EXPIRED'
                     const trial = branch.status === 'TRIAL'
-                    const end = trial ? branch.expires_at : branch.coverage_ends_at
+                    const end = branch.coverage_ends_at
                     const draft =
                       (expired || !trial) && end
                         ? whatsappLink(
@@ -201,7 +206,7 @@ export function Coverage({ query }: { query: Query<Schema['DashboardCoverage']> 
                             {t(
                               expired
                                 ? 'dashboard.status.EXPIRED'
-                                : trial
+                                : trial && end === branch.expires_at
                                   ? 'dashboard.trialEnds'
                                   : 'dashboard.coverageEnds',
                             )}
@@ -304,7 +309,7 @@ export function Finance({ query }: { query: Query<Schema['DashboardFinance']> })
               ).map(([heading, group, values]) => (
                 <section
                   key={heading}
-                  className="grid content-start gap-1.5 rounded-lg border border-border p-3"
+                  className="grid min-w-0 content-start gap-1.5 border-t border-border pt-3"
                 >
                   <h3 className="font-semibold">{t(`dashboard.${heading}`)}</h3>
                   <dl className="grid gap-1 text-sm">
@@ -319,7 +324,7 @@ export function Finance({ query }: { query: Query<Schema['DashboardFinance']> })
                   </dl>
                 </section>
               ))}
-              <section className="grid min-w-0 content-start gap-1.5 rounded-lg border border-border p-3">
+              <section className="grid min-w-0 content-start gap-1.5 border-t border-border pt-3">
                 <h3 className="font-semibold">{t('dashboard.recentPayments')}</h3>
                 {!data.recent.length && (
                   <p className="text-sm text-muted-foreground">{t('dashboard.empty')}</p>

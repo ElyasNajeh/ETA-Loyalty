@@ -269,13 +269,14 @@ async def subscription_summary(db: AsyncSession, now: datetime) -> SubscriptionW
     return await _subscription_counts(db, merchant_states(now).c, now)
 
 
-async def _subscription_counts(db: AsyncSession, states, now: datetime) -> SubscriptionWorkspaceSummary:
+async def _subscription_counts(db: AsyncSession, states, now: datetime, operational=None) -> SubscriptionWorkspaceSummary:
     thresholds = (1, 3, 7, 14, 30)
+    eligible = operational if operational is not None else true()
     row = (await db.execute(select(
         *(func.count().filter(states.status == status.value) for status in
           (SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL, SubscriptionStatus.EXPIRED, SubscriptionStatus.INACTIVE)),
         func.count().filter(states.is_active.is_(False)),
-        *(func.count().filter(states.coverage_ends_at > now, states.remaining_days <= days) for days in thresholds),
+        *(func.count().filter(eligible, states.coverage_ends_at > now, states.remaining_days <= days) for days in thresholds),
     ))).one()
     return SubscriptionWorkspaceSummary(active=row[0], trial=row[1], expired=row[2], inactive=row[3],
                                administratively_disabled=row[4], upcoming=dict(zip(thresholds, row[5:], strict=True)))
@@ -285,8 +286,8 @@ def branch_states(filters: BranchSubscriptionFilters, now: datetime):
     period = select(Subscription).join(CoveredBranch, CoveredBranch.subscription_id == Subscription.id).where(
         CoveredBranch.branch_id == Branch.id, CoveredBranch.starts_at <= now,
     ).order_by(CoveredBranch.starts_at.desc(), CoveredBranch.subscription_id.desc()).correlate(Branch).limit(1).lateral("branch_period")
-    prepaid = select(func.min(CoveredBranch.starts_at)).where(
-        CoveredBranch.branch_id == Branch.id, CoveredBranch.starts_at > now,
+    prepaid = select(func.min(CoveredBranch.starts_at)).join(Subscription, Subscription.id == CoveredBranch.subscription_id).where(
+        CoveredBranch.branch_id == Branch.id, CoveredBranch.starts_at > now, Subscription.subscription_type != Plan.TRIAL,
     ).correlate(Branch).scalar_subquery()
     status = case(
         (period.c.id.is_(None), SubscriptionStatus.INACTIVE.value),
@@ -325,7 +326,8 @@ def branch_states(filters: BranchSubscriptionFilters, now: datetime):
     if filters.status is not None:
         query = query.where(status == filters.status.value)
     if filters.remaining_days_max is not None:
-        query = query.where(period.c.expires_at > now, days <= filters.remaining_days_max)
+        query = query.where(Branch.is_active, Merchant.is_active, period.c.expires_at > now,
+                            days <= filters.remaining_days_max)
     return query.where(*_window(end, filters)).subquery()
 
 
@@ -337,7 +339,8 @@ async def branch_subscriptions(db: AsyncSession, filters: BranchSubscriptionFilt
 
 
 async def branch_summary(db: AsyncSession, filters: BranchSubscriptionFilters, now: datetime) -> SubscriptionWorkspaceSummary:
-    return await _subscription_counts(db, branch_states(filters, now).c, now)
+    states = branch_states(filters, now).c
+    return await _subscription_counts(db, states, now, states.is_active & states.merchant_active)
 
 
 async def analytics(db: AsyncSession, filters: AnalyticsFilters, now: datetime) -> SubscriptionAnalytics:

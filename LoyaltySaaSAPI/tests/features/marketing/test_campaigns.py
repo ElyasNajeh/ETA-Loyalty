@@ -5,12 +5,12 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import event, func, select, text, true
+from sqlalchemy import event, func, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings
 from app.features.authorization.registry import RoleName
-from app.features.customers.model import Customer
+from app.features.customers.model import Customer, CustomerMarketingConsent
 from app.features.marketing import service, worker
 from app.features.marketing.model import Campaign, CampaignRecipient, CampaignStatus, RecipientStatus, TargetType
 from app.features.marketing.provider import Outcome, send_message
@@ -28,7 +28,7 @@ def content(**changes):
 
 async def customer(client, branch_id, phone):
     response = await client.post("/api/v1/my/customers", json={
-        "full_name": "Synthetic Member", "registration_branch_id": str(branch_id), "phone": phone,
+        "full_name": "Synthetic Member", "date_of_birth": "1990-02-28", "registration_branch_id": str(branch_id), "phone": phone,
     })
     assert response.status_code == 201, response.text
     return response.json()["id"]
@@ -152,7 +152,7 @@ async def test_worker_durable_quota_claims_and_guarded_results(browser, factory,
         async def verify_claims(db, enabled):
             assert enabled
             claimed, changed = await claim_recipients(db, enabled)
-            assert not claimed and changed == 3
+            assert not claimed and changed == 0  # Unconsented recipients were skipped before claiming.
             return claimed, changed
 
         async def complete_and_stop(db):
@@ -187,7 +187,7 @@ async def test_approved_synthetic_recipient_and_abandoned_attempt_reconcile(
     merchant, branches = tenant
     owner = await make_user("delivery-owner", tenant=tenant, role=RoleName.MERCHANT_OWNER)
     monkeypatch.setattr(worker, "SessionLocal", factory)
-    monkeypatch.setattr(service, "google_authorized", lambda *_: true())
+    monkeypatch.setattr(settings, "GOOGLE_PROMOTIONAL_DELIVERY_ENABLED", True)
     monkeypatch.setattr(settings, "GOOGLE_WALLET_ISSUER_ID", "12")
     monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://pass.example.test")
     person = Customer(merchant_id=merchant.id, registration_branch_id=branches[0].id, full_name="Authorized Fixture",
@@ -196,6 +196,8 @@ async def test_approved_synthetic_recipient_and_abandoned_attempt_reconcile(
     async with factory.begin() as db:
         db.add_all([person, program])
         await db.flush()
+        db.add(CustomerMarketingConsent(merchant_id=merchant.id, customer_id=person.id, granted=True,
+                                        terms_version="promotional-v1", language="en"))
         obj = GoogleObject(merchant_id=merchant.id, customer_id=person.id, object_id="12.object-" + "b" * 32,
                            synced_tag=1, has_users=True)
         campaign = Campaign(merchant_id=merchant.id, created_by_user_id=owner.id,
@@ -251,6 +253,49 @@ async def test_approved_synthetic_recipient_and_abandoned_attempt_reconcile(
     assert remote["messages"][0]["localizedHeader"]["translatedValues"] == [{"language": "ar", "value": "عرض"}]
     [arabic] = remote["messages"][0]["localizedBody"]["translatedValues"]
     assert arabic["language"] == "ar" and arabic["value"].startswith("عرض &lt;خاص&gt;")
+
+
+async def test_scheduled_campaign_checks_real_enrollment_consent_again_after_claim(
+    browser, factory, make_tenant, make_user, login, redis, monkeypatch,
+):
+    tenant = await make_tenant("Consent campaign")
+    merchant, branches = tenant
+    owner = await make_user("withdrawal-owner", tenant=tenant, role=RoleName.MERCHANT_OWNER)
+    monkeypatch.setattr(worker, "SessionLocal", factory)
+    monkeypatch.setattr(settings, "GOOGLE_PROMOTIONAL_DELIVERY_ENABLED", True)
+    enrollment = f"/api/v1/public/customers/enroll/{branches[0].registration_code}"
+    async with browser() as staff, browser() as opted, browser() as declined:
+        assert (await login(staff, owner.username)).status_code == 200
+        for client, phone, consent in ((opted, "+12025550156", True), (declined, "+12025550157", False)):
+            assert (await client.post(enrollment, json={"full_name": "Fixture Member", "phone": phone,
+                          "date_of_birth": "2000-02-29", "promotional_consent": consent})).status_code == 202
+        async with factory.begin() as db:
+            people = (await db.scalars(select(Customer).where(Customer.merchant_id == merchant.id).order_by(Customer.phone))).all()
+            db.add(GoogleClass(merchant_id=merchant.id, class_id="12.class-" + "1" * 32, review_status="APPROVED"))
+            await db.flush()
+            for index, person in enumerate(people):
+                db.add(GoogleObject(merchant_id=merchant.id, customer_id=person.id, object_id="12.object-" + str(index) * 32,
+                                    has_users=True, synced_tag=1))
+        campaign_id = await draft(staff, target_type="SELECTED_CUSTOMERS",
+                                  selected_customer_ids=[str(person.id) for person in people])
+        assert (await staff.post(f"{ROOT}/campaigns/{campaign_id}/submit", json={"idempotency_key": str(uuid4())})).status_code == 202
+        async with factory.begin() as db:
+            assert await worker.start_due(db)
+        async with factory.begin() as db:
+            [claim], changed = await worker.claim_recipients(db, True)
+            assert changed == 1 and claim.customer_id == people[0].id
+        assert (await opted.delete("/api/v1/public/customers/wallet-session/promotional-consent")).status_code == 204
+
+        async def forbidden_request(*args):
+            pytest.fail("No provider request is allowed after consent withdrawal.")
+
+        await worker.process(claim, SimpleNamespace(request=forbidden_request), redis, asyncio.Semaphore(1))
+        async with factory.begin() as db:
+            await worker.complete_campaigns(db)
+            recipients = (await db.scalars(select(CampaignRecipient))).all()
+            assert len(recipients) == 2 and all(row.google_status == RecipientStatus.SKIPPED for row in recipients)
+            assert {row.last_error for row in recipients} == {"MARKETING_AUTHORIZATION_REQUIRED"}
+            assert (await db.get(Campaign, UUID(campaign_id))).status == CampaignStatus.COMPLETED
 
 
 @pytest.mark.parametrize(("error", "expected"), [
@@ -366,6 +411,10 @@ async def test_large_preview_materialization_and_due_plan(factory, make_tenant, 
             SELECT gen_random_uuid(), :merchant, :branch, 'Performance', '+1202555' || lpad(n::text,4,'0')
             FROM generate_series(1, 1500) n
         """), {"merchant": merchant.id, "branch": branches[0].id})
+        await db.execute(text("""
+            INSERT INTO customer_marketing_consent (merchant_id, customer_id, granted, terms_version, language)
+            SELECT merchant_id, id, true, 'promotional-v1', 'en' FROM customers WHERE merchant_id = :merchant
+        """), {"merchant": merchant.id})
     engine = factory.kw["bind"].sync_engine
     statements = []
 

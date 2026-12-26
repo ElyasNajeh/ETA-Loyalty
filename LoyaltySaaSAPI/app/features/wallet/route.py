@@ -169,7 +169,8 @@ async def issue_google(
     try:
         return GoogleSaveResponse(save_url=await google_service.issue(db, client, redis, slug, request.cookies.get(PROOF_COOKIE, "")))
     except GoogleError as exc:
-        log_event(logging.WARNING, "google_wallet_issuance_unavailable", reason=exc.code)
+        log_event(logging.WARNING, "google_wallet_issuance_unavailable", reason=exc.code,
+                  provider_status=exc.status or None)
         if exc.code == "GOOGLE_CLASS_REVIEW_REQUIRED":
             raise HTTPException(409, {"code": exc.code, "message": "The merchant's Wallet class requires review."}) from None
         headers = {"Retry-After": str(max(1, int(exc.retry_after)))} if exc.retry_after is not None else None

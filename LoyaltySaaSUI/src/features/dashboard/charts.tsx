@@ -1,7 +1,8 @@
 import {
+  Bar,
   CartesianGrid,
+  ComposedChart,
   Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -10,7 +11,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { usePreferences } from '@/features/preferences/context'
 import type { components } from '@/lib/api/generated'
-import { formatCurrency, formatDate, formatInteger } from '@/lib/format'
+import { businessTimeZone, formatCurrency, formatDate, formatInteger } from '@/lib/format'
 
 type Series = components['schemas']['Series']
 
@@ -30,12 +31,26 @@ export default function Trend({ series }: { series: Series[] }) {
   }
   const rows = [...buckets.values()].sort((left, right) => Number(left.time) - Number(right.time))
   const currency = series.some((line) => line.points.some((point) => point.currency === 'USD'))
+  const operations = series.some(
+    ({ metric }) => metric === 'paid_activations' || metric === 'renewals',
+  )
+  const compact = new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 })
+  const shortDate = new Intl.DateTimeFormat(language, {
+    timeZone: businessTimeZone,
+    ...(series[0]?.granularity === 'hour'
+      ? { hour: 'numeric', minute: '2-digit' }
+      : series[0]?.granularity === 'month'
+        ? { month: 'short', year: '2-digit' }
+        : { month: 'short', day: 'numeric' }),
+  })
   const date = (time: number) =>
     formatDate(new Date(time).toISOString(), language, series[0]?.granularity === 'hour')
   const exact = (value: number | string | undefined) =>
-    currency
-      ? formatCurrency(String(value ?? 0), 'USD', language)
-      : formatInteger(value ?? 0, language)
+    value === undefined
+      ? '—'
+      : currency
+        ? formatCurrency(String(value), 'USD', language)
+        : formatInteger(value, language)
   if (rows.length === 0)
     return <p className="text-sm text-muted-foreground">{t('dashboard.empty')}</p>
   return (
@@ -48,16 +63,16 @@ export default function Trend({ series }: { series: Series[] }) {
               className="w-4 border-t-2"
               style={{
                 borderColor: index === 0 ? 'var(--link)' : 'var(--foreground)',
-                borderStyle: index === 0 ? 'solid' : 'dashed',
+                borderStyle: index === 0 || operations ? 'solid' : 'dashed',
               }}
             />
             {t(`dashboard.metric.${metric}`)}
           </span>
         ))}
       </div>
-      <div className="h-52 min-w-0 text-xs" aria-hidden="true" dir="ltr">
+      <div className="h-48 min-w-0 text-xs sm:h-60 xl:h-64" aria-hidden="true" dir="ltr">
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart
+          <ComposedChart
             data={rows}
             margin={{ top: 12, left: 3, right: 12, bottom: 4 }}
             accessibilityLayer={false}
@@ -65,19 +80,18 @@ export default function Trend({ series }: { series: Series[] }) {
             <CartesianGrid stroke="var(--border)" vertical={false} />
             <XAxis
               dataKey="time"
-              type="number"
+              type={operations ? 'category' : 'number'}
               domain={['dataMin', 'dataMax']}
-              tickFormatter={date}
+              tickFormatter={(value: number) => shortDate.format(value)}
               reversed={language === 'ar'}
-              minTickGap={46}
+              minTickGap={22}
               tick={{ fill: 'var(--muted-foreground)' }}
             />
             <YAxis
               tick={{ fill: 'var(--muted-foreground)' }}
-              width={55}
-              tickFormatter={(value: number) =>
-                new Intl.NumberFormat(language, { notation: 'compact' }).format(value)
-              }
+              width={50}
+              allowDecimals={currency}
+              tickFormatter={(value: number) => compact.format(value)}
               orientation={language === 'ar' ? 'right' : 'left'}
             />
             <Tooltip
@@ -85,7 +99,10 @@ export default function Trend({ series }: { series: Series[] }) {
                 const row = buckets.get(Number(label))
                 if (!active || !row) return null
                 return (
-                  <div dir={language === 'ar' ? 'rtl' : 'ltr'} className="account-card text-sm">
+                  <div
+                    dir={language === 'ar' ? 'rtl' : 'ltr'}
+                    className="rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+                  >
                     <strong>{date(Number(label))}</strong>
                     {series.map(({ metric }) => (
                       <div key={metric}>
@@ -96,20 +113,34 @@ export default function Trend({ series }: { series: Series[] }) {
                 )
               }}
             />
-            {series.map(({ metric }, index) => (
-              <Line
-                key={metric}
-                type="linear"
-                dataKey={(row: Record<string, number | string>) => Number(row[metric] ?? 0)}
-                name={metric}
-                stroke={index === 0 ? 'var(--link)' : 'var(--foreground)'}
-                strokeDasharray={index === 0 ? undefined : '4 3'}
-                strokeWidth={2}
-                dot={rows.length <= 12}
-                isAnimationActive={false}
-              />
-            ))}
-          </LineChart>
+            {series.map(({ metric }, index) =>
+              operations ? (
+                <Bar
+                  key={metric}
+                  dataKey={metric}
+                  name={metric}
+                  maxBarSize={40}
+                  radius={[3, 3, 0, 0]}
+                  fill={index === 0 ? 'var(--link)' : 'var(--foreground)'}
+                  isAnimationActive={false}
+                />
+              ) : (
+                <Line
+                  key={metric}
+                  type="linear"
+                  dataKey={(row: Record<string, number | string>) =>
+                    row[metric] === undefined ? null : Number(row[metric])
+                  }
+                  name={metric}
+                  stroke={index === 0 ? 'var(--link)' : 'var(--foreground)'}
+                  strokeDasharray={index === 0 ? undefined : '4 3'}
+                  strokeWidth={2}
+                  dot={rows.length <= 12}
+                  isAnimationActive={false}
+                />
+              ),
+            )}
+          </ComposedChart>
         </ResponsiveContainer>
       </div>
       {series.some((line) => line.truncated) && (

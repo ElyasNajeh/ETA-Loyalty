@@ -253,10 +253,12 @@ for (const [index, width] of viewports.entries()) {
     await expect(page.locator('html')).toHaveAttribute('dir', language === 'ar' ? 'rtl' : 'ltr')
     await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme)
     if (width === 320) {
-      const color = page.getByRole('textbox', { name: 'الخلفية', exact: true })
-      await expect(color).toBeVisible()
-      await color.fill('#123')
-      await expect(color).toHaveAttribute('aria-invalid', 'true')
+      await page.getByText('الخلفية', { exact: true }).click()
+      const picker = page.getByRole('group', { name: 'الخلفية', exact: true })
+      await picker.getByRole('slider', { name: 'التشبّع', exact: true }).press('Home')
+      const color = picker.getByRole('slider', { name: 'السطوع', exact: true })
+      await color.press('End')
+      await expect(page.getByText(/تباين هذا اللون غير كافٍ/)).toBeVisible()
       expect(
         await color.evaluate((input) => {
           const field = input.parentElement?.getBoundingClientRect()

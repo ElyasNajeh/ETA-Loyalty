@@ -159,7 +159,7 @@ export function SubscriptionHistory() {
   ]
   const filtered = Boolean(plan || state.search || filters.date_from)
   return (
-    <section className="account-card min-w-0">
+    <section className="workspace-panel">
       <FilterBar>
         <ListCriteria controls={state} sorts={historySorts} />
         <ListSelect

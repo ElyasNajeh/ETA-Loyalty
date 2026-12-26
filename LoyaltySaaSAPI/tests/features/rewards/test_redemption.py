@@ -70,7 +70,7 @@ async def shop(browser, factory, make_tenant, make_user, login, cover_trial_bran
 
 async def register(client, branch, phone="+12025550143"):
     response = await client.post(CUSTOMERS, json={
-        "full_name": "Redemption Customer", "phone": phone, "registration_branch_id": branch,
+        "full_name": "Redemption Customer", "date_of_birth": "1990-02-28", "phone": phone, "registration_branch_id": branch,
     })
     assert response.status_code == 201, response.text
     return response.json()["id"]

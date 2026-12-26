@@ -21,7 +21,7 @@ CONSUME = "/api/v1/public/customers/recovery/consume"
 
 async def register(client, branch_id, phone="0599123456"):
     response = await client.post(STAFF, json={
-        "full_name": "Recovery Customer", "phone": phone, "registration_branch_id": str(branch_id),
+        "full_name": "Recovery Customer", "date_of_birth": "1990-02-28", "phone": phone, "registration_branch_id": str(branch_id),
     })
     assert response.status_code == 201, response.text
     return f"{STAFF}/{response.json()['id']}", UUID(response.json()["id"])
@@ -96,7 +96,7 @@ async def test_phone_change_and_deactivation_revoke_tokens_with_protected_audit(
         assert (await public.post(CONSUME, json={"token": await issue(staff, path)})).status_code == 204
     async with factory() as db:
         event = await db.scalar(select(AuditLog).where(AuditLog.action == "customer.phone_changed"))
-        assert event.details == {"old_phone": "+970599123456", "new_phone": "+970598123456"}
+        assert event.details == {}
         assert event.actor_user_id == owner.id and event.merchant_id == merchant.id and event.entity_id == customer_id
         assert event.created_at.tzinfo is not None
     for operation in (

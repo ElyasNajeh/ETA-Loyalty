@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { CreditCard, Megaphone, Plus, ReceiptText, Store, WalletCards } from 'lucide-react'
+import { Building2, CreditCard, Plus, Store, UsersRound } from 'lucide-react'
 import { useLayoutEffect, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
@@ -18,15 +18,6 @@ import { PeriodSelector } from './report-period'
 import { Coverage, Finance, Marketing, Panel, StatGrid, Usage, Wallet } from './sections'
 
 type Schema = components['schemas']
-const quickActions = [
-  ['createMerchant', '/admin/merchants/new', Plus],
-  ['merchants', '/admin/merchants', Store],
-  ['subscriptions', '/admin/subscriptions', CreditCard],
-  ['payments', '/admin/payments', ReceiptText],
-  ['wallet', '/admin/wallet', WalletCards],
-  ['marketing', '/admin/marketing', Megaphone],
-] as const
-
 export function Component() {
   const { i18n } = useTranslation()
   const ready = useSyncExternalStore(
@@ -82,13 +73,21 @@ function Dashboard() {
             {t('auth.account')}
           </Link>
         </div>
-        <PeriodSelector
-          key={JSON.stringify(period)}
-          value={period}
-          update={(next) =>
-            setSearch(new URLSearchParams(Object.entries(next)), { preventScrollReset: true })
-          }
-        />
+        <div className="flex min-w-0 flex-wrap items-end gap-2">
+          <PeriodSelector
+            key={JSON.stringify(period)}
+            value={period}
+            update={(next) =>
+              setSearch(new URLSearchParams(Object.entries(next)), { preventScrollReset: true })
+            }
+          />
+          <Button asChild>
+            <Link to="/admin/merchants/new">
+              <Plus size={16} aria-hidden="true" />
+              {t('dashboard.createMerchant')}
+            </Link>
+          </Button>
+        </div>
       </header>
       <Panel title={t('dashboard.overview')}>
         <QuerySection query={overview}>
@@ -113,50 +112,40 @@ function Dashboard() {
                   {
                     label: t('dashboard.merchants'),
                     value: formatInteger(data.merchants, language),
+                    icon: Store,
+                    detail: t('dashboard.administrationBreakdown', {
+                      active: formatInteger(data.active_merchants, language),
+                      disabled: formatInteger(data.inactive_merchants, language),
+                    }),
                     to: '/admin/merchants',
                   },
                   {
-                    label: t('dashboard.activeMerchants'),
-                    value: formatInteger(data.active_merchants, language),
-                    to: '/admin/merchants?is_active=true',
-                  },
-                  {
-                    label: t('dashboard.disabledMerchants'),
-                    value: formatInteger(data.inactive_merchants, language),
-                  },
-                  { label: t('dashboard.branches'), value: formatInteger(data.branches, language) },
-                  {
-                    label: t('dashboard.activeBranches'),
-                    value: formatInteger(data.active_branches, language),
-                  },
-                  {
-                    label: t('dashboard.disabledBranchStatus'),
-                    value: formatInteger(data.inactive_branches, language),
+                    label: t('dashboard.branches'),
+                    value: formatInteger(data.branches, language),
+                    icon: Building2,
+                    detail: t('dashboard.administrationBreakdown', {
+                      active: formatInteger(data.active_branches, language),
+                      disabled: formatInteger(data.inactive_branches, language),
+                    }),
                   },
                   {
                     label: t('dashboard.customers'),
                     value: formatInteger(data.customer_records, language),
-                  },
-                  {
-                    label: t('dashboard.newCustomers'),
-                    value:
+                    icon: UsersRound,
+                    detail:
                       data.new_customer_records.current == null
-                        ? '–'
-                        : formatInteger(data.new_customer_records.current, language),
-                  },
-                  {
-                    label: t('dashboard.newMerchants'),
-                    value:
-                      data.new_merchants.current == null
-                        ? '–'
-                        : formatInteger(data.new_merchants.current, language),
+                        ? undefined
+                        : t('dashboard.newDuringPeriod', {
+                            value: formatInteger(data.new_customer_records.current, language),
+                          }),
                   },
                   {
                     label: t('dashboard.revenue'),
                     value:
                       data.revenue.current == null
-                        ? '–'
+                        ? '?'
                         : formatCurrency(String(data.revenue.current), 'USD', language),
+                    icon: CreditCard,
                     to: '/admin/payments',
                   },
                 ]}
@@ -166,16 +155,6 @@ function Dashboard() {
         </QuerySection>
       </Panel>
       <Coverage query={coverage} />
-      <nav aria-label={t('dashboard.quickActions')} className="flex flex-wrap gap-2">
-        {quickActions.map(([key, path, Icon], index) => (
-          <Button key={key} asChild variant={index === 0 ? 'primary' : 'outline'}>
-            <Link to={path}>
-              <Icon aria-hidden size={16} />
-              {t(`dashboard.${key}`)}
-            </Link>
-          </Button>
-        ))}
-      </nav>
       <Finance query={finance} />
       <Usage query={usage} overview={overview.data} />
       <div className="grid min-w-0 gap-4 md:grid-cols-2">

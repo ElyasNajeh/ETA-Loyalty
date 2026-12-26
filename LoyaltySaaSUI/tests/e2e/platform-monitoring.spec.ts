@@ -97,10 +97,12 @@ test('wallet distinguishes provider evidence and confirms a targeted job retry',
     return route.fulfill({ status: 204 })
   })
   await page.goto('/admin/wallet')
+  await page.setViewportSize({ width: 1440, height: 950 })
   await expect(page.getByText('Save link generated', { exact: true })).toBeVisible()
   await expect(
     page.getByRole('table').getByText('No registration reported', { exact: true }),
   ).toBeVisible()
+  expect((await page.getByRole('table').boundingBox())?.width).toBeGreaterThan(1000)
   await page.getByRole('button', { name: 'Update history' }).click()
   await expect(page).toHaveURL(/record_id=/)
   await page.getByRole('button', { name: 'Try again' }).click()
@@ -165,12 +167,18 @@ test('marketing shows campaign content and provider restrictions on a narrow scr
         .analyze()
     ).violations,
   ).toEqual([])
+  await page.setViewportSize({ width: 1440, height: 950 })
+  await expect(page.getByRole('table', { name: 'Campaigns' })).toBeVisible()
+  expect(
+    (await page.getByRole('table', { name: 'Campaigns' }).boundingBox())?.width,
+  ).toBeGreaterThan(1000)
 })
 
 test('wallet enrollment renders the official Google badge and rejects an untrusted save URL', async ({
   page,
 }) => {
   const code = 'a'.repeat(32)
+  await page.setViewportSize({ width: 320, height: 880 })
   let completeIdentity = () => {}
   const pendingIdentity = new Promise<void>((resolve) => {
     completeIdentity = resolve
@@ -187,7 +195,15 @@ test('wallet enrollment renders the official Google badge and rejects an untrust
   )
   await page.route(`**/api/v1/public/customers/enroll/${code}`, (route) =>
     route.request().method() === 'POST'
-      ? route.fulfill({ status: 202, json: { message: '' } })
+      ? (() => {
+          expect(route.request().postDataJSON()).toMatchObject({
+            date_of_birth: '1990-03-30',
+            promotional_consent: true,
+            consent_language: 'en',
+            consent_version: 'promotional-v1',
+          })
+          return route.fulfill({ status: 202, json: { message: '' } })
+        })()
       : route.fulfill({
           json: {
             merchant_slug: 'cedar-market',
@@ -197,6 +213,8 @@ test('wallet enrollment renders the official Google badge and rejects an untrust
             branch_name: 'Main branch',
             branch_name_en: null,
             branch_name_ar: null,
+            has_merchant_logo: false,
+            consent_version: 'promotional-v1',
           },
         }),
   )
@@ -210,15 +228,25 @@ test('wallet enrollment renders the official Google badge and rejects an untrust
         merchant_name: 'Cedar Market',
         points: '0',
         qr_code_data_uri: 'data:image/png;base64,AA==',
+        promotional_consent: true,
       },
     }),
   )
   await page.route('**/api/v1/public/customers/google-wallet/cedar-market', (route) =>
     route.fulfill({ json: { save_url: 'https://untrusted.example/gp/v/save/a.b.c' } }),
   )
+  await page.route('**/api/v1/public/customers/wallet-session/promotional-consent', (route) => {
+    expect(route.request().method()).toBe('DELETE')
+    expect(route.request().postData()).toBeNull()
+    return route.fulfill({ status: 204 })
+  })
   await page.goto(`/enroll/${code}`)
   await page.getByLabel('Full name').fill('Test Customer')
   await page.getByLabel('Phone number').fill('+12025550140')
+  await page.getByLabel('Date of birth').fill('1990-03-30')
+  const consent = page.getByRole('checkbox', { name: /I agree to receive/ })
+  await expect(consent).not.toBeChecked()
+  await consent.check()
   const identity = page.waitForResponse('**/api/v1/auth/me')
   completeIdentity()
   await identity
@@ -226,6 +254,9 @@ test('wallet enrollment renders the official Google badge and rejects an untrust
   await page.getByRole('button', { name: 'Join program' }).click()
   await page.getByRole('button', { name: 'Continue to your card' }).click()
   const add = page.getByRole('button', { name: 'Add to Google Wallet' })
+  await expect(page.getByRole('combobox', { name: 'Device for Wallet' })).toHaveValue('')
+  await expect(add).toHaveCount(0)
+  await page.getByRole('combobox', { name: 'Device for Wallet' }).selectOption('google')
   await expect(add.locator('img')).toHaveJSProperty('complete', true)
   expect(
     await add.locator('img').evaluate((element: HTMLImageElement) => element.naturalWidth),
@@ -233,11 +264,18 @@ test('wallet enrollment renders the official Google badge and rejects an untrust
   await add.click()
   await expect(page.getByRole('alert')).toContainText('Your card could not be opened')
   await expect(page).toHaveURL(new RegExp(`/enroll/${code}$`))
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await page.getByRole('button', { name: 'Turn off promotional updates' }).click()
+  await expect(page.getByRole('status')).toHaveText('Promotional updates have been turned off.')
+  await expect(page.getByText('Points balance: 0')).toBeVisible()
 })
 
 test('browser card keeps its local QR and renders the original localized Apple artwork', async ({
   page,
 }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (iPhone)' }),
+  )
   await page.route('**/api/v1/public/wallet/capabilities', (route) =>
     route.fulfill({ json: { apple_available: true, google_available: false } }),
   )

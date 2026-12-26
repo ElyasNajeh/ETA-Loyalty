@@ -72,8 +72,11 @@ Application paths in the table are relative to `/api/v1`. Health and Apple Walle
 | `GET /merchants/{merchant_id}/customers/{customer_id}` | Admin | — | Named merchant / nested IDs | Live administrator | `CustomerDetail` |
 | `GET /my/branches/{branch_id}/registration` | Owner / Employee | `customers.create` | Own merchant / employee branch | Live account / employee coverage | `RegistrationLink` |
 | `GET /public/customers/enroll/{code}` | Public | — | Active registration branch + coverage | Public policy | `EnrollmentPage` |
+| `GET /public/customers/enroll/{code}/logo` | Public | — | Active registration branch + coverage | Public policy | `PNG` |
 | `POST /public/customers/enroll/{code}` | Public | — | Active registration branch + coverage | Public policy | `EnrollmentAccepted` |
 | `POST /public/customers/recovery/consume` | One-time recovery token | — | Token customer + eligibility | Flow eligibility | `Status and headers` |
+| `GET /public/customers/wallet-session` | Customer proof | — | Proof customer and merchant | Live account, branch and coverage | `CustomerWalletSession` |
+| `DELETE /public/customers/wallet-session/promotional-consent` | Customer proof | — | Proof customer and merchant | Live account, trusted origin and rate limit | `204` |
 | `GET /my/loyalty/settings` | Owner | — | Own merchant | Live owner / authorized history | `SettingsResponse` |
 | `PATCH /my/loyalty/settings` | Owner | — | Own merchant | Live owner / operational coverage | `SettingsResponse` |
 | `POST /my/loyalty/customer-lookup` | Owner / Employee | `loyalty.earn` | Own merchant | Live account / employee coverage | `CustomerIdentity` |

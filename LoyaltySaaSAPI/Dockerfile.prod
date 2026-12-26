@@ -9,13 +9,15 @@ ENV APP_ENV=production
 COPY requirements.txt constraints.txt ./
 
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
         openssl \
         ca-certificates \
         libfribidi0 \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir -r requirements.txt \
-    && pip check
+    && pip check \
+    && pip uninstall -y pip
 
 COPY . .
 

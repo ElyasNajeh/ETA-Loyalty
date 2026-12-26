@@ -75,14 +75,14 @@ async def coverage(db: AsyncSession, now: datetime) -> DashboardCoverage:
         *(func.count().filter(states.status == kind) for kind in SubscriptionStatus),
         *(func.count().filter(states.status.in_((SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL)),
                              states.subscription_type == plan) for plan in Plan),
-        func.count().filter(~operational), func.count().filter(states.prepaid_starts_at.is_not(None)),
+        func.count().filter(~states.is_active), func.count().filter(states.prepaid_starts_at.is_not(None)),
         func.count().filter(operational, trial_ending),
         *(func.count().filter(operational, ending, states.remaining_days <= days) for days in thresholds),
     ))).one()
     offset = len(SubscriptionStatus) + len(Plan)
     expired = states.status == SubscriptionStatus.EXPIRED
-    attention = (await db.execute(select(branches).where(operational, expired | ending | trial_ending)
-        .order_by(expired.desc(), func.least(states.coverage_ends_at, case((trial_ending, states.expires_at))), states.branch_id)
+    attention = (await db.execute(select(branches).where(operational, expired | ending)
+        .order_by(expired.desc(), states.coverage_ends_at, states.branch_id)
         .limit(8))).mappings()
     return DashboardCoverage(as_of=now, statuses=dict(zip(SubscriptionStatus, row[:len(SubscriptionStatus)], strict=True)),
         plans=dict(zip(Plan, row[len(SubscriptionStatus):offset], strict=True)), disabled_branches=row[offset],

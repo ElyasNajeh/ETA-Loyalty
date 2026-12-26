@@ -16,7 +16,7 @@ from app.features.customers.model import Customer, CustomerRecoveryToken
 from app.features.subscriptions.access import require_coverage
 from app.features.customers.phone import normalize_phone
 from app.features.customers.schema import CustomerCount, CustomerDetail, CustomerFilters, CustomerPatch, CustomerResponse
-from app.features.customers.schema import EnrollmentInput, ManualRegistration
+from app.features.customers.schema import CustomerRegistration, ManualRegistration
 from app.features.loyalty import history
 from app.features.loyalty.balances import branch_balances, redeemable_balance
 from app.features.loyalty.model import LoyaltySettings, TransactionType
@@ -37,11 +37,12 @@ def audit_customer(
 
 
 async def register(
-    db: AsyncSession, merchant_id: UUID, branch_id: UUID, data: EnrollmentInput,
+    db: AsyncSession, merchant_id: UUID, branch_id: UUID, data: CustomerRegistration,
 ) -> Customer | None:
     return await db.scalar(
         insert(Customer).values(
-            merchant_id=merchant_id, registration_branch_id=branch_id, full_name=data.full_name, phone=data.phone,
+            merchant_id=merchant_id, registration_branch_id=branch_id, full_name=data.full_name,
+            phone=data.phone, date_of_birth=data.date_of_birth,
         ).on_conflict_do_nothing(constraint="uq_customers_merchant_phone").returning(Customer)
     )
 
@@ -131,7 +132,7 @@ async def update_customer(
             await crud.update(db, customer, data.model_dump(exclude_unset=True), allowed_fields={"full_name", "phone"})
             if customer.phone != old_phone:
                 await revoke_recovery_tokens(db, customer, staff, reason="phone_changed")
-                audit_customer(db, customer, "phone_changed", staff, old_phone=old_phone, new_phone=customer.phone)
+                audit_customer(db, customer, "phone_changed", staff)
             if customer.full_name != old_name:
                 audit_customer(db, customer, "name_changed", staff)
     except IntegrityError as exc:

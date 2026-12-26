@@ -85,7 +85,7 @@ export function DataTable<Row extends { id: string }>({
   if (!result) return null
   const rows = table.getRowModel().rows
   return (
-    <div className="grid gap-3">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
       {error && (
         <AsyncContent
           state="error"
@@ -104,41 +104,51 @@ export function DataTable<Row extends { id: string }>({
             filtered={filtered}
           />
         ) : desktop ? (
-          <table className="w-full text-sm" aria-label={label}>
-            <thead className="border-b border-border bg-muted/55">
-              {table.getHeaderGroups().map((group) => (
-                <tr key={group.id}>
-                  {group.headers.map((header) => (
-                    <th
-                      className="wrap-anywhere px-3 py-3 text-start font-semibold"
-                      scope="col"
-                      key={header.id}
-                      aria-sort={
-                        header.column.id === sortColumn
-                          ? sortDirection === 'asc'
-                            ? 'ascending'
-                            : 'descending'
-                          : undefined
-                      }
-                    >
-                      <table.FlexRender header={header} />
-                    </th>
-                  ))}
-                </tr>
-              ))}
-            </thead>
-            <tbody className="divide-y divide-border">
-              {rows.map((row) => (
-                <tr className="transition-colors hover:bg-muted/40" key={row.id}>
-                  {row.getAllCells().map((cell) => (
-                    <td className="wrap-anywhere px-3 py-3 align-middle" key={cell.id}>
-                      <table.FlexRender cell={cell} />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div
+            className="overflow-x-auto rounded-md focus-visible:outline-offset-[-2px]"
+            tabIndex={0}
+            role="region"
+            aria-label={label}
+          >
+            <table className="w-full text-sm" aria-label={label}>
+              <thead className="border-b border-border bg-muted/55">
+                {table.getHeaderGroups().map((group) => (
+                  <tr key={group.id}>
+                    {group.headers.map((header) => (
+                      <th
+                        className="px-3 py-2.5 text-start font-semibold whitespace-nowrap"
+                        scope="col"
+                        key={header.id}
+                        aria-sort={
+                          header.column.id === sortColumn
+                            ? sortDirection === 'asc'
+                              ? 'ascending'
+                              : 'descending'
+                            : undefined
+                        }
+                      >
+                        <table.FlexRender header={header} />
+                      </th>
+                    ))}
+                  </tr>
+                ))}
+              </thead>
+              <tbody className="divide-y divide-border">
+                {rows.map((row) => (
+                  <tr className="transition-colors hover:bg-muted/40" key={row.id}>
+                    {row.getAllCells().map((cell) => (
+                      <td
+                        className="px-3 py-2 align-middle [&_[data-slot=button]]:whitespace-nowrap"
+                        key={cell.id}
+                      >
+                        <table.FlexRender cell={cell} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : (
           <ul className="grid gap-3 md:grid-cols-2" aria-label={label}>
             {rows.map((row) => (

@@ -79,6 +79,32 @@ for (const [role, portal] of portals) {
   })
 }
 
+for (const role of ['MERCHANT_OWNER', 'EMPLOYEE'] as const) {
+  test(`direct Super Admin URLs stay restricted for ${role}`, async ({ page }) => {
+    const identity = fixtureIdentity(role)
+    await simulateSession(page, identity)
+    await page.addInitScript((id) => {
+      localStorage.setItem(
+        `loyaltysaas.preferences.v1.account.${id}`,
+        JSON.stringify({ language: 'en' }),
+      )
+    }, identity.id)
+    for (const path of [
+      '/admin',
+      '/admin/merchants',
+      '/admin/subscriptions',
+      '/admin/payments',
+      '/admin/wallet',
+      '/admin/marketing',
+      '/admin/account/appearance',
+    ]) {
+      await page.goto(path)
+      await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible()
+      await expect(page.getByRole('navigation', { name: 'Workspace navigation' })).toHaveCount(0)
+    }
+  })
+}
+
 test('validation, rate limiting, service failure and network errors have localized feedback', async ({
   page,
 }) => {

@@ -188,6 +188,8 @@
     "INACTIVE": "دون اشتراك"
   },
   "manageBranch": "إدارة الاشتراك",
+  "continuousUntil": "التغطية المتصلة حتى {{date}}",
+  "continuousRemaining": "أيام التغطية المتصلة: {{count}}",
   "prepaidFrom": "تغطية مدفوعة مسبقًا من {{date}}",
   "advancedFilters": "عوامل تصفية متقدمة",
   "merchantDisabled": "التاجر معطّل",

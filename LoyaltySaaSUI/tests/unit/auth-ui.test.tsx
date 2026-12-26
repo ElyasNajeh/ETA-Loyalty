@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { StrictMode } from 'react'
 import { createMemoryRouter } from 'react-router'
-import { beforeAll, expect, test } from 'vitest'
+import { beforeAll, beforeEach, expect, test } from 'vitest'
 import { routes } from '@/app/router'
 import { SessionApp } from '@/app/session-app'
 import { useIdentity, useSession } from '@/features/auth/context'
@@ -12,9 +12,21 @@ import { RequireAccess, SessionGate } from '@/features/auth/guards'
 import { AuthProvider } from '@/features/auth/provider'
 import { writePreferences, defaults } from '@/features/preferences/preferences'
 import { fixtureIdentity, problem } from '../fixtures/auth'
+import { dashboard } from '../fixtures/dashboard'
 import { server } from './setup'
 
 const base = 'http://localhost:5173/api/v1'
+
+beforeEach(() => {
+  server.use(
+    ...Object.entries(dashboard).map(([path, data]) =>
+      http.get(`${base}${path}`, () => HttpResponse.json(data)),
+    ),
+    http.get(`${base}/my/merchant/branding`, () =>
+      HttpResponse.json({ merchant: { name: 'Fixture shop' }, branch: { name: 'Main branch' } }),
+    ),
+  )
+})
 
 beforeAll(async () => {
   // Browser tests exercise the production chunk loading. Load the real route modules in this test runner.

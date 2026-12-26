@@ -76,7 +76,7 @@ async def test_merchant_wide_location_cap_jobs_and_no_identity_change(
         for client, account in ((staff, owner.username), (support, admin.username), (employee, "nearby-employee")):
             assert (await login(client, account)).status_code == 200
         enrolled = await member.post(f"{API}/public/customers/enroll/{existing[0].registration_code}", json={
-            "full_name": "Location Member", "phone": "+12025550150",
+            "full_name": "Location Member", "date_of_birth": "1990-02-28", "phone": "+12025550150",
         })
         assert enrolled.status_code == 202
         path = f"{API}/public/customers/apple-wallet/{merchant.slug}"

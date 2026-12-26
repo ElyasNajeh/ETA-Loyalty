@@ -33,7 +33,7 @@ CONSUME = f"{API}/public/customers/recovery/consume"
 
 async def enroll(client, branch, phone="+12025550143"):
     response = await client.post(f"{API}/public/customers/enroll/{branch.registration_code}", json={
-        "full_name": "Wallet Member", "phone": phone,
+        "full_name": "Wallet Member", "date_of_birth": "1990-02-28", "phone": phone,
     })
     assert response.status_code == 202, response.text
 

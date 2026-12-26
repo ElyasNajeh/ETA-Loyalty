@@ -162,6 +162,23 @@ async def test_trial_preserved_and_multiple_prepayments_are_contiguous(browser, 
         assert [item["id"] for item in matched_payment.json()["items"]] == [first_payment["id"]]
         matched_period = await client.get(ADMIN + "/periods", params={"search": first.json()["subscription"]["id"]})
         assert matched_period.status_code == 200 and matched_period.json()["total"] == 1
+        coverage_url = "/api/v1/analytics/admin/dashboard/coverage"
+        report = (await client.get(coverage_url)).json()
+        assert report["statuses"]["TRIAL"] == 1 and report["prepaid_branches"] == report["trial_endings"] == 1
+        assert report["upcoming"]["30"] == 0 and not report["attention"]
+        assert (await client.post(root + "/trial", json={"days": 3, "branch_ids": [str(branches[1].id)]})).status_code == 201
+        eligible = (await client.get(coverage_url)).json()
+        assert eligible["upcoming"]["7"] == 1
+        assert [item["branch_id"] for item in eligible["attention"]] == [str(branches[1].id)]
+        assert (await client.put(f"/api/v1/merchants/{merchant.id}/branches/{branches[1].id}/status",
+                                 json={"is_active": False})).status_code == 200
+        summary = (await client.get(ADMIN + "/branches/summary")).json()
+        checked = (await client.get(coverage_url)).json()
+        assert checked["statuses"]["TRIAL"] == summary["trial"] == 2
+        assert checked["disabled_branches"] == summary["administratively_disabled"] == 1
+        assert checked["upcoming"] == summary["upcoming"] and not checked["attention"]
+        listing = (await client.get(ADMIN + "/branches", params={"remaining_days_max": 7})).json()
+        assert listing["total"] == 0
     async with factory() as db:
         assert await db.scalar(select(func.count()).select_from(Payment)) == 3
 
@@ -327,7 +344,7 @@ async def test_exact_expiration_owner_read_only_staff_and_marketing_guards(brows
                                                                             "target_type": "ALL_CUSTOMERS"})).status_code == 403
         enroll = f"/api/v1/public/customers/enroll/{branch.registration_code}"
         assert (await public.get(enroll)).status_code == 403
-        assert (await public.post(enroll, json={"full_name": "Customer", "phone": "+12025550151"})).status_code == 403
+        assert (await public.post(enroll, json={"full_name": "Customer", "date_of_birth": "1990-02-28", "phone": "+12025550151"})).status_code == 403
         endpoint = service_path(merchant) + "/purchase"
         body = purchase_body(branches[:1])
         quote = await preview(client, endpoint, body)
@@ -465,7 +482,7 @@ async def test_subscription_reporting_performance(browser, factory, make_tenant,
             detail = await measure("owner detail", staff.get(MY))
             assert detail["merchant_id"] == str(merchant.id)
             received = await measure("authorized customer creation", staff.post("/api/v1/my/customers", json={
-                "full_name": "Fixture", "phone": "+12025550147", "registration_branch_id": str(branches[0].id),
+                "full_name": "Fixture", "date_of_birth": "1990-02-28", "phone": "+12025550147", "registration_branch_id": str(branches[0].id),
             }))
             assert received["merchant_id"] == str(merchant.id)
             print(f"Customer creation subscription checks: {sum('FROM subscriptions' in sql for sql in executed)}")

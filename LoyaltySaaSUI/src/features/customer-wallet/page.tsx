@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useSearchParams } from 'react-router'
 import * as z from 'zod/mini'
+import { EtaMark } from '@/components/shared/eta-mark'
 import { LanguageSwitcher } from '@/components/shared/language-switcher'
 import { LoadingButton } from '@/components/shared/loading-button'
 import { TextField } from '@/components/shared/text-field'
@@ -15,7 +16,7 @@ import { apiRequest } from '@/lib/api/client'
 import { apiResourceUrl } from '@/lib/api/config'
 import { normalizeApiError, type ApiError } from '@/lib/api/errors'
 import type { components } from '@/lib/api/generated'
-import { formatInteger } from '@/lib/format'
+import { businessTimeZone, formatInteger } from '@/lib/format'
 import { mapFieldErrors, useSubmissionLock, useValidatedForm } from '@/lib/forms'
 import appleAr from './badges/apple-ar.svg'
 import appleEn from './badges/apple-en.svg'
@@ -119,7 +120,12 @@ function Shell({ title, children }: { title: string; children: ReactNode }) {
   return (
     <main className="mx-auto grid min-h-dvh w-full max-w-lg content-start gap-4 p-4 sm:py-10">
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <bdi className="font-bold">{t('brand.name')}</bdi>
+        <div className="flex items-center gap-2.5">
+          <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-muted">
+            <EtaMark />
+          </span>
+          <bdi className="font-bold">{t('brand.name')}</bdi>
+        </div>
         <LanguageSwitcher />
       </header>
       <section className="account-card grid gap-4">
@@ -139,13 +145,14 @@ export function WalletLanding() {
   )
 }
 
-function WalletAccess() {
+function WalletAccess({ enrolled = false }: { enrolled?: boolean }) {
   const { t } = useTranslation()
   const {
     preferences: { language },
   } = usePreferences()
   // The cookie supplies the wallet identity. Keep the result local to this page visit.
   const [card, setCard] = useState<CustomerCard>()
+  const [withdrawn, setWithdrawn] = useState(false)
   const [error, setError] = useState<ApiError>()
   const [pending, setPending] = useState(false)
   const lock = useSubmissionLock()
@@ -168,12 +175,25 @@ function WalletAccess() {
             )}
           </div>
           <WalletButtons merchant={card.merchant_slug} />
+          {card.promotional_consent && (
+            <ConsentWithdrawal
+              onWithdrawn={() => {
+                setCard({ ...card, promotional_consent: false })
+                setWithdrawn(true)
+              }}
+            />
+          )}
+          {withdrawn && (
+            <p role="status" className="text-sm">
+              {t('monitor.promotionsWithdrawn')}
+            </p>
+          )}
         </>
       ) : (
         <>
           {error?.info.status === 401 ? (
             <p role="alert" className="text-sm text-danger">
-              {t('monitor.walletProofRequired')}
+              {t(enrolled ? 'monitor.enrollmentRecovery' : 'monitor.walletProofRequired')}
             </p>
           ) : (
             <FormFailure error={error} />
@@ -199,6 +219,40 @@ function WalletAccess() {
         </>
       )}
     </>
+  )
+}
+
+function ConsentWithdrawal({ onWithdrawn }: { onWithdrawn: () => void }) {
+  const { t } = useTranslation()
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<ApiError>()
+  const lock = useSubmissionLock()
+  return (
+    <div className="grid justify-items-start gap-2 border-t border-border pt-3">
+      <FormFailure error={error} />
+      <LoadingButton
+        variant="ghost"
+        pending={pending}
+        onClick={() =>
+          void lock(async () => {
+            setPending(true)
+            setError(undefined)
+            try {
+              await apiRequest(`${customerApi}/wallet-session/promotional-consent`, {
+                method: 'DELETE',
+              })
+              onWithdrawn()
+            } catch (failure) {
+              setError(normalizeApiError(failure))
+            } finally {
+              setPending(false)
+            }
+          })
+        }
+      >
+        {t('monitor.withdrawPromotions')}
+      </LoadingButton>
+    </div>
   )
 }
 
@@ -284,7 +338,12 @@ function EnrollmentForm({ info, code }: { info: EnrollmentPage; code: string }) 
   const [accepted, setAccepted] = useState(false)
   const [error, setError] = useState<ApiError>()
   const [pending, setPending] = useState(false)
+  const [logoFailed, setLogoFailed] = useState(false)
   const lock = useSubmissionLock()
+  const today = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: businessTimeZone,
+    dateStyle: 'short',
+  }).format(new Date())
   const form = useValidatedForm(
     z.object({
       full_name: z
@@ -294,32 +353,64 @@ function EnrollmentForm({ info, code }: { info: EnrollmentPage; code: string }) 
           z.minLength(1, 'validation.required'),
           z.maxLength(200, 'validation.invalid'),
         ),
-      phone: z
-        .string()
-        .check(
-          z.trim(),
-          z.minLength(1, 'validation.required'),
-          z.maxLength(40, 'validation.invalid'),
+      phone: z.string().check(
+        z.trim(),
+        z.minLength(1, 'validation.required'),
+        z.maxLength(48, 'monitor.phoneFormat'),
+        z.refine(
+          (phone) =>
+            /^\+?\p{Nd}[\p{Nd} ().-]*$/u.test(phone) &&
+            /^(?:\+|00)?\p{Nd}{7,15}$/u.test(phone.replace(/[ ().-]/g, '')),
+          'monitor.phoneFormat',
         ),
+      ),
+      date_of_birth: z.iso
+        .date({ error: 'monitor.birthDateInvalid' })
+        .check(
+          z.refine((value) => value >= '0001-01-01' && value <= today, 'monitor.birthDateInvalid'),
+        ),
+      promotional_consent: z.boolean(),
     }),
-    { full_name: '', phone: '' },
+    { full_name: '', phone: '', date_of_birth: '', promotional_consent: false },
   )
   return (
     <>
-      <h2 className="font-semibold">
-        <bdi>
-          {translatedField(
-            info.merchant_name,
-            info.merchant_name_ar,
-            info.merchant_name_en,
-            language,
-          ) ?? info.merchant_name}
-        </bdi>
-      </h2>
+      <div className="flex min-w-0 items-center gap-3 border-b border-border pb-4">
+        {info.has_merchant_logo && !logoFailed && (
+          <img
+            className="size-12 shrink-0 rounded-lg object-contain"
+            src={apiResourceUrl(`${customerApi}/enroll/${code}/logo`)}
+            alt=""
+            onError={() => setLogoFailed(true)}
+          />
+        )}
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold wrap-anywhere">
+            <bdi>
+              {translatedField(
+                info.merchant_name,
+                info.merchant_name_ar,
+                info.merchant_name_en,
+                language,
+              ) ?? info.merchant_name}
+            </bdi>
+          </h2>
+          <p className="text-sm text-muted-foreground wrap-anywhere">
+            <bdi>
+              {translatedField(
+                info.branch_name,
+                info.branch_name_ar,
+                info.branch_name_en,
+                language,
+              )}
+            </bdi>
+          </p>
+        </div>
+      </div>
       {accepted ? (
         <>
           <p>{t('monitor.enrollAccepted')}</p>
-          <WalletAccess />
+          <WalletAccess enrolled />
         </>
       ) : (
         <form
@@ -330,12 +421,18 @@ function EnrollmentForm({ info, code }: { info: EnrollmentPage; code: string }) 
               setPending(true)
               setError(undefined)
               try {
-                await apiRequest(`${customerApi}/enroll/${code}`, { method: 'POST', data: draft })
+                const data: components['schemas']['EnrollmentInput'] = {
+                  ...draft,
+                  consent_language: language,
+                  consent_version: info.consent_version,
+                }
+                await apiRequest(`${customerApi}/enroll/${code}`, { method: 'POST', data })
                 form.reset()
                 setAccepted(true)
               } catch (failure) {
                 const issue = normalizeApiError(failure)
-                if (!mapFieldErrors(issue, ['full_name', 'phone'], form.setError)) setError(issue)
+                if (!mapFieldErrors(issue, ['full_name', 'phone', 'date_of_birth'], form.setError))
+                  setError(issue)
               } finally {
                 setPending(false)
               }
@@ -359,6 +456,29 @@ function EnrollmentForm({ info, code }: { info: EnrollmentPage; code: string }) 
             autoComplete="tel"
             dir="ltr"
           />
+          <TextField
+            label={t('monitor.birthDate')}
+            field={form.register('date_of_birth')}
+            error={form.formState.errors.date_of_birth?.message}
+            required
+            type="date"
+            max={today}
+            autoComplete="bday"
+            dir="ltr"
+          />
+          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg bg-muted/50 p-3 text-sm">
+            <input
+              className="mt-1 size-4 shrink-0 accent-primary"
+              type="checkbox"
+              {...form.register('promotional_consent')}
+            />
+            <span>
+              {t('monitor.promotionalConsent')}
+              <span className="mt-1 block text-xs text-muted-foreground">
+                {t('monitor.optionalPromotions')}
+              </span>
+            </span>
+          </label>
           <LoadingButton type="submit" pending={pending}>
             {t('monitor.enrollAction')}
           </LoadingButton>
@@ -369,13 +489,28 @@ function EnrollmentForm({ info, code }: { info: EnrollmentPage; code: string }) 
   )
 }
 
+type WalletPlatform = 'apple' | 'google'
+
+function deviceWallet(): WalletPlatform | '' {
+  if (/Android/i.test(navigator.userAgent)) return 'google'
+  if (
+    /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  )
+    return 'apple'
+  return ''
+}
+
 function WalletButtons({ merchant }: { merchant: string }) {
   const { t } = useTranslation()
   const {
     preferences: { language },
   } = usePreferences()
-  const [failed, setFailed] = useState(false)
+  const [platform, setPlatform] = useState(deviceWallet)
+  const [failed, setFailed] = useState<'unavailable' | 'preparing'>()
   const [pending, setPending] = useState(false)
+  const currentRequest = useRef<AbortController | undefined>(undefined)
+  useEffect(() => () => currentRequest.current?.abort(), [])
   const lock = useSubmissionLock()
   const capabilities = useQuery<Capabilities, ApiError>({
     queryKey: ['public-wallet-capabilities'],
@@ -387,11 +522,32 @@ function WalletButtons({ merchant }: { merchant: string }) {
       <QuerySection query={capabilities}>
         {(info) => (
           <>
-            {!info.apple_available && !info.google_available && (
+            {info.apple_available || info.google_available ? (
+              <label className="grid min-w-0 gap-1 text-sm font-semibold">
+                {t('monitor.walletDevice')}
+                <select
+                  className="auth-input"
+                  value={platform}
+                  disabled={pending}
+                  onChange={(event) => {
+                    const selected = event.currentTarget.value
+                    setPlatform(selected === 'apple' || selected === 'google' ? selected : '')
+                    setFailed(undefined)
+                  }}
+                >
+                  <option value="">{t('monitor.chooseDevice')}</option>
+                  <option value="apple">{t('monitor.iphone')}</option>
+                  <option value="google">{t('monitor.android')}</option>
+                </select>
+              </label>
+            ) : null}
+            {((!info.apple_available && !info.google_available) ||
+              (platform === 'apple' && !info.apple_available) ||
+              (platform === 'google' && !info.google_available)) && (
               <p>{t('monitor.walletUnavailable')}</p>
             )}
             <div className="flex flex-wrap items-start gap-2">
-              {info.apple_available && (
+              {platform === 'apple' && info.apple_available && (
                 <form
                   method="post"
                   action={apiResourceUrl(`${customerApi}/apple-wallet/${merchant}`)}
@@ -404,7 +560,7 @@ function WalletButtons({ merchant }: { merchant: string }) {
                   />
                 </form>
               )}
-              {info.google_available && (
+              {platform === 'google' && info.google_available && (
                 <WalletBadge
                   provider="google"
                   language={language}
@@ -412,12 +568,14 @@ function WalletButtons({ merchant }: { merchant: string }) {
                   disabled={pending}
                   onClick={() =>
                     void lock(async () => {
-                      setFailed(false)
+                      setFailed(undefined)
                       setPending(true)
+                      const request = new AbortController()
+                      currentRequest.current = request
                       try {
                         const { save_url } = await apiRequest<{ save_url: string }>(
                           `${customerApi}/google-wallet/${merchant}`,
-                          { method: 'POST' },
+                          { method: 'POST', signal: request.signal },
                         )
                         const url = new URL(save_url)
                         if (
@@ -431,22 +589,33 @@ function WalletButtons({ merchant }: { merchant: string }) {
                           )
                         )
                           throw Error('Invalid Wallet target')
-                        window.location.assign(url.href)
-                      } catch {
-                        setFailed(true)
+                        if (!request.signal.aborted) window.location.assign(url.href)
+                      } catch (failure) {
+                        if (!request.signal.aborted) {
+                          setFailed(
+                            normalizeApiError(failure).info.code === 'GOOGLE_CLASS_REVIEW_REQUIRED'
+                              ? 'preparing'
+                              : 'unavailable',
+                          )
+                        }
                       } finally {
-                        setPending(false)
+                        if (!request.signal.aborted) setPending(false)
+                        currentRequest.current = undefined
                       }
                     })
                   }
                 />
               )}
             </div>
-            {info.apple_available && (
+            {platform === 'apple' && info.apple_available && (
               <p className="text-sm text-muted-foreground">{t('monitor.appleDevice')}</p>
             )}
             {pending && <p role="status">{t('feedback.loading')}</p>}
-            {failed && <p role="alert">{t('monitor.walletFailure')}</p>}
+            {failed && (
+              <p role="alert">
+                {t(failed === 'preparing' ? 'monitor.walletPreparing' : 'monitor.walletFailure')}
+              </p>
+            )}
           </>
         )}
       </QuerySection>

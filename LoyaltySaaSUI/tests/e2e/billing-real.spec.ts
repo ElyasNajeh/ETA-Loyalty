@@ -169,7 +169,11 @@ test('real subscription workspace grants an independent trial and records an ato
     expect((await owner.request.get(sessionPath)).status()).toBe(401)
     const enrolled = await owner.request.post(`/api/v1/public/customers${enrollment}`, {
       headers: { Origin: origin },
-      data: { full_name: 'Disposable Wallet Customer', phone: '+12025550144' },
+      data: {
+        full_name: 'Disposable Wallet Customer',
+        date_of_birth: '1990-02-28',
+        phone: '+12025550144',
+      },
     })
     expect(enrolled.status()).toBe(202)
     const session = await owner.request.get(sessionPath)
@@ -178,7 +182,41 @@ test('real subscription workspace grants an independent trial and records an ato
     expect(await session.json()).toMatchObject({
       merchant_slug: `billing-test-${unique}`,
       points: '0',
+      promotional_consent: false,
     })
+    const enrollmentPage = await owner.newPage()
+    await enrollmentPage.setViewportSize({ width: 320, height: 880 })
+    await enrollmentPage.goto(enrollment)
+    await enrollmentPage.getByRole('button', { name: 'English' }).click()
+    await enrollmentPage.getByLabel('Full name').fill('Second Disposable Customer')
+    await enrollmentPage.getByLabel('Phone number').fill('+12025550145')
+    await enrollmentPage.getByLabel('Date of birth').fill('2000-02-29')
+    const consent = enrollmentPage.getByRole('checkbox', { name: /I agree to receive/ })
+    await expect(consent).not.toBeChecked()
+    await consent.check()
+    await enrollmentPage.getByRole('button', { name: 'Join program' }).click()
+    await enrollmentPage.getByRole('button', { name: 'Continue to your card' }).click()
+    await expect(enrollmentPage.getByText('Points balance: 0')).toBeVisible()
+    await expect(
+      enrollmentPage.getByRole('button', { name: 'Turn off promotional updates' }),
+    ).toBeVisible()
+    expect(
+      (await owner.cookies()).find((cookie) => cookie.name === 'customer_proof'),
+    ).toMatchObject({
+      secure: origin.startsWith('https:'),
+      httpOnly: true,
+      path: '/api/v1/public/customers',
+    })
+    await enrollmentPage.getByRole('button', { name: 'Turn off promotional updates' }).click()
+    await expect(
+      enrollmentPage.getByText('Promotional updates have been turned off.'),
+    ).toBeVisible()
+    expect(await (await owner.request.get(sessionPath)).json()).toMatchObject({
+      promotional_consent: false,
+    })
+    expect(
+      await enrollmentPage.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320)
   } finally {
     await owner.close()
   }

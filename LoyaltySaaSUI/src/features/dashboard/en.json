@@ -15,6 +15,8 @@
   "apply": "Apply dates",
   "invalidDates": "Enter an ordered date range of at most 366 days, ending today or earlier.",
   "businessTime": "Asia/Hebron",
+  "administrationBreakdown": "{{active}} active ? {{disabled}} disabled",
+  "newDuringPeriod": "{{value}} new this period",
   "overview": "Business overview",
   "merchants": "Merchants",
   "activeMerchants": "Enabled merchants",

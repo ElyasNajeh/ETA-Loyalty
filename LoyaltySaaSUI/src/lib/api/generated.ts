@@ -2258,6 +2258,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/customers/enroll/{code}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Enrollment Logo */
+        get: operations["enrollment_logo_api_v1_public_customers_enroll__code__logo_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/customers/google-wallet/{slug}": {
         parameters: {
             query?: never;
@@ -2307,6 +2324,26 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/customers/wallet-session/promotional-consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Withdraw Marketing Consent
+         * @description Withdraw this customer's consent for the merchant identified by the wallet proof.
+         */
+        delete: operations["withdraw_marketing_consent_api_v1_public_customers_wallet_session_promotional_consent_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3466,7 +3503,7 @@ export interface components {
              */
             apple_marketing_supported: false;
             /** Google Blocker */
-            google_blocker: string;
+            google_blocker: string | null;
             /** Google Enabled */
             google_enabled: boolean;
             /** Merchant Daily Limit */
@@ -3905,6 +3942,8 @@ export interface components {
             merchant_slug: string;
             /** Points */
             points: string;
+            /** Promotional Consent */
+            promotional_consent: boolean;
             /** Qr Code Data Uri */
             qr_code_data_uri: string;
         };
@@ -4230,10 +4269,32 @@ export interface components {
         };
         /** EnrollmentInput */
         EnrollmentInput: {
+            /**
+             * Consent Language
+             * @default ar
+             * @enum {string}
+             */
+            consent_language: "ar" | "en";
+            /**
+             * Consent Version
+             * @default promotional-v1
+             * @constant
+             */
+            consent_version: "promotional-v1";
+            /**
+             * Date Of Birth
+             * Format: date
+             */
+            date_of_birth: string;
             /** Full Name */
             full_name: string;
             /** Phone */
             phone: string;
+            /**
+             * Promotional Consent
+             * @default false
+             */
+            promotional_consent: boolean;
         };
         /** EnrollmentPage */
         EnrollmentPage: {
@@ -4243,6 +4304,14 @@ export interface components {
             branch_name_ar: string | null;
             /** Branch Name En */
             branch_name_en: string | null;
+            /**
+             * Consent Version
+             * @default promotional-v1
+             * @constant
+             */
+            consent_version: "promotional-v1";
+            /** Has Merchant Logo */
+            has_merchant_logo: boolean;
             /** Merchant Name */
             merchant_name: string;
             /** Merchant Name Ar */
@@ -4516,6 +4585,11 @@ export interface components {
         };
         /** ManualRegistration */
         ManualRegistration: {
+            /**
+             * Date Of Birth
+             * Format: date
+             */
+            date_of_birth: string;
             /** Full Name */
             full_name: string;
             /** Phone */
@@ -17040,6 +17114,46 @@ export interface operations {
             };
         };
     };
+    enrollment_logo_api_v1_public_customers_enroll__code__logo_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     issue_google_api_v1_public_customers_google_wallet__slug__post: {
         parameters: {
             query?: never;
@@ -17196,6 +17310,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CustomerWalletSession"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    withdraw_marketing_consent_api_v1_public_customers_wallet_session_promotional_consent_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                customer_proof?: string;
+            };
+        };
+        requestBody?: {
+            content: {
+                "application/json": null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description Validation Error */

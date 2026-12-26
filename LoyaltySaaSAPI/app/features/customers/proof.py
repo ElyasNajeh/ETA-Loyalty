@@ -5,12 +5,12 @@ from uuid import UUID
 
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import Response
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import API_V1_PREFIX, settings
 from app.core.security import scoped_digest
-from app.features.customers.model import Customer
+from app.features.customers.model import Customer, CustomerMarketingConsent
 from app.features.merchants.model import Merchant
 from app.features.subscriptions.access import coverage_query, require_coverage
 from app.features.branches.model import Branch
@@ -51,26 +51,37 @@ def _decode(proof: str) -> bytes:
         return b""
 
 
-async def wallet_profile(db: AsyncSession, proof: str) -> tuple[Merchant, Customer] | None:
+def has_promotional_consent(merchant_id: UUID | ColumnElement[UUID], customer_id: UUID | ColumnElement[UUID]) -> ColumnElement[bool]:
+    return exists().where(
+        CustomerMarketingConsent.merchant_id == merchant_id,
+        CustomerMarketingConsent.customer_id == customer_id,
+        CustomerMarketingConsent.granted,
+        CustomerMarketingConsent.withdrawn_at.is_(None),
+    )
+
+
+async def wallet_profile(db: AsyncSession, proof: str, *, require_subscription: bool = True) -> tuple[Merchant, Customer, bool] | None:
     plaintext = _decode(proof)
     if not plaintext or (len(plaintext), plaintext[0]) not in ((41, 1), (49, 2)):
         return None
     merchant_id = UUID(bytes=plaintext[1:17])
     async with db.begin():
-        customer = await _verified_customer(db, plaintext, merchant_id, lock=True)
+        customer = await _verified_customer(db, plaintext, merchant_id, lock=True, require_subscription=require_subscription)
         if customer is None:
             return None
-        merchant = await db.get(Merchant, merchant_id)
-        assert merchant is not None
-        return merchant, customer
+        merchant, consent = (await db.execute(select(Merchant, has_promotional_consent(merchant_id, customer.id))
+                                               .where(Merchant.id == merchant_id))).one()
+        return merchant, customer, bool(consent)
 
 
-async def resolve_customer_proof(db: AsyncSession, proof: str, merchant_id: UUID, *, lock: bool = False) -> UUID | None:
-    customer = await _verified_customer(db, _decode(proof), merchant_id, lock=lock)
+async def resolve_customer_proof(db: AsyncSession, proof: str, merchant_id: UUID, *, lock: bool = False,
+                                 require_subscription: bool = True) -> UUID | None:
+    customer = await _verified_customer(db, _decode(proof), merchant_id, lock=lock, require_subscription=require_subscription)
     return customer.id if customer is not None else None
 
 
-async def _verified_customer(db: AsyncSession, plaintext: bytes, merchant_id: UUID, *, lock: bool) -> Customer | None:
+async def _verified_customer(db: AsyncSession, plaintext: bytes, merchant_id: UUID, *, lock: bool,
+                             require_subscription: bool) -> Customer | None:
     if not plaintext or plaintext[1:17] != merchant_id.bytes:
         return None
     if len(plaintext) == 49 and plaintext[0] == 2:
@@ -97,6 +108,6 @@ async def _verified_customer(db: AsyncSession, plaintext: bytes, merchant_id: UU
     if row is None or _version(row[0]) != customer_version:
         return None
     customer, active_subscription = row
-    if not active_subscription:
+    if require_subscription and not active_subscription:
         await require_coverage(db, merchant_id, customer.registration_branch_id)
     return customer

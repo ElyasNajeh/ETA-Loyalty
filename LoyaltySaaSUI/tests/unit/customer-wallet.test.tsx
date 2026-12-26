@@ -1,9 +1,9 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
-import { beforeAll, expect, test } from 'vitest'
+import { beforeAll, expect, test, vi } from 'vitest'
 import { AppProviders } from '@/app/providers'
 import { routes } from '@/app/router'
 import { createI18n } from '@/i18n'
@@ -48,7 +48,7 @@ test('wallet recovery keeps the proof out of the URL and supports retry after an
     )
     const user = userEvent.setup()
     const proceed = await screen.findByRole('button', { name: 'Continue to your card' })
-    expect(window.location.hash).toBe('')
+    await waitFor(() => expect(window.location.hash).toBe(''))
     expect(requests).toEqual([])
     await user.click(proceed)
     expect(await screen.findByRole('alert')).toHaveTextContent('temporarily unavailable')
@@ -121,6 +121,92 @@ test('a missing Wallet proof directs the customer to assisted recovery', async (
   )
 })
 
+test('an Android device gets the Google badge by default and can correct the platform during class review', async () => {
+  const agent = vi
+    .spyOn(window.navigator, 'userAgent', 'get')
+    .mockReturnValue('Mozilla/5.0 (Linux; Android 15)')
+  writePreferences({ ...defaults, language: 'en' })
+  server.use(
+    http.get(`${base}/customers/wallet-session`, () =>
+      HttpResponse.json({
+        merchant_slug: 'cedar-market',
+        merchant_name: 'Cedar Market',
+        points: '0',
+        promotional_consent: false,
+        qr_code_data_uri: 'data:image/png;base64,AA==',
+      }),
+    ),
+    http.get(`${base}/wallet/capabilities`, () =>
+      HttpResponse.json({ apple_available: true, google_available: true }),
+    ),
+    http.post(`${base}/customers/google-wallet/cedar-market`, () =>
+      HttpResponse.json(problem('GOOGLE_CLASS_REVIEW_REQUIRED'), { status: 409 }),
+    ),
+  )
+  try {
+    render(
+      <AppProviders locale={createI18n('en')}>
+        <RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/wallet'] })} />
+      </AppProviders>,
+    )
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Continue to your card' }))
+    const platform = await screen.findByRole('combobox', { name: 'Device for Wallet' })
+    expect(platform).toHaveValue('google')
+    expect(screen.queryByRole('button', { name: 'Add to Apple Wallet' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Add to Google Wallet' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('still being prepared')
+    await user.selectOptions(platform, 'apple')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(
+      screen.getByRole('button', { name: 'Add to Apple Wallet' }).closest('form'),
+    ).toHaveAttribute('action', '/api/v1/public/customers/apple-wallet/cedar-market')
+    expect(screen.getByText('Points balance: 0')).toBeVisible()
+  } finally {
+    agent.mockRestore()
+  }
+})
+
+test('a recoverable withdrawal error keeps consent status and the card usable until withdrawal succeeds', async () => {
+  writePreferences({ ...defaults, language: 'en' })
+  let withdrawals = 0
+  server.use(
+    http.get(`${base}/customers/wallet-session`, () =>
+      HttpResponse.json({
+        merchant_slug: 'cedar-market',
+        merchant_name: 'Cedar Market',
+        points: '5',
+        promotional_consent: true,
+        qr_code_data_uri: 'data:image/png;base64,AA==',
+      }),
+    ),
+    http.get(`${base}/wallet/capabilities`, () =>
+      HttpResponse.json({ apple_available: false, google_available: false }),
+    ),
+    http.delete(`${base}/customers/wallet-session/promotional-consent`, async ({ request }) => {
+      expect(await request.text()).toBe('')
+      return ++withdrawals === 1
+        ? HttpResponse.json(problem('SERVICE_UNAVAILABLE'), { status: 503 })
+        : new HttpResponse(null, { status: 204 })
+    }),
+  )
+  render(
+    <AppProviders locale={createI18n('en')}>
+      <RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/wallet'] })} />
+    </AppProviders>,
+  )
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Continue to your card' }))
+  const withdraw = await screen.findByRole('button', { name: 'Turn off promotional updates' })
+  await user.click(withdraw)
+  expect(await screen.findByRole('alert')).toHaveTextContent('temporarily unavailable')
+  expect(screen.getByText('Points balance: 5')).toBeVisible()
+  await user.click(withdraw)
+  expect(await screen.findByText('Promotional updates have been turned off.')).toBeVisible()
+  expect(screen.getByText('Points balance: 5')).toBeVisible()
+  expect(withdrawals).toBe(2)
+})
+
 test('enrollment retains the customer draft after invalid input and keeps the card usable if Google returns an unsafe target', async () => {
   const code = 'a'.repeat(32)
   const enrollment = `${base}/customers/enroll/${code}`
@@ -129,7 +215,11 @@ test('enrollment retains the customer draft after invalid input and keeps the ca
   writePreferences({ ...defaults, language: 'en' })
   server.use(
     http.get(enrollment, () =>
-      HttpResponse.json({ merchant_name: 'Cedar Market', merchant_slug: 'cedar-market' }),
+      HttpResponse.json({
+        merchant_name: 'Cedar Market',
+        branch_name: 'Main branch',
+        consent_version: 'promotional-v1',
+      }),
     ),
     http.post(enrollment, async ({ request }) => {
       attempts.push(await request.json())
@@ -171,15 +261,26 @@ test('enrollment retains the customer draft after invalid input and keeps the ca
   expect(name).toHaveFocus()
   expect(attempts).toEqual([])
   await user.type(name, 'Fixture Customer')
-  await user.type(phone, '123')
+  await user.type(phone, '+12345678901')
+  const birthDate = screen.getByLabelText(/Date of birth/)
+  fireEvent.change(birthDate, { target: { value: '9999-12-31' } })
+  await user.click(join)
+  expect(screen.getByText('Enter a valid date of birth on or before today.')).toBeVisible()
+  expect(attempts).toEqual([])
+  fireEvent.change(birthDate, { target: { value: '2004-02-29' } })
+  expect(screen.getByRole('checkbox')).not.toBeChecked()
   await user.click(join)
   await screen.findByText('Check the value entered in this field.')
   expect(name).toHaveValue('Fixture Customer')
-  expect(phone).toHaveValue('123')
+  expect(phone).toHaveValue('+12345678901')
   await user.clear(phone)
   await user.type(phone, '+970590000000')
   await user.click(join)
   await user.click(await screen.findByRole('button', { name: 'Continue to your card' }))
+  await user.selectOptions(
+    await screen.findByRole('combobox', { name: 'Device for Wallet' }),
+    'google',
+  )
   const google = await screen.findByRole('button', { name: 'Add to Google Wallet' })
   await user.click(google)
   expect(await screen.findByRole('alert')).toHaveTextContent('Your card could not be opened')
@@ -188,7 +289,21 @@ test('enrollment retains the customer draft after invalid input and keeps the ca
   expect(router.state.location.pathname).toBe(path)
   expect(saves).toBe(1)
   expect(attempts).toEqual([
-    { full_name: 'Fixture Customer', phone: '123' },
-    { full_name: 'Fixture Customer', phone: '+970590000000' },
+    {
+      full_name: 'Fixture Customer',
+      phone: '+12345678901',
+      date_of_birth: '2004-02-29',
+      promotional_consent: false,
+      consent_language: 'en',
+      consent_version: 'promotional-v1',
+    },
+    {
+      full_name: 'Fixture Customer',
+      phone: '+970590000000',
+      date_of_birth: '2004-02-29',
+      promotional_consent: false,
+      consent_language: 'en',
+      consent_version: 'promotional-v1',
+    },
   ])
 }, 20_000)

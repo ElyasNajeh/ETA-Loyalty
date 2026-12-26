@@ -17,9 +17,10 @@ from app.features.authorization.registry import CUSTOMERS_CREATE
 from app.features.authorization.tenant import lock_active_scope
 from app.features.branches.model import Branch
 from app.features.authorization.staff import staff_scope
-from app.features.customers.model import Customer
+from app.features.customers.model import Customer, CustomerMarketingConsent
 from app.features.customers.schema import EnrollmentInput, EnrollmentPage, RegistrationLink
 from app.features.customers.service import register
+from app.features.merchants.logos import read_merchant_logo_asset
 from app.features.merchants.model import Merchant
 from app.features.subscriptions.access import require_coverage
 
@@ -29,6 +30,7 @@ async def _enrollment_branch(db: AsyncSession, code: str) -> Row:
         Branch.id, Branch.merchant_id, Branch.name.label("branch_name"), Merchant.name.label("merchant_name"),
         Branch.name_ar.label("branch_name_ar"), Branch.name_en.label("branch_name_en"),
         Merchant.name_ar.label("merchant_name_ar"), Merchant.name_en.label("merchant_name_en"),
+        Merchant.logo.is_not(None).label("has_merchant_logo"),
     ).join(Merchant, Merchant.id == Branch.merchant_id).where(
         Branch.registration_code == code, Branch.is_active.is_(True), Merchant.is_active.is_(True),
     ))).one_or_none()
@@ -43,7 +45,18 @@ async def enrollment_page(db: AsyncSession, code: str) -> EnrollmentPage:
     return EnrollmentPage(
         merchant_name=branch.merchant_name, merchant_name_ar=branch.merchant_name_ar, merchant_name_en=branch.merchant_name_en,
         branch_name=branch.branch_name, branch_name_ar=branch.branch_name_ar, branch_name_en=branch.branch_name_en,
+        has_merchant_logo=branch.has_merchant_logo,
     )
+
+
+async def enrollment_logo(db: AsyncSession, code: str) -> bytes:
+    async with db.begin():
+        branch = await _enrollment_branch(db, code)
+        if not await lock_active_scope(db, branch.merchant_id, branch.id):
+            raise HTTPException(404, "Enrollment link not available.")
+        await require_coverage(db, branch.merchant_id, branch.id)
+        reference = await db.scalar(select(Merchant.logo).where(Merchant.id == branch.merchant_id))
+        return await read_merchant_logo_asset(branch.merchant_id, reference)
 
 
 async def enroll(db: AsyncSession, redis: Redis, code: str, data: EnrollmentInput) -> tuple[Customer | None, int]:
@@ -55,7 +68,13 @@ async def enroll(db: AsyncSession, redis: Redis, code: str, data: EnrollmentInpu
         await require_coverage(db, branch.merchant_id, branch.id)
         version = await db.scalar(select(Merchant.customer_proof_version).where(Merchant.id == branch.merchant_id))
         assert version is not None
-        return await register(db, branch.merchant_id, branch.id, data), version
+        customer = await register(db, branch.merchant_id, branch.id, data)
+        if customer is not None:
+            db.add(CustomerMarketingConsent(
+                merchant_id=customer.merchant_id, customer_id=customer.id, granted=data.promotional_consent,
+                terms_version=data.consent_version, language=data.consent_language,
+            ))
+        return customer, version
 
 
 def qr_data_uri(value: str) -> str:

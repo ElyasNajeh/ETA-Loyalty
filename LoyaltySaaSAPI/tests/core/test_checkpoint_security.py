@@ -87,6 +87,19 @@ async def test_openapi_error_contract_and_failure_diagnostics(browser):
         assert apple.status_code in {400, 404} and apple.content == b""
 
 
+async def test_valid_public_wallet_proof_cannot_access_platform_operations(browser, make_tenant):
+    merchant, branches = await make_tenant("Proof isolation")
+    async with browser() as client:
+        response = await client.post(f"/api/v1/public/customers/enroll/{branches[0].registration_code}", json={
+            "full_name": "Fixture member", "phone": "+12025550178", "date_of_birth": "2000-02-29",
+        })
+        assert response.status_code == 202
+        assert (await client.get("/api/v1/public/customers/wallet-session")).json()["merchant_slug"] == merchant.slug
+        for path in ("/api/v1/analytics/admin/dashboard/finance", "/api/v1/admin/wallet/summary",
+                     "/api/v1/admin/marketing/summary", f"/api/v1/merchants/{merchant.id}/customers"):
+            await oracle(client, "GET", path, 401)
+
+
 async def test_schema_owner_and_unnecessary_database_privileges_are_rejected(factory):
     engine = factory.kw["bind"]
     role = f"checkpoint_test_{uuid4().hex}"

@@ -65,7 +65,45 @@ Use a disposable merchant, covered branch and consenting test customer. Confirm 
 
 1. On iPhone, open the official Apple badge and install the signed pass. Confirm that Apple registers the device. Earn and redeem points, then check the job, APNs acceptance and actual pass refresh. Compare the serial after the update. Check assisted recovery and proximity at an eligible and an omitted location.
 2. On Android, confirm issuer access and class review, check public HTTPS branding assets, and save the customer object through the official Google badge. Check that earning and redeeming points updates the same object. Verify recovery and supported proximity. Record each provider response separately from device behavior.
-3. Inspect sanitized status and jobs in Super Admin Wallet Management. Promotional campaigns remain blocked by the existing consent rule.
+3. Inspect sanitized status and jobs in Super Admin Wallet Management. Keep `GOOGLE_PROMOTIONAL_DELIVERY_ENABLED=false` for device acceptance. Operational balance updates do not depend on promotional consent.
+
+## Diagnose a Google Wallet save
+
+For the reported December 26 Android attempt, the provider's read-only class listing returned one ETA-format class in Draft. The issuer lookup and public PNG succeeded. A Draft class cannot issue an object. After deployment, the next authorized issuance request submits that existing class for review under its original ID. Review and Android device acceptance are separate steps. [Google class review](https://developers.google.com/wallet/reference/rest/v1/loyaltyclass)
+
+If the device still shows an issuer error, run this read-only VPS check for the reported local window. It prints issuance events and HTTP status from the API logs. Adjust the window for a later retry. Use the deployment script's Compose project if it explicitly names one.
+
+```bash
+cd /opt/eta-loyalty/app
+docker compose --env-file .env -f docker-compose.prod.yml logs --no-color --no-log-prefix \
+  --since '2026-12-26T00:00:00+02:00' --until '2026-12-26T12:40:00+02:00' api |
+python3 -c '
+import json, re, sys
+for line in sys.stdin:
+    try:
+        row = json.loads(line)
+    except ValueError:
+        continue
+    stamp = row.get("timestamp", "")
+    if not isinstance(stamp, str) or not re.fullmatch(r"[0-9TZ:+.-]+", stamp):
+        continue
+    if row.get("event") == "google_wallet_issuance_unavailable":
+        reason = row.get("reason", "")
+        if isinstance(reason, str) and re.fullmatch(r"GOOGLE_[A-Z_]+", reason):
+            provider_status = row.get("provider_status")
+            print(stamp, reason, provider_status if type(provider_status) is int else "unknown")
+    if row.get("event") == "request_completed" and row.get("route") == "/public/customers/google-wallet/{slug}":
+        status = row.get("status")
+        if type(status) is int:
+            print(stamp, "issuance HTTP", status)
+'
+```
+
+An issuance `409` with `GOOGLE_CLASS_REVIEW_REQUIRED` means the API withheld a save URL. An issuance `200` confirms that the API returned a signed URL. If Google rejects that URL, record the exact Google screen message and time, confirm the same class is approved in the Wallet Console, and repeat with the designated test device and Google account. Share only the sanitized output and the screen message. Keep signed URLs, customer data, and credentials private.
+
+## Customer enrollment migration
+
+Revision `0016_customer_enrollment` adds nullable historical birth dates and a tenant-bound promotional consent record. Take a protected database backup under the existing deployment procedure. Apply migrations before rolling out the API and frontend together, then apply `deploy/runtime-grants.sql`. Runtime grants permit recording the initial choice and updating the withdrawal timestamp. A downgrade refuses to discard existing birth dates or consent records. Confirm the same-origin enrollment page and proof cookie over HTTPS before beginning controlled device tests.
 
 ## Existing subscription records
 

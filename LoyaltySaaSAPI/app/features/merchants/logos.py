@@ -67,17 +67,17 @@ async def read_logo(db: AsyncSession, merchant_id: UUID, *, actor: UserSession) 
             merchant = await lock_owner_merchant(db, merchant_id, actor.claims, operational=False)
         else:
             merchant = await lock_merchant(db, merchant_id, exclusive=False, active_only=False)
-        return await _read_logo(merchant_id, merchant.logo)
+        return await read_merchant_logo_asset(merchant_id, merchant.logo)
 
 
 async def read_employee_logo(db: AsyncSession, actor: UserSession) -> bytes:
     async with db.begin():
         merchant_id, _ = await lock_employee_branding_scope(db, actor)
         reference = await db.scalar(select(Merchant.logo).where(Merchant.id == merchant_id))
-        return await _read_logo(merchant_id, reference)
+        return await read_merchant_logo_asset(merchant_id, reference)
 
 
-async def _read_logo(merchant_id: UUID, reference: str | None) -> bytes:
+async def read_merchant_logo_asset(merchant_id: UUID, reference: str | None) -> bytes:
     if reference is not None:
         try:
             return await to_thread.run_sync(read_image, _COLLECTION, merchant_id, reference)

@@ -4,9 +4,13 @@ import { http, HttpResponse } from 'msw'
 import { createMemoryRouter } from 'react-router'
 import { beforeAll, expect, test } from 'vitest'
 import { routes } from '@/app/router'
+import { AppProviders } from '@/app/providers'
 import { SessionApp } from '@/app/session-app'
 import { AuthProvider } from '@/features/auth/provider'
+import Trend from '@/features/dashboard/charts'
+import dashboardStrings from '@/features/dashboard/en.json'
 import { defaults, writePreferences } from '@/features/preferences/preferences'
+import { createI18n } from '@/i18n'
 import { fixtureIdentity } from '../fixtures/auth'
 import {
   dashboard,
@@ -18,6 +22,36 @@ import { server } from './setup'
 
 const base = 'http://localhost:5173/api/v1'
 const admin = fixtureIdentity()
+
+test('an empty chart stays empty and a sparse chart distinguishes a recorded zero from a missing value', async () => {
+  const locale = createI18n('en')
+  locale.addResourceBundle('en', 'translation', { dashboard: dashboardStrings }, true)
+  writePreferences({ ...defaults, language: 'en' })
+  const { rerender } = render(
+    <AppProviders locale={locale}>
+      <Trend series={[]} />
+    </AppProviders>,
+  )
+  expect(screen.getByText(dashboardStrings.empty)).toBeVisible()
+  rerender(
+    <AppProviders locale={locale}>
+      <Trend
+        series={[
+          {
+            metric: 'visits',
+            granularity: 'day',
+            truncated: false,
+            points: [{ bucket: '2026-12-24T10:00:00Z', value: 0 }],
+          },
+          { metric: 'redemptions', granularity: 'day', truncated: false, points: [] },
+        ]}
+      />
+    </AppProviders>,
+  )
+  await userEvent.click(screen.getByText(dashboardStrings.values, { exact: true }))
+  const cells = within(screen.getByRole('table')).getAllByRole('cell')
+  expect(cells.map((cell) => cell.textContent)).toEqual(['0', '—'])
+})
 
 beforeAll(async () => {
   await Promise.all([

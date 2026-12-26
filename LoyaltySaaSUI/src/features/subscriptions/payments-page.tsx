@@ -215,7 +215,7 @@ export function PaymentHistory({ merchant, branch }: { merchant?: string; branch
           </div>
         )}
       </QuerySection>
-      <section className="account-card min-w-0">
+      <section className="workspace-panel">
         <FilterBar>
           <ListCriteria controls={state} sorts={sorts} />
           <ListSelect

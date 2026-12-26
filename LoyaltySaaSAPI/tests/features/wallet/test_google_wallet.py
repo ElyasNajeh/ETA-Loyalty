@@ -53,7 +53,7 @@ class Provider:
             if payload["id"] in rows:
                 return httpx.Response(409)
             if kind == "loyaltyClass":
-                assert payload["reviewStatus"] == "DRAFT"
+                assert payload["reviewStatus"] == "UNDER_REVIEW"
             rows[payload["id"]] = payload
             return httpx.Response(201, json=payload)
         assert request.method == "PATCH"
@@ -102,7 +102,7 @@ async def google_browser(google_provider, browser):
 
 async def enroll(client, branch, phone="+12025550143"):
     return await client.post(f"{API}/public/customers/enroll/{branch.registration_code}", json={
-        "full_name": "Fixture Cardholder", "phone": phone,
+        "full_name": "Fixture Cardholder", "date_of_birth": "1990-02-28", "phone": phone,
     })
 
 
@@ -125,12 +125,31 @@ def decode(response, cert):
 
 
 async def reviewed(client, provider, merchant):
-    draft = await client.post(issue_path(merchant))
-    assert draft.status_code == 409, draft.text
-    assert draft.json()["detail"]["code"] == "GOOGLE_CLASS_REVIEW_REQUIRED"
+    pending = await client.post(issue_path(merchant))
+    assert pending.status_code == 409, pending.text
+    assert pending.json()["detail"]["code"] == "GOOGLE_CLASS_REVIEW_REQUIRED"
     assert not provider.objects
     [remote] = list(provider.classes.values())
+    assert remote["reviewStatus"] == "UNDER_REVIEW"
     remote["reviewStatus"] = "APPROVED"
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_existing_google_draft_is_submitted_without_replacing_its_identity(
+    google_browser, google_provider, google_configuration, make_tenant,
+):
+    merchant, branches = await make_tenant()
+    async with google_browser() as member:
+        assert (await enroll(member, branches[0])).status_code == 202
+        assert (await member.post(issue_path(merchant))).status_code == 409
+        [class_id] = google_provider.classes
+        google_provider.classes[class_id]["reviewStatus"] = "DRAFT"
+        object_id = decode(await member.post(issue_path(merchant)), google_configuration)
+        assert list(google_provider.classes) == [class_id]
+        assert google_provider.objects[object_id]["classId"] == class_id
+        assert google_provider.calls.count(("POST", "loyaltyClass")) == 1
+        assert google_provider.calls.count(("PATCH", "loyaltyClass")) == 1
 
 
 @pytest.mark.integration

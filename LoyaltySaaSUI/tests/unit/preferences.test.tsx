@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 import { AppProviders } from '@/app/providers'
@@ -61,16 +61,16 @@ test('boots in Arabic and updates locale, direction, and the system theme in pla
   expect(document.documentElement).toHaveAttribute('data-theme', 'light')
   expect(readPreferences()).toMatchObject({ language: 'en', theme: 'light' })
 
-  const color = screen.getByRole('textbox', { name: 'Custom color' })
-  await user.clear(color)
-  await user.type(color, '#F7')
-  await user.tab()
-  expect(await screen.findByRole('alert')).toHaveTextContent('Enter a six-digit color')
   expect(readPreferences().primary).toBe(defaults.primary)
-  await user.type(color, 'F3E8')
-  expect(readPreferences().primary).toBe('#F7F3E8')
+  await user.click(screen.getByText('Custom color', { exact: true }))
+  const color = within(screen.getByRole('group', { name: 'Custom color' }))
+  fireEvent.change(color.getByRole('slider', { name: 'Hue' }), { target: { value: '90' } })
+  expect(readPreferences().primary).not.toBe(defaults.primary)
+  fireEvent.change(color.getByRole('slider', { name: 'Saturation' }), { target: { value: '0' } })
+  fireEvent.change(color.getByRole('slider', { name: 'Brightness' }), { target: { value: '100' } })
+  expect(readPreferences().primary).toBe('#FFFFFF')
   expect(document.documentElement.style.getPropertyValue('--primary-foreground')).toBe('#000000')
-  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryByText('#FFFFFF')).toBeNull()
 })
 
 function PreferenceProbe() {

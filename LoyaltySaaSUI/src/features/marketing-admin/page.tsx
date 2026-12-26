@@ -242,6 +242,9 @@ export function Component() {
                 ])}
               />
               <p className="text-sm text-muted-foreground">{t('monitor.messagingBlocked')}</p>
+              {metrics.google_blocker === 'GOOGLE_PROMOTIONS_DISABLED' && (
+                <p className="text-sm text-muted-foreground">{t('monitor.promotionsDisabled')}</p>
+              )}
               {metrics.merchant_daily_limit != null && (
                 <p className="text-sm">
                   {t('monitor.dailyLimit', {
@@ -255,7 +258,7 @@ export function Component() {
         </QuerySection>
       )}
       {!proximity && campaign && (
-        <section className="account-card grid gap-3" aria-label={t('monitor.campaignDetails')}>
+        <section className="workspace-panel grid gap-3" aria-label={t('monitor.campaignDetails')}>
           <div>
             <Button variant="ghost" onClick={() => state.setCriterion('campaign_id', '')}>
               {t('actions.close')}
@@ -315,7 +318,7 @@ export function Component() {
           </QuerySection>
         </section>
       )}
-      <section className="account-card min-w-0">
+      <section className="workspace-panel">
         <FilterBar>
           <ListCriteria controls={state} sorts={proximity ? [] : sorts} />
           <details>
