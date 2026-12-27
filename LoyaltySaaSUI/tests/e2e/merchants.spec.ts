@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page } from '@playwright/test'
-import { mockDashboard, test } from '../fixtures/mocked-api'
+import { mockDashboard, mockOwnerDashboard, test } from '../fixtures/mocked-api'
 import { fixtureIdentity, problem } from '../fixtures/auth'
 import { dashboardPayment } from '../fixtures/dashboard'
 
@@ -232,6 +232,7 @@ for (const [role, home] of [
   }) => {
     const identity = await setIdentity(page, role)
     if (role === 'SUPER_ADMIN') await mockDashboard(page)
+    if (role === 'MERCHANT_OWNER') await mockOwnerDashboard(page)
     await page.route('**/api/v1/my/merchant', (route) => route.fulfill({ json: merchant }))
     await page.route('**/api/v1/my/merchant/branding', (route) =>
       route.fulfill({ json: { merchant: { name: 'Cedar Market' }, branch: { name: 'North' } } }),

@@ -1,0 +1,99 @@
+import { useQuery } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router'
+import { useIdentity, useSession } from '@/features/auth/context'
+import { validEntityId } from '@/features/auth/contracts'
+import { usePreferences } from '@/features/preferences/context'
+import type { PageResult } from '@/components/shared/data-table'
+import type { ApiError } from '@/lib/api/errors'
+import type { components } from '@/lib/api/generated'
+import { accountQueryKey } from '@/lib/api/query'
+import { businessText } from '@/lib/format'
+
+export type Schema = components['schemas']
+export type BranchSubscription = Schema['OwnerBranchSubscription']
+
+export function useOwnerApi() {
+  const { id, merchant_id } = useIdentity()
+  const { request } = useSession()
+  const {
+    preferences: { language },
+  } = usePreferences()
+  const key = [...accountQueryKey({ userId: id, merchantId: merchant_id }), 'owner'] as const
+  return { request, key, language, merchantId: merchant_id ?? '' }
+}
+
+export function useOwnerBranch() {
+  const [params, setParams] = useSearchParams()
+  const requested = params.get('branch') ?? ''
+  const branchId = validEntityId(requested) ? requested.toLowerCase() : undefined
+  const selected = branchId ?? requested
+  return {
+    selected,
+    branchId,
+    invalid: Boolean(requested) && !branchId,
+    select(branch: string) {
+      setParams(
+        (previous) => {
+          const next = new URLSearchParams(previous)
+          if (branch) next.set('branch', branch)
+          else next.delete('branch')
+          next.delete('page')
+          return next
+        },
+        { preventScrollReset: true },
+      )
+    },
+    link(pathname: string) {
+      return selected
+        ? { pathname, search: new URLSearchParams({ branch: selected }).toString() }
+        : pathname
+    },
+  }
+}
+
+export function useBranchSubscription(branchId?: string) {
+  const api = useOwnerApi()
+  return useQuery<BranchSubscription | null, ApiError>({
+    queryKey: [...api.key, 'branches', 'selected', branchId],
+    enabled: Boolean(branchId),
+    queryFn: async ({ signal }) => {
+      const result = await api.request<PageResult<BranchSubscription>>(
+        '/my/subscription/branches',
+        {
+          params: { branch_id: branchId, page_size: 1 },
+          signal,
+        },
+      )
+      return result.items[0] ?? null
+    },
+  })
+}
+
+export function useOwnerEntitlement() {
+  const api = useOwnerApi()
+  return useQuery<Schema['SubscriptionView'], ApiError>({
+    queryKey: [...api.key, 'entitlement'],
+    queryFn: ({ signal }) =>
+      api.request('/my/subscription', { signal, params: { include_branches: false } }),
+  })
+}
+
+export function branchName(
+  branch: Pick<BranchSubscription, 'branch_name' | 'branch_name_ar' | 'branch_name_en'>,
+  language: ReturnType<typeof useOwnerApi>['language'],
+) {
+  return (
+    businessText(
+      { ar: branch.branch_name_ar, en: branch.branch_name_en, legacy: branch.branch_name },
+      language,
+    )?.text ?? branch.branch_name
+  )
+}
+
+export function branchOperational(branch: Pick<BranchSubscription, 'is_active' | 'status'>) {
+  return branch.is_active && hasCoverage(branch.status)
+}
+
+export function hasCoverage(status?: BranchSubscription['status']) {
+  return status === 'ACTIVE' || status === 'TRIAL'
+}

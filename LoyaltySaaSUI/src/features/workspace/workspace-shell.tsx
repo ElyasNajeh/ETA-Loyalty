@@ -17,6 +17,7 @@ import { WorkspaceBrand } from './workspace-brand'
 import './workspace.css'
 
 const Notifications = lazy(() => import('@/components/shared/notifications'))
+const OwnerBranchSelector = lazy(() => import('@/features/merchant-workspace/branch-selector'))
 
 function savedSidebar(key: string) {
   try {
@@ -78,6 +79,9 @@ export function Component() {
                 page === 'pricing' ||
                 page === 'settings' ||
                 page === 'wallet' ||
+                page === 'ownerBranches' ||
+                page === 'ownerEmployees' ||
+                page === 'ownerSubscription' ||
                 page === 'marketing'
               ? t(`workspace.${page}`)
               : t('feedback.notFoundTitle')
@@ -130,7 +134,7 @@ export function Component() {
         </dialog>
       )}
       <div className="workspace-body">
-        <header className="workspace-header">
+        <header className="workspace-header" data-owner={identity.role === 'MERCHANT_OWNER'}>
           {desktop ? (
             <Button
               className="icon-button"
@@ -168,6 +172,11 @@ export function Component() {
             <AppearanceControls />
             <AccountMenu />
           </div>
+          {identity.role === 'MERCHANT_OWNER' && (
+            <Suspense fallback={null}>
+              <OwnerBranchSelector />
+            </Suspense>
+          )}
         </header>
         {!desktop && (
           <div className="workspace-mobile-brand">

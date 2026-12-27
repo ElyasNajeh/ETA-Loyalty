@@ -18,7 +18,8 @@ from app.features.analytics.schema import (
     AdminFilters, AdminMerchantFilters, AdminMerchants, AdminOverview, AdminRecentFilters, AdminWalletFilters, BranchFilters,
     CustomerFilters, CustomersReport, DashboardCoverage, DashboardFilters, DashboardFinance, DashboardUsage,
     EmployeeOverview, Leaderboard, LeaderboardFilters, LoyaltyFilters, LoyaltyReport,
-    MarketingFilters, MarketingOverview, MerchantFilters, MerchantOverview, PerformanceFilters, PerformanceReport, RecentFilters,
+    MarketingFilters, MarketingOverview, MerchantDashboard, MerchantDashboardFilters, MerchantFilters, MerchantOverview,
+    PerformanceFilters, PerformanceReport, RecentFilters,
     RecentReport, WalletOverview,
 )
 from app.features.audit.service import record
@@ -130,6 +131,14 @@ async def admin_recent(filters: Annotated[AdminRecentFilters, Query()], actor: P
 async def merchant_overview(filters: Annotated[MerchantFilters, Query()], owner: MerchantOwner, db: DB) -> MerchantOverview:
     async with snapshot(db) as now:
         return await merchant.overview(db, await owner_scope(db, owner, filters.branch_id), resolve(filters, now))
+
+
+@router.get("/merchant/dashboard")
+async def merchant_dashboard(
+    filters: Annotated[MerchantDashboardFilters, Query()], owner: MerchantOwner, db: DB,
+) -> MerchantDashboard:
+    async with snapshot(db) as now:
+        return await merchant.dashboard(db, await owner_scope(db, owner, filters.branch_id), resolve(filters, now))
 
 
 @router.get("/merchant/customers")

@@ -1,12 +1,17 @@
 import {
   CreditCard,
+  ChartNoAxesCombined,
+  Gift,
   House,
+  List,
   Megaphone,
   Palette,
   ReceiptText,
   Store,
   Settings,
   UserRound,
+  Users,
+  Coins,
   WalletCards,
   type LucideIcon,
 } from 'lucide-react'
@@ -21,6 +26,7 @@ export interface NavigationItem {
   descendants?: boolean
   related?: readonly string[]
   children?: readonly NavigationItem[]
+  planned?: boolean
 }
 
 export function workspaceNavigation(role: Role): readonly NavigationItem[] {
@@ -28,10 +34,64 @@ export function workspaceNavigation(role: Role): readonly NavigationItem[] {
   return [
     {
       to: paths.home,
-      label: role === 'SUPER_ADMIN' ? 'workspace.dashboard' : 'workspace.home',
+      label: role === 'EMPLOYEE' ? 'workspace.home' : 'workspace.dashboard',
       icon: House,
       access: { roles: [role] },
     },
+    ...(role === 'MERCHANT_OWNER'
+      ? [
+          {
+            to: '/merchant/analytics',
+            label: 'workspace.ownerAnalytics',
+            icon: ChartNoAxesCombined,
+            planned: true,
+          },
+          {
+            to: '/merchant/branches',
+            label: 'workspace.ownerBranches',
+            icon: Store,
+            descendants: true,
+          },
+          {
+            to: '/merchant/employees',
+            label: 'workspace.ownerEmployees',
+            icon: Users,
+            descendants: true,
+          },
+          {
+            to: '/merchant/customers',
+            label: 'workspace.ownerCustomers',
+            icon: Users,
+            planned: true,
+          },
+          { to: '/merchant/loyalty', label: 'workspace.ownerLoyalty', icon: Coins, planned: true },
+          {
+            to: '/merchant/transactions',
+            label: 'workspace.ownerTransactions',
+            icon: List,
+            planned: true,
+          },
+          { to: '/merchant/rewards', label: 'workspace.ownerRewards', icon: Gift, planned: true },
+          { to: '/merchant/card', label: 'workspace.ownerCard', icon: WalletCards, planned: true },
+          {
+            to: '/merchant/marketing',
+            label: 'workspace.marketing',
+            icon: Megaphone,
+            planned: true,
+          },
+          { to: '/merchant/subscription', label: 'workspace.ownerSubscription', icon: CreditCard },
+          {
+            to: '/merchant/settings',
+            label: 'workspace.settings',
+            icon: Settings,
+            access: { roles: [role] },
+            children: [
+              { to: paths.account, label: 'auth.account', icon: UserRound },
+              { to: paths.appearance, label: 'navigation.appearance', icon: Palette },
+            ],
+          },
+        ].map((item) => ({ ...item, access: { roles: [role] } }))
+      : []),
     ...(role === 'SUPER_ADMIN'
       ? [
           {
@@ -76,7 +136,7 @@ export function workspaceNavigation(role: Role): readonly NavigationItem[] {
           },
         ]
       : []),
-    ...(role === 'SUPER_ADMIN'
+    ...(role !== 'EMPLOYEE'
       ? []
       : [
           {

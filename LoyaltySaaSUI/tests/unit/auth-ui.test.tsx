@@ -13,6 +13,7 @@ import { AuthProvider } from '@/features/auth/provider'
 import { writePreferences, defaults } from '@/features/preferences/preferences'
 import { fixtureIdentity, problem } from '../fixtures/auth'
 import { dashboard } from '../fixtures/dashboard'
+import { ownerDashboard } from '../fixtures/merchant-workspace'
 import { server } from './setup'
 
 const base = 'http://localhost:5173/api/v1'
@@ -25,6 +26,7 @@ beforeEach(() => {
     http.get(`${base}/my/merchant/branding`, () =>
       HttpResponse.json({ merchant: { name: 'Fixture shop' }, branch: { name: 'Main branch' } }),
     ),
+    http.get(`${base}/analytics/merchant/dashboard`, () => HttpResponse.json(ownerDashboard)),
   )
 })
 

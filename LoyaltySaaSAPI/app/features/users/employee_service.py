@@ -15,9 +15,10 @@ from app.features.authorization.model import Permission, UserPermission
 from app.features.authorization.registry import RoleName
 from app.features.authorization.service import effective_permissions
 from app.features.authorization.staff import lock_owner_merchant
+from app.features.branches.model import Branch
 from app.features.branches.service import branch_for_merchant
 from app.features.subscriptions.access import require_coverage
-from app.features.users.employee_schema import AssignablePermission, EmployeeCreate, EmployeeFilters
+from app.features.users.employee_schema import AssignablePermission, EmployeeCreate, EmployeeFilters, EmployeeRow
 from app.features.users.model import EMPLOYEE_ROLE, USER_PROFILE_COLUMNS, User
 from app.features.users.schema import IdentityResponse, UserProfilePatch, UserResponse
 from app.features.users.service import (
@@ -37,11 +38,21 @@ async def _employee(db: AsyncSession, merchant_id: UUID, user_id: UUID, *, lock:
     return user
 
 
-async def list_employees(db: AsyncSession, merchant_id: UUID, filters: EmployeeFilters) -> PaginatedResponse[UserResponse]:
-    query = user_listing(filters, RoleName.EMPLOYEE).where(User.merchant_id == merchant_id)
+async def list_employees(db: AsyncSession, merchant_id: UUID, filters: EmployeeFilters) -> PaginatedResponse[EmployeeRow]:
+    query = user_listing(filters, RoleName.EMPLOYEE).where(User.merchant_id == merchant_id).join(
+        Branch, (Branch.id == User.branch_id) & (Branch.merchant_id == User.merchant_id),
+    ).add_columns(Branch.name.label("branch_name"), Branch.name_ar.label("branch_name_ar"), Branch.name_en.label("branch_name_en"))
     if filters.branch_id is not None:
         query = query.where(User.branch_id == filters.branch_id)
-    return await paginate(db, query, UserResponse, page=filters.page, page_size=filters.page_size, use_mappings=True)
+    page = await paginate(db, query, EmployeeRow, page=filters.page, page_size=filters.page_size, use_mappings=True)
+    if page.items:
+        by_user = {item.id: item for item in page.items}
+        permissions = await db.execute(select(UserPermission.user_id, Permission.code).join(
+            Permission, Permission.id == UserPermission.permission_id,
+        ).where(UserPermission.user_id.in_(by_user), Permission.code.in_(tuple(registry.PERMISSIONS))).order_by(Permission.code))
+        for user_id, code in permissions:
+            by_user[user_id].permissions.append(code)
+    return page
 
 
 async def get_employee(db: AsyncSession, merchant_id: UUID, user_id: UUID) -> IdentityResponse:

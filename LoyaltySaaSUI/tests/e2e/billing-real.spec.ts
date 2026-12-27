@@ -101,7 +101,7 @@ test('real subscription workspace grants an independent trial and records an ato
   await page.getByRole('checkbox', { name: /Main Branch/ }).check()
   await page.getByRole('checkbox', { name: /North Branch/ }).check()
   await page.getByRole('button', { name: 'Preview', exact: true }).click()
-  await expect(page.getByText('$600.00', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('$800.00', { exact: true }).first()).toBeVisible()
   await page.getByRole('button', { name: 'Review payment' }).click()
   const batchResponse = page.waitForResponse(
     (response) =>
@@ -125,7 +125,7 @@ test('real subscription workspace grants an independent trial and records an ato
   await page.getByRole('button', { name: 'Download combined receipt' }).click()
   await (await receiptEvent).saveAs(info.outputPath('batch-receipt.pdf'))
   await page.getByRole('link', { name: 'Related payments' }).click()
-  await expect(page.getByText('$600.00', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('$800.00', { exact: true }).first()).toBeVisible()
   const summary = await (
     await page.request.get('/api/v1/subscriptions/payments/summary', {
       params: { merchant_id: merchant, batch_id: group.id, page_size: 1 },
@@ -138,7 +138,7 @@ test('real subscription workspace grants an independent trial and records an ato
   expect(dashboardResponse.status()).toBe(200)
   const dashboard = await dashboardResponse.json()
   expect(dashboard.recent).toContainEqual(
-    expect.objectContaining({ id: group.id, batch: true, amount: '600.00' }),
+    expect.objectContaining({ id: group.id, batch: true, amount: '800.00' }),
   )
   await page.goto('/admin?preset=TODAY')
   await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible()

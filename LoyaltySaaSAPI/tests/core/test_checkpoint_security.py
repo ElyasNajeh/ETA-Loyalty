@@ -35,7 +35,7 @@ async def oracle(client, method, path, expected):
 
 async def test_every_session_operation_requires_a_valid_cookie(browser):
     operations = list(cookie_protected_operations())
-    assert len(operations) == 168
+    assert len(operations) == 170
     async with browser() as anonymous:
         for method, path in operations:
             await oracle(anonymous, method, path, 401)
@@ -96,7 +96,8 @@ async def test_valid_public_wallet_proof_cannot_access_platform_operations(brows
         assert response.status_code == 202
         assert (await client.get("/api/v1/public/customers/wallet-session")).json()["merchant_slug"] == merchant.slug
         for path in ("/api/v1/analytics/admin/dashboard/finance", "/api/v1/admin/wallet/summary",
-                     "/api/v1/admin/marketing/summary", f"/api/v1/merchants/{merchant.id}/customers"):
+                     "/api/v1/admin/marketing/summary", f"/api/v1/merchants/{merchant.id}/customers",
+                     "/api/v1/analytics/merchant/dashboard", "/api/v1/my/subscription/branches"):
             await oracle(client, "GET", path, 401)
 
 

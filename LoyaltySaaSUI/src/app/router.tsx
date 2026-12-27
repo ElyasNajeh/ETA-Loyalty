@@ -64,14 +64,70 @@ export const routes: RouteObject[] = [
                     ErrorBoundary: WorkspaceRouteError,
                   })),
                 children: [
-                  {
-                    index: true,
-                    handle: role === 'SUPER_ADMIN' ? 'dashboard' : 'home',
-                    lazy: () =>
-                      role === 'SUPER_ADMIN'
-                        ? import('@/features/dashboard/page')
-                        : import('@/features/auth/portal-page'),
-                  },
+                  ...(role !== 'MERCHANT_OWNER'
+                    ? [
+                        {
+                          index: true,
+                          handle: role === 'SUPER_ADMIN' ? 'dashboard' : 'home',
+                          lazy: () =>
+                            role === 'SUPER_ADMIN'
+                              ? import('@/features/dashboard/page')
+                              : import('@/features/auth/portal-page'),
+                        } satisfies RouteObject,
+                      ]
+                    : [
+                        {
+                          lazy: () => import('@/features/merchant-workspace/layout'),
+                          children: [
+                            {
+                              index: true,
+                              handle: 'dashboard',
+                              lazy: () => import('@/features/merchant-workspace/dashboard'),
+                            },
+                            {
+                              path: 'branches',
+                              handle: 'ownerBranches',
+                              lazy: () => import('@/features/merchant-workspace/branches'),
+                            },
+                            {
+                              path: 'branches/:branchId',
+                              handle: 'ownerBranches',
+                              lazy: () =>
+                                import('@/features/merchant-workspace/branches').then(
+                                  ({ EditOwnerBranch }) => ({ Component: EditOwnerBranch }),
+                                ),
+                            },
+                            {
+                              path: 'employees',
+                              handle: 'ownerEmployees',
+                              lazy: () => import('@/features/merchant-workspace/employees'),
+                            },
+                            {
+                              path: 'employees/new',
+                              handle: 'ownerEmployees',
+                              lazy: () =>
+                                import('@/features/merchant-workspace/employee-editor').then(
+                                  ({ CreateEmployee }) => ({ Component: CreateEmployee }),
+                                ),
+                            },
+                            {
+                              path: 'employees/:employeeId',
+                              handle: 'ownerEmployees',
+                              lazy: () => import('@/features/merchant-workspace/employee-editor'),
+                            },
+                            {
+                              path: 'subscription',
+                              handle: 'ownerSubscription',
+                              lazy: () => import('@/features/merchant-workspace/subscription'),
+                            },
+                            {
+                              path: 'settings',
+                              handle: 'settings',
+                              lazy: () => import('@/features/merchant-workspace/settings'),
+                            },
+                          ],
+                        } satisfies RouteObject,
+                      ]),
                   {
                     path: 'account',
                     children: [

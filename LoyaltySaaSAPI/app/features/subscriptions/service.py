@@ -204,10 +204,20 @@ async def quote_purchase(
     prices = await get_settings(db, lock=quoted_at is not None)
     position = await db.scalar(select(func.count()).select_from(Branch).where(
         Branch.merchant_id == merchant, tuple_(Branch.created_at, Branch.id) <= tuple_(branch.created_at, branch.id),
-    ))
+    )) or 1
+    additional_rate = False
+    if 1 < position <= prices.auto_pricing_max_branches:
+        other_paid_branch = select(CoveredBranch.branch_id).join(
+            Branch, (Branch.id == CoveredBranch.branch_id) & (Branch.merchant_id == CoveredBranch.merchant_id),
+        ).join(Subscription, Subscription.id == CoveredBranch.subscription_id).where(
+            CoveredBranch.merchant_id == merchant, CoveredBranch.branch_id != branch.id, Branch.is_active,
+            CoveredBranch.starts_at <= now, CoveredBranch.expires_at > now,
+            Subscription.subscription_type != Plan.TRIAL,
+        )
+        additional_rate = bool(await db.scalar(select(other_paid_branch.exists())))
     return pricing.calculate(prices, actor=actor, scope=scope, plan=plan, payment_type=request.payment_type,
-                             branch_position=position or 1, starts=starts, expires=expires,
-                             instant=quoted_at or now, override=request.agreed_price)
+                             branch_position=position, starts=starts, expires=expires,
+                             instant=quoted_at or now, override=request.agreed_price, additional_rate=additional_rate)
 
 
 async def _replay(db: AsyncSession, merchant: UUID, actor: UUID, key: UUID, fingerprint: str) -> ConfirmedPurchase | None:

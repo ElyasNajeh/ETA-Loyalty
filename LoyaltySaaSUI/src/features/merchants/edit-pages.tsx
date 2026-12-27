@@ -83,7 +83,17 @@ export function EditMerchant() {
   )
 }
 
-function MerchantEditor({ merchant }: { merchant: Merchant }) {
+export function MerchantEditor({
+  merchant,
+  owner = false,
+  returnTo = merchantPath(merchant.id),
+  readOnly = false,
+}: {
+  merchant: Merchant
+  owner?: boolean
+  returnTo?: string
+  readOnly?: boolean
+}) {
   const { t } = useTranslation()
   const api = useMerchantsApi()
   const cache = useQueryClient()
@@ -100,20 +110,21 @@ function MerchantEditor({ merchant }: { merchant: Merchant }) {
     const next = merchantFields(value)
     setBaseline(next)
     form.reset(next)
-    cache.setQueryData(api.detail(merchant.id), value)
-    void cache.invalidateQueries({ queryKey: api.lists })
+    cache.setQueryData(owner ? api.branding : api.detail(merchant.id), value)
+    if (!owner) void cache.invalidateQueries({ queryKey: api.lists })
   }
 
   async function submit(values: MerchantFields) {
-    if (wait) return
+    if (wait || readOnly) return
     await lock(async () => {
       setError(undefined)
       setLogoError(false)
       const changes = merchantChanges(values, baseline)
+      if (owner) delete changes.slug
       try {
         if (Object.keys(changes).length) {
           saved(
-            await api.request<Merchant>(merchantApi(merchant.id), {
+            await api.request<Merchant>(owner ? '/my/merchant' : merchantApi(merchant.id), {
               method: 'PATCH',
               data: changes,
             }),
@@ -130,7 +141,7 @@ function MerchantEditor({ merchant }: { merchant: Merchant }) {
       }
       if (selected) {
         try {
-          const updated = await api.uploadLogo(merchant.id, selected)
+          const updated = await api.uploadLogo(merchant.id, selected, owner)
           saved(updated)
           setSelected(null)
           toast.success(t('manage.logoSaved'))
@@ -156,40 +167,44 @@ function MerchantEditor({ merchant }: { merchant: Merchant }) {
       )}
       <UnsavedChanges dirty={isDirty || Boolean(selected)} pending={isSubmitting} />
       <form noValidate className="grid gap-4" onSubmit={form.handleSubmit(submit)}>
-        <MerchantInputs
-          read={(key) => form.getValues(key)}
-          write={(key, value) =>
-            form.setValue(key, value, { shouldDirty: true, shouldValidate: true })
-          }
-          legacy={
-            !baseline.name_ar ||
-            !baseline.name_en ||
-            !baseline.business_type_ar ||
-            !baseline.business_type_en
-          }
-          bind={(key) => ({ field: form.register(key), error: errors[key]?.message })}
-        />
-        <ImageUpload
-          value={selected}
-          disabled={isSubmitting}
-          onChange={(file) => {
-            setSelected(file)
-            setLogoError(false)
-            setError(undefined)
-          }}
-        />
+        <fieldset disabled={readOnly} className="grid min-w-0 gap-4">
+          <MerchantInputs
+            showSlug={!owner}
+            allowTranslation={!owner}
+            read={(key) => form.getValues(key)}
+            write={(key, value) =>
+              form.setValue(key, value, { shouldDirty: true, shouldValidate: true })
+            }
+            legacy={
+              !baseline.name_ar ||
+              !baseline.name_en ||
+              !baseline.business_type_ar ||
+              !baseline.business_type_en
+            }
+            bind={(key) => ({ field: form.register(key), error: errors[key]?.message })}
+          />
+          <ImageUpload
+            value={selected}
+            disabled={isSubmitting}
+            onChange={(file) => {
+              setSelected(file)
+              setLogoError(false)
+              setError(undefined)
+            }}
+          />
+        </fieldset>
         {logoError && <p className="text-sm text-muted-foreground">{t('manage.logoNotSaved')}</p>}
         <FormFailure error={error} wait={wait} />
         <div className="flex flex-wrap gap-2">
           <LoadingButton
             type="submit"
             pending={isSubmitting}
-            disabled={(!isDirty && !selected) || wait > 0}
+            disabled={readOnly || (!isDirty && !selected) || wait > 0}
           >
             {t(logoError ? 'manage.retryLogo' : 'actions.save')}
           </LoadingButton>
           <Button asChild variant="outline">
-            <Link to={merchantPath(merchant.id)}>{t('actions.cancel')}</Link>
+            <Link to={returnTo}>{t('actions.cancel')}</Link>
           </Button>
         </div>
       </form>
@@ -250,7 +265,21 @@ function changesToBranch(values: BranchFields, original: BranchFields): BranchPa
   }
 }
 
-function BranchEditor({ merchantId, branch }: { merchantId: string; branch?: Branch }) {
+export function BranchEditor({
+  merchantId,
+  branch,
+  owner = false,
+  returnTo = `${merchantPath(merchantId)}/branches`,
+  readOnly = false,
+  onSaved,
+}: {
+  merchantId: string
+  branch?: Branch
+  owner?: boolean
+  returnTo?: string
+  readOnly?: boolean
+  onSaved?: (saved: Branch) => void
+}) {
   const { t } = useTranslation()
   const api = useMerchantsApi()
   const cache = useQueryClient()
@@ -262,26 +291,32 @@ function BranchEditor({ merchantId, branch }: { merchantId: string; branch?: Bra
   const { errors, isSubmitting, isDirty } = form.formState
   const wait = useRetrySeconds(error?.info.retryAt)
   const lock = useSubmissionLock()
-  const path = `${merchantPath(merchantId)}/branches`
+  const path = returnTo
 
   async function submit(values: BranchFields) {
-    if (wait || uncertain || created) return
+    if (wait || uncertain || created || readOnly || (owner && !branch)) return
     await lock(async () => {
       setError(undefined)
       try {
         const data = branch ? changesToBranch(values, baseline) : branchPayload(values)
         if (branch && !Object.keys(data).length) return
-        const saved = await api.request<Branch>(branchApi(merchantId, branch?.id), {
-          method: branch ? 'PATCH' : 'POST',
-          data,
-          params: branch ? undefined : { cover_trial: false },
-        })
+        const saved = await api.request<Branch>(
+          owner ? `/my/branches/${branch?.id}` : branchApi(merchantId, branch?.id),
+          {
+            method: branch ? 'PATCH' : 'POST',
+            data,
+            params: branch ? undefined : { cover_trial: false },
+          },
+        )
         const next = branchFields(saved)
         setBaseline(next)
         form.reset(next)
-        cache.setQueryData(api.branch(merchantId, saved.id), saved)
-        void cache.invalidateQueries({ queryKey: api.branches(merchantId) })
-        void cache.invalidateQueries({ queryKey: [...api.detail(merchantId), 'subscription'] })
+        if (!owner) {
+          cache.setQueryData(api.branch(merchantId, saved.id), saved)
+          void cache.invalidateQueries({ queryKey: api.branches(merchantId) })
+          void cache.invalidateQueries({ queryKey: [...api.detail(merchantId), 'subscription'] })
+        }
+        onSaved?.(saved)
         if (!branch) setCreated(saved.id)
         toast.success(t(branch ? 'manage.branchSaved' : 'manage.branchCreated'))
       } catch (failure) {
@@ -328,7 +363,7 @@ function BranchEditor({ merchantId, branch }: { merchantId: string; branch?: Bra
         <h2 className="text-xl font-bold">
           {t(branch ? 'manage.editBranch' : 'manage.addBranch')}
         </h2>
-        {branch && (
+        {branch && !owner && (
           <StatusAction
             scope="branch"
             active={branch.is_active}
@@ -343,36 +378,39 @@ function BranchEditor({ merchantId, branch }: { merchantId: string; branch?: Bra
           />
         )}
       </div>
-      <p className="text-sm text-muted-foreground">{t('manage.branchCoverageHelp')}</p>
+      {!owner && <p className="text-sm text-muted-foreground">{t('manage.branchCoverageHelp')}</p>}
       <UnsavedChanges dirty={isDirty} pending={isSubmitting} />
       <form className="grid gap-4" noValidate onSubmit={form.handleSubmit(submit)}>
-        <BranchInputs
-          read={(key) => form.getValues(key)}
-          write={(key, value) =>
-            form.setValue(key, value, { shouldDirty: true, shouldValidate: true })
-          }
-          legacy={Boolean(
-            branch &&
-            (!baseline.name_ar ||
-              !baseline.name_en ||
-              !baseline.address_ar ||
-              !baseline.address_en),
-          )}
-          bind={(key) => ({ field: form.register(key), error: errors[key]?.message })}
-        />
-        <Controller
-          control={form.control}
-          name="working_hours"
-          render={({ field, fieldState }) => (
-            <WorkingHoursEditor
-              value={field.value}
-              onChange={field.onChange}
-              onBlur={field.onBlur}
-              focusRef={field.ref}
-              error={fieldState.error?.message}
-            />
-          )}
-        />
+        <fieldset disabled={readOnly} className="grid min-w-0 gap-4">
+          <BranchInputs
+            allowTranslation={!owner}
+            read={(key) => form.getValues(key)}
+            write={(key, value) =>
+              form.setValue(key, value, { shouldDirty: true, shouldValidate: true })
+            }
+            legacy={Boolean(
+              branch &&
+              (!baseline.name_ar ||
+                !baseline.name_en ||
+                !baseline.address_ar ||
+                !baseline.address_en),
+            )}
+            bind={(key) => ({ field: form.register(key), error: errors[key]?.message })}
+          />
+          <Controller
+            control={form.control}
+            name="working_hours"
+            render={({ field, fieldState }) => (
+              <WorkingHoursEditor
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                focusRef={field.ref}
+                error={fieldState.error?.message}
+              />
+            )}
+          />
+        </fieldset>
         <FormFailure error={error} wait={wait} />
         {uncertain && (
           <p className="text-sm text-muted-foreground" role="status">
@@ -383,7 +421,7 @@ function BranchEditor({ merchantId, branch }: { merchantId: string; branch?: Bra
           <LoadingButton
             type="submit"
             pending={isSubmitting}
-            disabled={uncertain || (Boolean(branch) && !isDirty) || wait > 0}
+            disabled={readOnly || uncertain || (Boolean(branch) && !isDirty) || wait > 0}
           >
             {t(branch ? 'actions.save' : 'manage.addBranch')}
           </LoadingButton>

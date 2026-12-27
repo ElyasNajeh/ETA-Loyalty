@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page } from '@playwright/test'
 import type { Identity, Role } from '../../src/features/auth/contracts'
 import { fixtureIdentity, problem } from '../fixtures/auth'
-import { mockDashboard, test } from '../fixtures/mocked-api'
+import { mockDashboard, mockOwnerDashboard, test } from '../fixtures/mocked-api'
 
 const merchant = { name: 'Cedar Market', name_ar: 'أسواق الأرز', name_en: 'Cedar Market' }
 const branch = { name: 'Old Town', name_ar: 'البلدة القديمة', name_en: 'Old Town' }
@@ -12,6 +12,7 @@ async function workspaceFixture(page: Page, role: Role, language: 'ar' | 'en' = 
   const identity = fixtureIdentity(role)
   const requests = { identity: 0, branding: 0 }
   if (role === 'SUPER_ADMIN') await mockDashboard(page)
+  if (role === 'MERCHANT_OWNER') await mockOwnerDashboard(page)
   await page.addInitScript(
     ({ id, language }) => {
       const key = `loyaltysaas.preferences.v1.account.${id}`
@@ -45,7 +46,7 @@ test('desktop navigation keeps its shell and branding query while settings route
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto('/merchant')
   const nav = page.getByRole('navigation', { name: 'Workspace navigation' })
-  await expect(nav.getByRole('link', { name: 'Workspace', exact: true })).toHaveAttribute(
+  await expect(nav.getByRole('link', { name: 'Dashboard', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   )
@@ -192,6 +193,7 @@ test('a settings chunk failure keeps the header and navigation available', async
 test('switching merchant accounts isolates branding and the saved desktop sidebar', async ({
   page,
 }) => {
+  await mockOwnerDashboard(page)
   await page.setViewportSize({ width: 1280, height: 900 })
   const first = fixtureIdentity('MERCHANT_OWNER', 'first-owner')
   const second = {

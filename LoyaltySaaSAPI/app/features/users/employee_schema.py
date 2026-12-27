@@ -4,7 +4,7 @@ from uuid import UUID
 from pydantic import Field, StringConstraints, model_validator
 
 from app.features.authorization.registry import PERMISSION_CODE_PATTERN
-from app.features.users.schema import Password, UserFilters, UserInput
+from app.features.users.schema import Password, UserFilters, UserInput, UserResponse
 from app.shared.fields import StrictInput
 
 
@@ -15,6 +15,13 @@ class EmployeeCreate(UserInput):
 
 class EmployeeFilters(UserFilters):
     branch_id: UUID | None = None
+
+
+class EmployeeRow(UserResponse):
+    branch_name: str
+    branch_name_ar: str | None
+    branch_name_en: str | None
+    permissions: list[str] = Field(default_factory=list)
 
 
 class BranchAssignment(StrictInput):

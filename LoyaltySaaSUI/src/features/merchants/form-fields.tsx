@@ -34,12 +34,18 @@ export function MerchantInputs({
   write,
   legacy = false,
   regenerateSlug,
-}: TextBindings<keyof MerchantFields> & { regenerateSlug?: () => void }) {
+  showSlug = true,
+  allowTranslation = true,
+}: TextBindings<keyof MerchantFields> & {
+  regenerateSlug?: () => void
+  showSlug?: boolean
+  allowTranslation?: boolean
+}) {
   const { t } = useTranslation()
   const [translate, setTranslate] = useState(false)
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <TranslationConsent enabled={translate} onChange={setTranslate} />
+      {allowTranslation && <TranslationConsent enabled={translate} onChange={setTranslate} />}
       {(
         [
           ['name', 'merchant_name'],
@@ -59,14 +65,16 @@ export function MerchantInputs({
           multiline={key === 'description'}
         />
       ))}
-      <div>
-        <TextField label={t('manage.slug')} {...bind('slug')} required dir="ltr" />
-        {regenerateSlug && (
-          <Button variant="ghost" className="-mt-3 px-1.5 text-xs" onClick={regenerateSlug}>
-            {t('manage.regenerateSlug')}
-          </Button>
-        )}
-      </div>
+      {showSlug && (
+        <div>
+          <TextField label={t('manage.slug')} {...bind('slug')} required dir="ltr" />
+          {regenerateSlug && (
+            <Button variant="ghost" className="-mt-3 px-1.5 text-xs" onClick={regenerateSlug}>
+              {t('manage.regenerateSlug')}
+            </Button>
+          )}
+        </div>
+      )}
       <TextField label={t('manage.phone')} {...bind('phone')} type="tel" dir="ltr" />
       <TextField label={t('auth.email')} {...bind('email')} type="email" dir="ltr" />
     </div>
@@ -78,12 +86,13 @@ export function BranchInputs({
   read,
   write,
   legacy = false,
-}: TextBindings<Exclude<keyof BranchFields, 'working_hours'>>) {
+  allowTranslation = true,
+}: TextBindings<Exclude<keyof BranchFields, 'working_hours'>> & { allowTranslation?: boolean }) {
   const { t } = useTranslation()
   const [translate, setTranslate] = useState(false)
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <TranslationConsent enabled={translate} onChange={setTranslate} />
+      {allowTranslation && <TranslationConsent enabled={translate} onChange={setTranslate} />}
       {(
         [
           ['name', 'branch_name'],

@@ -45,6 +45,27 @@ export function sameScope(first: Identity, second: Identity) {
 export function safeDestination(value: unknown, role: Role) {
   const paths = workspacePaths(role)
   if (typeof value !== 'string' || /[\\%\s?#]/u.test(value)) return paths.home
+  if (role === 'MERCHANT_OWNER') {
+    const parts = value.split('/')
+    const [, , section, detail] = parts
+    if (
+      [
+        '/merchant/branches',
+        '/merchant/employees',
+        '/merchant/employees/new',
+        '/merchant/subscription',
+        '/merchant/settings',
+      ].includes(value)
+    )
+      return value
+    if (
+      value.startsWith('/merchant/') &&
+      parts.length === 4 &&
+      (section === 'employees' || section === 'branches') &&
+      validEntityId(detail)
+    )
+      return value
+  }
   if (
     role === 'SUPER_ADMIN' &&
     [

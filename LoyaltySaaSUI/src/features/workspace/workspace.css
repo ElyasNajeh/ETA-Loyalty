@@ -255,6 +255,22 @@ html:has(.workspace-drawer[open]) {
   gap: 0.4rem;
   margin-inline-start: auto;
 }
+.workspace-header[data-owner='true'] {
+  flex-wrap: wrap;
+}
+.workspace-owner-branch {
+  flex-basis: 100%;
+  min-inline-size: 0;
+}
+@media (min-width: 64rem) {
+  .workspace-owner-branch {
+    order: -1;
+    flex-basis: auto;
+  }
+  .workspace-header[data-owner='true'] > .icon-button {
+    order: -2;
+  }
+}
 .icon-button {
   inline-size: 2.75rem;
   flex: none;

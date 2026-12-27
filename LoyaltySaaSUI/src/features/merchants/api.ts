@@ -38,22 +38,24 @@ export function useMerchant(merchantId: string) {
 export function useMerchantsApi() {
   const { id, merchant_id, branch_id } = useIdentity()
   const session = useSession()
-  const root = [
-    ...accountQueryKey({ userId: id, merchantId: merchant_id, branchId: branch_id }),
-    'merchants',
-  ] as const
+  const scope = accountQueryKey({ userId: id, merchantId: merchant_id, branchId: branch_id })
+  const root = [...scope, 'merchants'] as const
   return {
     request: session.request,
+    branding: [...scope, 'merchant-brand'] as const,
     translationAvailability: [...root, 'translation-availability'] as const,
     lists: [...root, 'list'] as const,
     detail: (merchant: string) => [...root, 'detail', merchant] as const,
     owner: (merchant: string) => [...root, 'owner', merchant] as const,
     branches: (merchant: string) => [...root, 'branches', merchant] as const,
     branch: (merchant: string, branch: string) => [...root, 'branch', merchant, branch] as const,
-    uploadLogo(merchant: string, file: File) {
+    uploadLogo(merchant: string, file: File, owner = false) {
       const data = new FormData()
       data.set('file', file)
-      return session.request<Merchant>(`${merchantApi(merchant)}/logo`, { method: 'PUT', data })
+      return session.request<Merchant>(`${owner ? '/my/merchant' : merchantApi(merchant)}/logo`, {
+        method: 'PUT',
+        data,
+      })
     },
   }
 }

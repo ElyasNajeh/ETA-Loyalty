@@ -14,29 +14,45 @@ function NavigationLinks({
   onNavigate?: () => void
 }) {
   const { t } = useTranslation()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
+  const branch = new URLSearchParams(search).get('branch')
   return (
     <ul className="workspace-nav-list">
-      {items.map(({ to, label, icon: Icon, children, descendants, related }) => (
+      {items.map(({ to, label, icon: Icon, children, descendants, related, planned }) => (
         <li key={to}>
-          <Link
-            to={to}
-            aria-current={
-              pathname === to ||
-              (descendants && pathname.startsWith(`${to}/`)) ||
-              related?.some((path) => pathname === path || pathname.startsWith(`${path}/`))
-                ? 'page'
-                : undefined
-            }
-            className="workspace-nav-link"
-            onClick={onNavigate}
-          >
-            <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
-            <span className="workspace-nav-label">{t(label)}</span>
-            <span aria-hidden="true" className="workspace-nav-tooltip">
-              {t(label)}
+          {planned ? (
+            <span
+              className="workspace-nav-link text-muted-foreground"
+              title={t('workspace.planned')}
+            >
+              <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
+              <span className="workspace-nav-label">{t(label)}</span>
+              <span className="sr-only"> · {t('workspace.planned')}</span>
             </span>
-          </Link>
+          ) : (
+            <Link
+              to={
+                to.startsWith('/merchant') && branch
+                  ? { pathname: to, search: new URLSearchParams({ branch }).toString() }
+                  : to
+              }
+              aria-current={
+                pathname === to ||
+                (descendants && pathname.startsWith(`${to}/`)) ||
+                related?.some((path) => pathname === path || pathname.startsWith(`${path}/`))
+                  ? 'page'
+                  : undefined
+              }
+              className="workspace-nav-link"
+              onClick={onNavigate}
+            >
+              <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
+              <span className="workspace-nav-label">{t(label)}</span>
+              <span aria-hidden="true" className="workspace-nav-tooltip">
+                {t(label)}
+              </span>
+            </Link>
+          )}
           {children?.length ? <NavigationLinks items={children} onNavigate={onNavigate} /> : null}
         </li>
       ))}

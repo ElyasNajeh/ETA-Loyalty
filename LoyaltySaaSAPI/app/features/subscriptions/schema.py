@@ -434,6 +434,29 @@ class BranchSubscriptionRow(MerchantSubscriptionRow):
     prepaid_starts_at: datetime | None
 
 
+class OwnerBranchFilters(BranchSubscriptionFilters):
+    branch_id: UUID | None = None
+
+
+class OwnerBranchSubscription(BaseModel):
+    branch_id: UUID
+    branch_name: str
+    branch_name_ar: str | None
+    branch_name_en: str | None
+    address: str
+    address_ar: str | None
+    address_en: str | None
+    phone: str | None
+    is_active: bool
+    status: SubscriptionStatus
+    subscription_type: Plan | None
+    starts_at: datetime | None
+    expires_at: datetime | None
+    coverage_ends_at: datetime | None
+    prepaid_starts_at: datetime | None
+    remaining_days: int | None
+
+
 class BranchSubscriptionWorkspace(SubscriptionWorkspace):
     branch: BranchCoverage
     merchant_active: bool

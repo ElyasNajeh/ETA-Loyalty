@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 import pytest
 from sqlalchemy import select
 
@@ -55,6 +57,9 @@ async def test_employee_lifecycle_and_cross_merchant_guards(browser, factory, ma
         assert (await owner.put(f"{item}/permissions", json={"permissions": ["users.manage"]})).status_code == 422
         grant = await owner.put(f"{item}/permissions", json={"permissions": ["branch.read"]})
         assert grant.status_code == 200 and grant.json()["permissions"] == ["branch.read"]
+        listing = (await owner.get(URL, params={"branch_id": str(branches[0].id), "page_size": 1})).json()["items"]
+        assert [row["id"] for row in listing] == [user["id"]]
+        assert listing[0]["branch_name"] == branches[0].name and listing[0]["permissions"] == ["branch.read"]
         assert (await employee.get(own_branch)).status_code == 200
         assert (await employee.get(f"/api/v1/my/branches/{branches[1].id}")).status_code == 404
         assert (await employee.get(f"/api/v1/my/branches/{foreign_branches[0].id}")).status_code == 404
@@ -64,6 +69,20 @@ async def test_employee_lifecycle_and_cross_merchant_guards(browser, factory, ma
         async with factory() as db:
             grantor = await db.scalar(select(UserPermission.granted_by))
             assert grantor == owner_user.id
+        assert (await owner.put(f"{item}/permissions", json={"permissions": ["branch.read", "loyalty.earn"]})).status_code == 200
+        customer = await owner.post("/api/v1/my/customers", json={
+            "full_name": "Branch transfer member", "phone": "+12025550135", "date_of_birth": "2000-02-29",
+            "registration_branch_id": str(branches[0].id),
+        })
+        assert customer.status_code == 201
+        earn = {"customer_id": customer.json()["id"], "purchase_amount": "100"}
+        quote = await employee.post("/api/v1/my/loyalty/earn/preview", json=earn)
+        assert quote.status_code == 200
+        transaction = await employee.post("/api/v1/my/loyalty/transactions", json={
+            **earn, "settings_version": quote.json()["settings_version"],
+            "expected_balance_before": quote.json()["balance_before"], "idempotency_key": str(uuid4()),
+        })
+        assert transaction.status_code == 201
         assert (await owner.put(f"{item}/permissions", json={"permissions": []})).status_code == 200
         assert (await employee.get(own_branch)).status_code == 403
 
@@ -75,6 +94,8 @@ async def test_employee_lifecycle_and_cross_merchant_guards(browser, factory, ma
         assert (await employee.get(f"{AUTH}/me")).status_code == 401
         assert (await employee.post(f"{AUTH}/refresh")).status_code == 401
         assert (await login(employee, "cashier")).json()["branch_id"] == str(branches[1].id)
+        history = (await owner.get(f"/api/v1/my/loyalty/transactions/{transaction.json()['id']}")).json()
+        assert history["branch_id"] == str(branches[0].id) and history["actor_user_id"] == user["id"]
         assert (await owner.patch(item, json={"full_name": "Updated"})).json()["full_name"] == "Updated"
         assert (await owner.put(f"{item}/password", json=replacement)).status_code == 204
         assert (await employee.get(f"{AUTH}/me")).status_code == 401

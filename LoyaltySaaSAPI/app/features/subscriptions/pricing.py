@@ -46,12 +46,13 @@ class Price:
 def calculate(
     prices: SubscriptionSettings, *, actor: UUID, scope: dict, plan: Plan, payment_type: PaymentType,
     branch_position: int, starts: datetime, expires: datetime, instant: datetime, override: Decimal | None,
+    additional_rate: bool = False,
 ) -> Price:
     annual = plan == Plan.ANNUAL
     base = prices.annual_base_price if annual else prices.semiannual_base_price
     extra = prices.annual_extra_branch_price if annual else prices.semiannual_extra_branch_price
     custom = branch_position > prices.auto_pricing_max_branches
-    total = base if branch_position == 1 else extra
+    total = extra if additional_rate else base
     snapshot = {"currency": "USD", "settings_at": prices.updated_at.isoformat(), "base_price": str(base),
                 "extra_branch_price": str(extra), "auto_pricing_max_branches": prices.auto_pricing_max_branches,
                 "branch_count": 1, "branch_position": branch_position, "custom_pricing_required": custom}

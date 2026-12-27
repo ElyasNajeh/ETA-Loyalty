@@ -327,6 +327,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/merchant/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Merchant Dashboard */
+        get: operations["merchant_dashboard_api_v1_analytics_merchant_dashboard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/merchant/employees": {
         parameters: {
             query?: never;
@@ -2141,6 +2158,23 @@ export interface paths {
         };
         /** Owner Status */
         get: operations["owner_status_api_v1_my_subscription_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/my/subscription/branches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner Branches */
+        get: operations["owner_branches_api_v1_my_subscription_branches_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4254,6 +4288,45 @@ export interface components {
             /** Visits */
             visits: number | null;
         };
+        /** EmployeeRow */
+        EmployeeRow: {
+            /** Branch Id */
+            branch_id: string | null;
+            /** Branch Name */
+            branch_name: string;
+            /** Branch Name Ar */
+            branch_name_ar: string | null;
+            /** Branch Name En */
+            branch_name_en: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Email */
+            email: string;
+            /** Full Name */
+            full_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Merchant Id */
+            merchant_id: string | null;
+            /** Permissions */
+            permissions?: string[];
+            role: components["schemas"]["RoleName"];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Username */
+            username: string;
+        };
         /** EmployeeWorkspaceNames */
         EmployeeWorkspaceNames: {
             branch: components["schemas"]["WorkspaceDisplayName"];
@@ -4736,6 +4809,73 @@ export interface components {
              */
             updated_at: string;
         };
+        /** MerchantDashboard */
+        MerchantDashboard: {
+            /** Active Branches */
+            active_branches: number;
+            /** Alerts */
+            alerts: components["schemas"]["MerchantDashboardBranch"][];
+            /** Charts */
+            charts: components["schemas"]["Series"][];
+            /** Earned Points */
+            earned_points: number | string;
+            /** New Customers */
+            new_customers: number;
+            period: components["schemas"]["Period"];
+            /** Recent Transactions */
+            recent_transactions: components["schemas"]["MerchantDashboardTransaction"][];
+            /** Redeemed Points */
+            redeemed_points: number | string;
+            /** Total Customers */
+            total_customers: number;
+            /** Total Transactions */
+            total_transactions: number;
+        };
+        /** MerchantDashboardBranch */
+        MerchantDashboardBranch: {
+            /**
+             * Branch Id
+             * Format: uuid
+             */
+            branch_id: string;
+            /** Branch Name */
+            branch_name: string;
+            /** Branch Name Ar */
+            branch_name_ar: string | null;
+            /** Branch Name En */
+            branch_name_en: string | null;
+            /** Coverage Ends At */
+            coverage_ends_at: string | null;
+            /** Is Active */
+            is_active: boolean;
+            /** Remaining Days */
+            remaining_days: number | null;
+            status: components["schemas"]["SubscriptionStatus"];
+        };
+        /** MerchantDashboardTransaction */
+        MerchantDashboardTransaction: {
+            /** Branch Name */
+            branch_name: string;
+            /** Branch Name Ar */
+            branch_name_ar: string | null;
+            /** Branch Name En */
+            branch_name_en: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Customer Name */
+            customer_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Points Delta */
+            points_delta: number | string;
+            transaction_type: components["schemas"]["TransactionType"];
+        };
         /** MerchantOverview */
         MerchantOverview: {
             activity: components["schemas"]["Activity"];
@@ -4936,6 +5076,42 @@ export interface components {
             /** Opens */
             opens: string;
         };
+        /** OwnerBranchSubscription */
+        OwnerBranchSubscription: {
+            /** Address */
+            address: string;
+            /** Address Ar */
+            address_ar: string | null;
+            /** Address En */
+            address_en: string | null;
+            /**
+             * Branch Id
+             * Format: uuid
+             */
+            branch_id: string;
+            /** Branch Name */
+            branch_name: string;
+            /** Branch Name Ar */
+            branch_name_ar: string | null;
+            /** Branch Name En */
+            branch_name_en: string | null;
+            /** Coverage Ends At */
+            coverage_ends_at: string | null;
+            /** Expires At */
+            expires_at: string | null;
+            /** Is Active */
+            is_active: boolean;
+            /** Phone */
+            phone: string | null;
+            /** Prepaid Starts At */
+            prepaid_starts_at: string | null;
+            /** Remaining Days */
+            remaining_days: number | null;
+            /** Starts At */
+            starts_at: string | null;
+            status: components["schemas"]["SubscriptionStatus"];
+            subscription_type: components["schemas"]["Plan"] | null;
+        };
         /** PaginatedResponse[BranchResponse] */
         PaginatedResponse_BranchResponse_: {
             /** Items */
@@ -5040,6 +5216,19 @@ export interface components {
             /** Total Pages */
             total_pages: number;
         };
+        /** PaginatedResponse[EmployeeRow] */
+        PaginatedResponse_EmployeeRow_: {
+            /** Items */
+            items: components["schemas"]["EmployeeRow"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
         /** PaginatedResponse[JobView] */
         PaginatedResponse_JobView_: {
             /** Items */
@@ -5083,6 +5272,19 @@ export interface components {
         PaginatedResponse_MerchantSubscriptionRow_: {
             /** Items */
             items: components["schemas"]["MerchantSubscriptionRow"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
+        /** PaginatedResponse[OwnerBranchSubscription] */
+        PaginatedResponse_OwnerBranchSubscription_: {
+            /** Items */
+            items: components["schemas"]["OwnerBranchSubscription"][];
             /** Page */
             page: number;
             /** Page Size */
@@ -8287,6 +8489,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CustomersReport"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    merchant_dashboard_api_v1_analytics_merchant_dashboard_get: {
+        parameters: {
+            query?: {
+                preset?: "TODAY" | "LAST_7_DAYS" | "LAST_30_DAYS" | "THIS_YEAR" | "CUSTOM_RANGE";
+                start_date?: string | null;
+                end_date?: string | null;
+                branch_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MerchantDashboard"];
                 };
             };
             /** @description Unauthorized */
@@ -13620,7 +13883,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PaginatedResponse_UserResponse_"];
+                    "application/json": components["schemas"]["PaginatedResponse_EmployeeRow_"];
                 };
             };
             /** @description Unauthorized */
@@ -16681,7 +16944,9 @@ export interface operations {
     };
     owner_status_api_v1_my_subscription_get: {
         parameters: {
-            query?: never;
+            query?: {
+                include_branches?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -16708,6 +16973,86 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    owner_branches_api_v1_my_subscription_branches_get: {
+        parameters: {
+            query?: {
+                date_from?: string | null;
+                date_to?: string | null;
+                search?: string | null;
+                is_active?: boolean | null;
+                page?: number;
+                page_size?: number;
+                sort_direction?: "asc" | "desc";
+                status?: components["schemas"]["SubscriptionStatus"] | null;
+                remaining_days_max?: number | null;
+                subscription_type?: components["schemas"]["Plan"] | null;
+                sort_by?: "name" | "branch_name" | "coverage_ends_at";
+                sort_language?: ("ar" | "en") | null;
+                merchant_id?: string | null;
+                branch_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_OwnerBranchSubscription_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

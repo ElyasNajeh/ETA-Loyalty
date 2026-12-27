@@ -8,7 +8,7 @@ from app.features.auth.cookies import require_trusted_origin
 from app.features.authorization.dependency import MerchantOwner, merchant_scope, require_merchant_owner
 from app.features.users import employee_service as service
 from app.features.users.employee_schema import (
-    AssignablePermission, BranchAssignment, EmployeeCreate, EmployeeFilters, PermissionAssignment,
+    AssignablePermission, BranchAssignment, EmployeeCreate, EmployeeFilters, EmployeeRow, PermissionAssignment,
 )
 from app.features.users.schema import IdentityResponse, PasswordReplacement, UserProfilePatch, UserResponse, UserStatus
 from app.shared.pagination import PaginatedResponse
@@ -22,7 +22,7 @@ WRITE = [Depends(require_trusted_origin)]
 @router.get("")
 async def list_employees(
     owner: MerchantOwner, filters: Annotated[EmployeeFilters, Query()], db: DB,
-) -> PaginatedResponse[UserResponse]:
+) -> PaginatedResponse[EmployeeRow]:
     return await service.list_employees(db, merchant_scope(owner), filters)
 
 

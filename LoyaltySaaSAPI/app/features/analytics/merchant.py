@@ -8,14 +8,17 @@ from app.core.business_time import BUSINESS_ZONE
 from app.features.analytics import metrics as m
 from app.features.analytics.period import Interval, Period
 from app.features.analytics.schema import (
-    Behavior, BranchFilters, CustomerFilters, CustomerRow, CustomersReport, LoyaltyReport, MerchantOverview, PageFilters,
+    Behavior, BranchFilters, CustomerFilters, CustomerRow, CustomersReport, LoyaltyReport, MerchantDashboard,
+    MerchantDashboardBranch, MerchantDashboardTransaction, MerchantOverview, PageFilters,
     PerformanceFilters, PerformanceReport, PerformanceRow, RecentActivity, RegistrationRow, RewardRank, SubscriptionSummary,
 )
 from app.features.audit.model import AuditLog
 from app.features.branches.model import Branch
 from app.features.customers.model import Customer
-from app.features.loyalty.model import CustomerBranchBalance, TransactionType
-from app.features.subscriptions.reporting import detail as subscription_details
+from app.features.loyalty.model import CustomerBranchBalance, LoyaltyTransaction, TransactionType
+from app.features.subscriptions.model import SubscriptionStatus
+from app.features.subscriptions.reporting import branch_states, detail as subscription_details
+from app.features.subscriptions.schema import BranchSubscriptionFilters
 from app.features.users.model import EMPLOYEE_ROLE, User
 from app.shared.pagination import PaginatedResponse, paginate
 
@@ -58,6 +61,48 @@ async def overview(db: AsyncSession, scope: m.Scope, period: Period) -> Merchant
                             purchases=await m.purchase_totals(db, scope, period), subscription=SubscriptionSummary(
                                 status=status.status, remaining_days=status.remaining_days, coverage_ends_at=status.coverage_ends_at,
                             ))
+
+
+async def dashboard(db: AsyncSession, scope: m.Scope, period: Period) -> MerchantDashboard:
+    total, new = await customer_counts(db, scope, period)
+    transactions = m.ledger(scope, period)
+    tx = transactions.c
+    earned, redeemed, transaction_count = (await db.execute(select(
+        func.coalesce(func.sum(tx.points_delta).filter(m.eligible(tx, TransactionType.EARN)), 0),
+        func.coalesce(-func.sum(tx.points_delta).filter(m.eligible(tx, TransactionType.REDEEM)), 0),
+        func.count(),
+    ).select_from(transactions))).one()
+    ledger = LoyaltyTransaction.__table__
+    recent = (await db.execute(select(
+        ledger.c.id, Customer.full_name.label("customer_name"), Branch.name.label("branch_name"),
+        Branch.name_ar.label("branch_name_ar"), Branch.name_en.label("branch_name_en"),
+        ledger.c.transaction_type, ledger.c.points_delta, ledger.c.created_at,
+    ).select_from(ledger).join(
+        Customer, (Customer.id == ledger.c.customer_id) & (Customer.merchant_id == ledger.c.merchant_id),
+    ).join(
+        Branch, (Branch.id == ledger.c.branch_id) & (Branch.merchant_id == ledger.c.merchant_id),
+    ).where(*scope.transactions(ledger.c), *period.current.contains(ledger.c.created_at))
+        .order_by(ledger.c.created_at.desc(), ledger.c.id.desc()).limit(8))).mappings()
+    coverage = branch_states(BranchSubscriptionFilters(merchant_id=scope.merchant), period.as_of, branch_id=scope.branch)
+    states = coverage.c
+    alerts = select(coverage).order_by(states.is_active.desc(), states.coverage_ends_at.asc().nulls_first(), states.branch_id).limit(8)
+    if scope.branch is None:
+        alerts = alerts.where(states.is_active, or_(
+            states.status.in_((SubscriptionStatus.EXPIRED, SubscriptionStatus.INACTIVE)), states.remaining_days <= 30,
+        ))
+    rows = (await db.execute(alerts)).mappings()
+    active_branches = await db.scalar(select(func.count()).select_from(Branch).where(
+        Branch.merchant_id == scope.merchant, Branch.is_active,
+        Branch.id == scope.branch if scope.branch else literal(True),
+    ))
+    charts = await m.activity_chart(db, scope, period)
+    return MerchantDashboard(
+        period=period, total_customers=total, new_customers=int(new.current), earned_points=int(earned),
+        redeemed_points=int(redeemed), total_transactions=transaction_count, active_branches=active_branches or 0,
+        charts=[chart for chart in charts if chart.metric in {"earned_points", "redeemed_points"}],
+        recent_transactions=[MerchantDashboardTransaction.model_validate(row) for row in recent],
+        alerts=[MerchantDashboardBranch.model_validate(row) for row in rows],
+    )
 
 
 def _customer_visits(scope: m.Scope, period: Period, currency: str | None):

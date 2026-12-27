@@ -13,9 +13,11 @@ import {
 export function PeriodSelector({
   value,
   update,
+  options = presets,
 }: {
   value: ReportPeriod
   update: (period: ReportPeriod) => void
+  options?: readonly Preset[]
 }) {
   const { t } = useTranslation()
   const [mode, setMode] = useState<Preset>(value.preset)
@@ -47,13 +49,13 @@ export function PeriodSelector({
           className="auth-input"
           value={mode}
           onChange={(event) => {
-            const next = presets.find((item) => item === event.target.value) ?? defaultPreset
+            const next = options.find((item) => item === event.target.value) ?? defaultPreset
             setMode(next)
             setInvalid(false)
             if (next !== 'CUSTOM_RANGE') update({ preset: next })
           }}
         >
-          {presets.map((preset) => (
+          {options.map((preset) => (
             <option key={preset} value={preset}>
               {t(`dashboard.preset.${preset}`)}
             </option>

@@ -18,6 +18,7 @@ from app.features.authorization.dependency import MerchantOwner, PlatformAdmin, 
 from app.features.authorization.registry import RoleName
 from app.features.authorization.staff import lock_owner_merchant, lock_role_session
 from app.features.authorization.tenant import lock_merchant
+from app.features.branches.service import branch_for_merchant
 from app.features.merchants.model import Merchant
 from app.features.subscriptions import batch, pricing, reporting, service
 from app.features.subscriptions.model import Payment, PaymentBatch, Plan, Subscription, SubscriptionStatus
@@ -26,7 +27,8 @@ from app.features.subscriptions.schema import (
     AnalyticsFilters, BatchPreview, BatchRequest, BranchCoverage, BranchSubscriptionFilters, BranchSubscriptionRow, BranchSubscriptionWorkspace,
     ConfirmBatch, ConfirmedBatch,
     ConfirmedPurchase, ConfirmPurchase, ConfirmUpgrade, CoverageBranch, CoverageFilters, MerchantSubscriptionFilters, MerchantSubscriptionRow,
-    NewMerchantPrice, PaymentFilters, PaymentSummary, PaymentView, PeriodDetail, PeriodFilters, PeriodView, PlatformPaymentView,
+    NewMerchantPrice, OwnerBranchFilters, OwnerBranchSubscription, PaymentFilters, PaymentSummary, PaymentView, PeriodDetail,
+    PeriodFilters, PeriodView, PlatformPaymentView,
     PurchaseRequest, QuoteView, SettingsPatch, SettingsView, SubscriptionAnalytics, SubscriptionView,
     SubscriptionWorkspace, SubscriptionWorkspaceSummary, TrialExtension, TrialPreview, TrialSelection, UpgradeRequest,
 )
@@ -386,16 +388,27 @@ async def _owner_scope(db: AsyncSession, owner: UserSession, requested: UUID | N
 
 
 @owner_router.get("")
-async def owner_status(owner: MerchantOwner, db: DB) -> SubscriptionView:
+async def owner_status(owner: MerchantOwner, db: DB, include_branches: bool = True) -> SubscriptionView:
     async with db.begin():
         merchant = await _owner_scope(db, owner)
-        return await reporting.detail(db, merchant, await service.db_now(db))
+        return await reporting.detail(db, merchant, await service.db_now(db), include_branches=include_branches)
 
 
 @owner_router.get("/periods")
 async def owner_history(filters: PeriodsQuery, owner: MerchantOwner, db: DB) -> PaginatedResponse[PeriodView]:
     async with db.begin():
         return await reporting.periods(db, filters, await _owner_scope(db, owner, filters.merchant_id))
+
+
+@owner_router.get("/branches")
+async def owner_branches(
+    filters: Annotated[OwnerBranchFilters, Query()], owner: MerchantOwner, db: DB,
+) -> PaginatedResponse[OwnerBranchSubscription]:
+    async with db.begin():
+        merchant = await _owner_scope(db, owner, filters.merchant_id)
+        if filters.branch_id is not None:
+            await branch_for_merchant(db, merchant, filters.branch_id)
+        return await reporting.owner_branch_subscriptions(db, merchant, filters, await service.db_now(db))
 
 
 @owner_router.get("/periods/{period_id}")

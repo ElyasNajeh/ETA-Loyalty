@@ -1,0 +1,551 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+import * as z from 'zod/mini'
+import { AsyncContent } from '@/components/shared/async-content'
+import { LoadingButton } from '@/components/shared/loading-button'
+import { TextField } from '@/components/shared/text-field'
+import { Button } from '@/components/ui/button'
+import { FormFailure } from '@/features/auth/form-controls'
+import { accountFields } from '@/features/auth/profile-schema'
+import { dateValue } from '@/features/dashboard/period'
+import { QuerySection } from '@/features/subscriptions/list-ui'
+import { ApiError, normalizeApiError } from '@/lib/api/errors'
+import { businessText, businessTimeZone, formatInteger } from '@/lib/format'
+import { mapFieldErrors, useSubmissionLock, useValidatedForm } from '@/lib/forms'
+import { useOwnerApi, type Schema } from './api'
+
+type Action = 'scan' | 'register' | 'earn' | 'redeem'
+type Customer = Schema['CustomerIdentity']
+type Request = ReturnType<typeof useOwnerApi>['request']
+type Run = (task: () => Promise<void>) => Promise<void>
+const Camera = lazy(() => import('./camera'))
+const codeSchema = z.object({
+  loyalty_code: z
+    .string()
+    .check(z.refine((value) => /^[a-f0-9]{32}$/i.test(value.trim()), 'owner.invalidCode')),
+})
+const registration = z.object({
+  full_name: accountFields.full_name,
+  phone: z
+    .string()
+    .check(z.refine((value) => /^\+?[0-9 ().-]{7,48}$/.test(value.trim()), 'owner.invalidPhone')),
+  date_of_birth: z.string().check(
+    z.refine(
+      (value) =>
+        Number.isFinite(dateValue(value)) &&
+        value >= '0001-01-01' &&
+        value <=
+          new Intl.DateTimeFormat('sv-SE', {
+            timeZone: businessTimeZone,
+            dateStyle: 'short',
+          }).format(new Date()),
+      'monitor.birthDateInvalid',
+    ),
+  ),
+})
+
+export default function Operations({
+  action,
+  branchId,
+  close,
+}: {
+  action: Action
+  branchId: string
+  close: () => void
+}) {
+  const { t } = useTranslation()
+  const api = useOwnerApi()
+  const cache = useQueryClient()
+  const title = useId()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [mode, setMode] = useState(action)
+  const [customer, setCustomer] = useState<Customer>()
+  const [error, setError] = useState<ApiError>()
+  const [pending, setPending] = useState(false)
+  const lock = useSubmissionLock()
+  useEffect(() => {
+    const element = dialog.current
+    element?.showModal()
+    return () => element?.close()
+  }, [])
+
+  const run: Run = (task) =>
+    lock(async () => {
+      setPending(true)
+      setError(undefined)
+      try {
+        await task()
+      } catch (failure) {
+        const issue = normalizeApiError(failure)
+        if (issue.kind !== 'cancelled') setError(issue)
+      } finally {
+        setPending(false)
+      }
+    })
+
+  function success() {
+    void cache.invalidateQueries({ queryKey: [...api.key, 'dashboard'] })
+    toast.success(t(mode === 'register' ? 'owner.customerCreated' : 'owner.transactionSaved'))
+    close()
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby={title}
+      onCancel={(event) => {
+        event.preventDefault()
+        if (!pending) close()
+      }}
+      className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-1.5rem)] max-w-xl overflow-auto rounded-xl border border-border bg-surface p-4 text-foreground shadow-lg backdrop:bg-scrim sm:p-6"
+    >
+      <div className="grid min-w-0 gap-4">
+        <h2 id={title} className="text-xl font-bold">
+          {t(`owner.action.${mode}`)}
+        </h2>
+        {mode === 'register' ? (
+          <Register
+            request={api.request}
+            branchId={branchId}
+            run={run}
+            pending={pending}
+            success={success}
+          />
+        ) : !customer ? (
+          <Lookup request={api.request} run={run} pending={pending} onCustomer={setCustomer} />
+        ) : (
+          <>
+            <p className="font-semibold">
+              <bdi>{customer.full_name}</bdi>
+            </p>
+            {mode === 'scan' && (
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => setMode('earn')}>{t('owner.action.earn')}</Button>
+                <Button variant="outline" onClick={() => setMode('redeem')}>
+                  {t('owner.action.redeem')}
+                </Button>
+              </div>
+            )}
+            {mode === 'earn' && (
+              <Earn
+                customer={customer}
+                branchId={branchId}
+                run={run}
+                pending={pending}
+                error={error}
+                success={success}
+              />
+            )}
+            {mode === 'redeem' && (
+              <Redeem
+                customer={customer}
+                branchId={branchId}
+                run={run}
+                pending={pending}
+                error={error}
+                success={success}
+              />
+            )}
+          </>
+        )}
+        <FormFailure error={error} />
+        {error &&
+          (error.kind === 'network' ||
+            error.kind === 'timeout' ||
+            (error.info.status ?? 0) >= 500) && (
+            <p className="text-sm text-muted-foreground">{t('owner.uncertain')}</p>
+          )}
+        <Button variant="outline" disabled={pending} onClick={close}>
+          {t('actions.cancel')}
+        </Button>
+      </div>
+    </dialog>
+  )
+}
+
+function Lookup({
+  request,
+  run,
+  pending,
+  onCustomer,
+}: {
+  request: Request
+  run: Run
+  pending: boolean
+  onCustomer: (customer: Customer) => void
+}) {
+  const { t } = useTranslation()
+  const [camera, setCamera] = useState(false)
+  const form = useValidatedForm(codeSchema, { loyalty_code: '' })
+  const { setValue } = form
+  const scanned = useCallback(
+    (code: string) => {
+      setValue('loyalty_code', code, { shouldValidate: true })
+      setCamera(false)
+    },
+    [setValue],
+  )
+  return (
+    <form
+      className="grid gap-3"
+      noValidate
+      onSubmit={form.handleSubmit(({ loyalty_code }) =>
+        run(async () => {
+          onCustomer(
+            await request<Customer>('/my/loyalty/customer-lookup', {
+              method: 'POST',
+              data: { loyalty_code: loyalty_code.trim().toLowerCase() },
+            }),
+          )
+        }),
+      )}
+    >
+      <Button variant="outline" disabled={pending} onClick={() => setCamera(!camera)}>
+        {t(camera ? 'owner.stopCamera' : 'owner.startCamera')}
+      </Button>
+      {camera && (
+        <Suspense fallback={<AsyncContent state="loading" />}>
+          <Camera onCode={scanned} />
+        </Suspense>
+      )}
+      <TextField
+        label={t('owner.cardCode')}
+        field={form.register('loyalty_code')}
+        required
+        dir="ltr"
+        autoComplete="off"
+        error={form.formState.errors.loyalty_code?.message}
+      />
+      <LoadingButton type="submit" pending={pending}>
+        {t('owner.findCustomer')}
+      </LoadingButton>
+    </form>
+  )
+}
+
+function Register({
+  request,
+  branchId,
+  run,
+  pending,
+  success,
+}: {
+  request: Request
+  branchId: string
+  run: Run
+  pending: boolean
+  success: () => void
+}) {
+  const { t } = useTranslation()
+  const form = useValidatedForm(registration, { full_name: '', phone: '', date_of_birth: '' })
+  const { errors } = form.formState
+  return (
+    <form
+      className="grid gap-3"
+      noValidate
+      onSubmit={form.handleSubmit((data) =>
+        run(async () => {
+          try {
+            await request('/my/customers', {
+              method: 'POST',
+              data: { ...data, registration_branch_id: branchId },
+            })
+          } catch (failure) {
+            if (
+              !mapFieldErrors(
+                normalizeApiError(failure),
+                ['full_name', 'phone', 'date_of_birth'],
+                form.setError,
+              )
+            )
+              throw failure
+            return
+          }
+          success()
+        }),
+      )}
+    >
+      <TextField
+        field={form.register('full_name')}
+        required
+        label={t('auth.fullName')}
+        error={errors.full_name?.message}
+      />
+      <TextField
+        field={form.register('phone')}
+        required
+        type="tel"
+        dir="ltr"
+        label={t('manage.phone')}
+        error={errors.phone?.message}
+      />
+      <TextField
+        field={form.register('date_of_birth')}
+        required
+        type="date"
+        dir="ltr"
+        label={t('monitor.birthDate')}
+        error={errors.date_of_birth?.message}
+      />
+      <LoadingButton type="submit" pending={pending}>
+        {t('owner.action.register')}
+      </LoadingButton>
+    </form>
+  )
+}
+
+type LoyaltyAction = {
+  customer: Customer
+  branchId: string
+  run: Run
+  pending: boolean
+  error?: ApiError
+  success: () => void
+}
+const canRestart = (sent: boolean, error?: ApiError) =>
+  !sent || (error?.kind === 'http' && [400, 403, 404, 409, 422].includes(error.info.status ?? 0))
+
+function Earn({ customer, branchId, run, pending, error, success }: LoyaltyAction) {
+  const { t } = useTranslation()
+  const api = useOwnerApi()
+  const [value, setValue] = useState('')
+  const [submitted, setSubmitted] = useState(false)
+  const [preview, setPreview] = useState<{
+    result: Schema['PreviewResponse']
+    confirm: Schema['EarnInput']
+  }>()
+  const settings = useQuery<Schema['SettingsResponse'], ApiError>({
+    queryKey: [...api.key, 'loyalty-settings'],
+    queryFn: ({ signal }) => api.request('/my/loyalty/settings', { signal }),
+  })
+  if (preview)
+    return (
+      <div className="grid gap-2">
+        <p>
+          {t('owner.pointsToEarn', {
+            points: formatInteger(preview.result.calculated_points, api.language),
+          })}
+        </p>
+        <p>
+          {t('owner.balanceAfter', {
+            points: formatInteger(preview.result.balance_after, api.language),
+          })}
+        </p>
+        <LoadingButton
+          pending={pending}
+          onClick={() =>
+            void run(async () => {
+              setSubmitted(true)
+              await api.request('/my/loyalty/transactions', {
+                method: 'POST',
+                data: preview.confirm,
+              })
+              success()
+            })
+          }
+        >
+          {t('owner.confirm')}
+        </LoadingButton>
+        {canRestart(submitted, error) && (
+          <Button
+            variant="outline"
+            disabled={pending}
+            onClick={() => {
+              setPreview(undefined)
+              setSubmitted(false)
+            }}
+          >
+            {t('owner.back')}
+          </Button>
+        )}
+      </div>
+    )
+  return (
+    <QuerySection query={settings}>
+      {({ earning_mode, currency }) => {
+        const manual = earning_mode === 'MANUAL'
+        const purchase = earning_mode === 'PURCHASE_BASED'
+        const valid = manual
+          ? /^\d{1,10}$/.test(value) && Number(value) > 0 && Number(value) <= 2147483647
+          : !purchase || /^\d{1,12}(?:\.\d{1,2})?$/.test(value)
+        return (
+          <form
+            className="grid gap-3"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!valid) return
+              void run(async () => {
+                const data: Schema['PreviewInput'] = {
+                  customer_id: customer.id,
+                  branch_id: branchId,
+                  ...(manual
+                    ? { manual_points: Number(value) }
+                    : purchase
+                      ? { purchase_amount: value }
+                      : {}),
+                }
+                const result = await api.request<Schema['PreviewResponse']>(
+                  '/my/loyalty/earn/preview',
+                  { method: 'POST', data },
+                )
+                setPreview({
+                  result,
+                  confirm: {
+                    ...data,
+                    settings_version: result.settings_version,
+                    expected_balance_before: String(result.balance_before),
+                    idempotency_key: crypto.randomUUID(),
+                  },
+                })
+              })
+            }}
+          >
+            {(manual || purchase) && (
+              <label className="grid gap-1 text-sm font-semibold">
+                {manual ? t('owner.points') : t('owner.purchaseAmount', { currency })}
+                <input
+                  className="auth-input"
+                  required
+                  dir="ltr"
+                  inputMode={manual ? 'numeric' : 'decimal'}
+                  value={value}
+                  onChange={(event) => setValue(event.target.value)}
+                />
+              </label>
+            )}
+            <LoadingButton type="submit" pending={pending} disabled={!valid}>
+              {t('owner.preview')}
+            </LoadingButton>
+          </form>
+        )
+      }}
+    </QuerySection>
+  )
+}
+
+function Redeem({ customer, branchId, run, pending, error, success }: LoyaltyAction) {
+  const { t } = useTranslation()
+  const api = useOwnerApi()
+  const [page, setPage] = useState(1)
+  const [submitted, setSubmitted] = useState(false)
+  const [preview, setPreview] = useState<{
+    result: Schema['RedemptionPreview']
+    confirm: Schema['ConfirmRedemption']
+  }>()
+  const endpoint = '/my/rewards/redemptions'
+  const data = { customer_id: customer.id, branch_id: branchId, page, page_size: 10 }
+  const catalog = useQuery<Schema['RedemptionPreview'], ApiError>({
+    queryKey: [...api.key, 'reward-preview', branchId, customer.id, page],
+    enabled: !preview,
+    queryFn: ({ signal }) => api.request(`${endpoint}/preview`, { method: 'POST', data, signal }),
+  })
+  if (preview)
+    return (
+      <div className="grid gap-2">
+        <p>
+          {t('owner.balanceAfter', {
+            points: formatInteger(preview.result.expected_remaining_balance ?? 0, api.language),
+          })}
+        </p>
+        <LoadingButton
+          pending={pending}
+          onClick={() =>
+            void run(async () => {
+              setSubmitted(true)
+              await api.request(endpoint, { method: 'POST', data: preview.confirm })
+              success()
+            })
+          }
+        >
+          {t('owner.confirm')}
+        </LoadingButton>
+        {canRestart(submitted, error) && (
+          <Button
+            variant="outline"
+            disabled={pending}
+            onClick={() => {
+              setPreview(undefined)
+              setSubmitted(false)
+            }}
+          >
+            {t('owner.back')}
+          </Button>
+        )}
+      </div>
+    )
+  return (
+    <QuerySection query={catalog}>
+      {({ rewards, redeemable_balance }) => (
+        <div className="grid gap-2">
+          <p>
+            {t('owner.availablePoints', {
+              points: formatInteger(redeemable_balance, api.language),
+            })}
+          </p>
+          {!rewards.items.length && <p>{t('owner.noRewards')}</p>}
+          {rewards.items.map((reward) => (
+            <Button
+              key={reward.id}
+              variant="outline"
+              className="h-auto min-h-11 justify-between whitespace-normal"
+              disabled={!reward.eligible || pending}
+              onClick={() =>
+                void run(async () => {
+                  const result = await api.request<Schema['RedemptionPreview']>(
+                    `${endpoint}/preview`,
+                    {
+                      method: 'POST',
+                      data: { ...data, reward_id: reward.id },
+                    },
+                  )
+                  if (!result.selected_reward?.eligible || !result.reward_revision)
+                    throw new ApiError('unknown', 'owner.rewardUnavailable')
+                  setPreview({
+                    result,
+                    confirm: {
+                      customer_id: customer.id,
+                      branch_id: branchId,
+                      reward_id: reward.id,
+                      settings_version: result.settings_version,
+                      reward_revision: result.reward_revision,
+                      balance_revision: result.balance_revision,
+                      idempotency_key: crypto.randomUUID(),
+                    },
+                  })
+                })
+              }
+            >
+              <bdi>
+                {businessText(
+                  { ar: reward.name_ar, en: reward.name_en, legacy: reward.name },
+                  api.language,
+                )?.text ?? reward.name}
+              </bdi>
+              <span>{formatInteger(reward.points_required, api.language)}</span>
+            </Button>
+          ))}
+          {(page > 1 || rewards.total_pages > 1) && (
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                disabled={page === 1 || pending}
+                onClick={() => setPage(page - 1)}
+              >
+                {t('owner.previous')}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={page >= rewards.total_pages || pending}
+                onClick={() => setPage(page + 1)}
+              >
+                {t('owner.next')}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+    </QuerySection>
+  )
+}

@@ -92,6 +92,23 @@ async def test_reports_use_effective_transactions_execution_branch_and_attributi
             "visits": 3, "earned_points": 13, "redeemed_points": 10, "redemptions": 1, "reversals": 2,
         }
         assert {row["currency"]: Decimal(row["total"]["current"]) for row in data["purchases"]} == {"USD": 70, "ILS": 61}
+        workspace = await report(staff, "/merchant/dashboard")
+        assert (workspace["total_customers"], workspace["new_customers"], workspace["active_branches"]) == (2, 2, 2)
+        assert (workspace["earned_points"], workspace["redeemed_points"], workspace["total_transactions"]) == (13, 10, 8)
+        assert {line["metric"] for line in workspace["charts"]} == {"earned_points", "redeemed_points"}
+        assert workspace["recent_transactions"][0]["customer_name"] == "Tracked Member"
+        assert workspace["recent_transactions"][0]["branch_name"] == west.name
+        assert {row["transaction_type"] for row in workspace["recent_transactions"]} == {"EARN", "REDEEM", "REVERSAL"}
+        scoped = await report(staff, "/merchant/dashboard", branch_id=east.id, preset="THIS_YEAR")
+        assert (scoped["total_customers"], scoped["new_customers"], scoped["active_branches"]) == (1, 1, 1)
+        assert (scoped["earned_points"], scoped["redeemed_points"], scoped["total_transactions"]) == (7, 0, 4)
+        assert (await staff.get(ROOT + "/merchant/dashboard", params={"branch_id": branches[0].id})).status_code == 404
+        assert (await staff.get(ROOT + "/merchant/dashboard", params={"preset": "CUSTOM_RANGE", "start_date": "2020-01-01",
+                                                                      "end_date": "2021-01-01"})).status_code == 422
+        empty = await report(staff, "/merchant/dashboard", preset="CUSTOM_RANGE", start_date="2020-01-01", end_date="2020-01-01")
+        assert empty["new_customers"] == empty["total_transactions"] == 0 and not empty["recent_transactions"]
+        assert (await clerk.get(ROOT + "/merchant/dashboard")).status_code == 403
+        assert (await platform.get(ROOT + "/merchant/dashboard")).status_code == 403
         customer = await report(staff, "/merchant/customers", sort_by="spending", currency="USD", page_size=1)
         assert customer["behavior"]["engaged_customers"] == customer["behavior"]["repeat_customers"] == 1
         assert customer["behavior"]["never_visited"] == 1

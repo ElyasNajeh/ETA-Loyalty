@@ -14,7 +14,7 @@ from app.features.subscriptions.model import CoveredBranch, Payment, PaymentMeth
 from app.features.subscriptions.pricing import ZERO
 from app.features.subscriptions.schema import (
     AnalyticsFilters, BranchCoverage, BranchSubscriptionFilters, BranchSubscriptionRow, CoverageBranch, CoverageFilters, DateRange,
-    MerchantSubscriptionFilters, MerchantSubscriptionRow, PaymentFilters,
+    MerchantSubscriptionFilters, MerchantSubscriptionRow, OwnerBranchFilters, OwnerBranchSubscription, PaymentFilters,
     PaymentSummary, PaymentView, PeriodFilters, PeriodView, PlatformPaymentView, RevenueByMerchant, RevenueMonth,
     SubscriptionAnalytics, SubscriptionView, SubscriptionWorkspaceSummary,
 )
@@ -282,7 +282,7 @@ async def _subscription_counts(db: AsyncSession, states, now: datetime, operatio
                                administratively_disabled=row[4], upcoming=dict(zip(thresholds, row[5:], strict=True)))
 
 
-def branch_states(filters: BranchSubscriptionFilters, now: datetime):
+def branch_states(filters: BranchSubscriptionFilters, now: datetime, *, branch_id: UUID | None = None):
     period = select(Subscription).join(CoveredBranch, CoveredBranch.subscription_id == Subscription.id).where(
         CoveredBranch.branch_id == Branch.id, CoveredBranch.starts_at <= now,
     ).order_by(CoveredBranch.starts_at.desc(), CoveredBranch.subscription_id.desc()).correlate(Branch).limit(1).lateral("branch_period")
@@ -315,6 +315,8 @@ def branch_states(filters: BranchSubscriptionFilters, now: datetime):
     ).select_from(Branch).join(Merchant, Merchant.id == Branch.merchant_id).outerjoin(period, true())
     if filters.merchant_id is not None:
         query = query.where(Branch.merchant_id == filters.merchant_id)
+    if branch_id is not None:
+        query = query.where(Branch.id == branch_id)
     if filters.search:
         query = query.where(or_(translated_search(Branch, filters.search, "name"),
                                 translated_search(Merchant, filters.search, "name"),
@@ -336,6 +338,20 @@ async def branch_subscriptions(db: AsyncSession, filters: BranchSubscriptionFilt
     sort = translated_sort(states.c, filters.sort_by, filters.sort_language) if filters.sort_by != "coverage_ends_at" else states.c.coverage_ends_at
     query = select(states).order_by(*_order(sort, states.c.branch_id, filters.sort_direction))
     return await paginate(db, query, BranchSubscriptionRow, page=filters.page, page_size=filters.page_size, use_mappings=True)
+
+
+async def owner_branch_subscriptions(
+    db: AsyncSession, merchant_id: UUID, filters: OwnerBranchFilters, now: datetime,
+) -> PaginatedResponse[OwnerBranchSubscription]:
+    scoped = filters.model_copy(update={"merchant_id": merchant_id})
+    states = branch_states(scoped, now, branch_id=filters.branch_id)
+    sort = states.c.coverage_ends_at if filters.sort_by == "coverage_ends_at" else translated_sort(
+        states.c, filters.sort_by, filters.sort_language,
+    )
+    query = select(states, Branch.address, Branch.address_ar, Branch.address_en, Branch.phone).join(
+        Branch, (Branch.id == states.c.branch_id) & (Branch.merchant_id == states.c.merchant_id),
+    ).order_by(*_order(sort, states.c.branch_id, filters.sort_direction))
+    return await paginate(db, query, OwnerBranchSubscription, page=filters.page, page_size=filters.page_size, use_mappings=True)
 
 
 async def branch_summary(db: AsyncSession, filters: BranchSubscriptionFilters, now: datetime) -> SubscriptionWorkspaceSummary:

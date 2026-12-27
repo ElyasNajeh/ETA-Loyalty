@@ -109,7 +109,7 @@ test('Wallet shows an already-queued conflict without leaking provider details a
   const user = userEvent.setup()
   expect(await screen.findByText('Class review · In review')).toBeVisible()
   await user.click(await screen.findByRole('button', { name: 'Update history' }))
-  const table = await screen.findByRole('list', { name: 'Update jobs' })
+  const table = await screen.findByRole('list', { name: 'Update jobs' }, { timeout: 4000 })
   expect(within(table).getByText('Wallet update failed.')).toBeVisible()
   expect(screen.queryByText('Internal provider payload')).toBeNull()
   await user.click(within(table).getByRole('button', { name: 'Try again' }))

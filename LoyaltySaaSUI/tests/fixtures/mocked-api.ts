@@ -1,5 +1,6 @@
 import { expect, test as base, type Page } from '@playwright/test'
 import { dashboard } from './dashboard'
+import { ownerDashboard } from './merchant-workspace'
 
 export const test = base.extend<{ requireApiMocks: void }>({
   requireApiMocks: [
@@ -28,4 +29,12 @@ export async function mockDashboard(page: Page) {
       (route) => route.fulfill({ json }),
     )
   }
+  await mockOwnerDashboard(page)
+}
+
+export async function mockOwnerDashboard(page: Page) {
+  await page.route(
+    (url) => url.pathname === '/api/v1/analytics/merchant/dashboard',
+    (route) => route.fulfill({ json: ownerDashboard }),
+  )
 }

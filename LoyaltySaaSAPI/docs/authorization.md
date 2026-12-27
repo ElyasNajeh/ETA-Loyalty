@@ -161,6 +161,7 @@ Application paths in the table are relative to `/api/v1`. Health and Apple Walle
 | `GET /admin/wallet/{summary,records,jobs}` and `POST /admin/wallet/jobs/{id}/retry` | Admin | — | Platform list scope and named job | Live administrator, trusted origin and bounded eligible retry | Sanitized update evidence |
 | `GET /admin/marketing/{summary,campaigns,proximity}` and `GET /admin/marketing/campaigns/{id}` | Admin | — | Platform list scope and named campaign | Live administrator | Campaign and proximity monitoring |
 | `GET /my/subscription` | Owner | — | Own merchant | Live owner / authorized history | `SubscriptionView` |
+| `GET /my/subscription/branches` | Owner | — | Own merchant; optional owned branch | Live owner / authorized history | `PaginatedResponse[OwnerBranchSubscription]` |
 | `GET /my/subscription/periods` | Owner | — | Own merchant | Live owner / authorized history | `PaginatedResponse[PeriodView]` |
 | `GET /my/subscription/periods/{period_id}` | Owner | — | Own merchant | Live owner / authorized history | `PeriodDetail` |
 | `GET /my/subscription/payments` | Owner | — | Own merchant | Live owner / authorized history | `PaginatedResponse[PaymentView]` |
@@ -170,6 +171,7 @@ Application paths in the table are relative to `/api/v1`. Health and Apple Walle
 | `GET /analytics/admin/wallet` | Admin | — | Platform / scoped IDs | Live administrator | `WalletOverview` |
 | `GET /analytics/admin/recent` | Admin | — | Platform / scoped IDs | Live administrator | `RecentReport` |
 | `GET /analytics/merchant/overview` | Owner | — | Own merchant | Live owner / authorized history | `MerchantOverview` |
+| `GET /analytics/merchant/dashboard` | Owner | — | Own merchant; optional owned branch | Live owner / authorized history | `MerchantDashboard` |
 | `GET /analytics/merchant/customers` | Owner | — | Own merchant | Live owner / authorized history | `CustomersReport` |
 | `GET /analytics/merchant/branches` | Owner | — | Own merchant | Live owner / authorized history | `PerformanceReport` |
 | `GET /analytics/merchant/employees` | Owner | — | Own merchant | Live owner / authorized history | `PerformanceReport` |

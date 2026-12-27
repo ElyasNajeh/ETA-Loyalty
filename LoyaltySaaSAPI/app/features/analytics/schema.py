@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
 from app.features.analytics.period import DateFilters, Grain, Period, Preset
+from app.features.loyalty.model import TransactionType
 from app.features.marketing.model import CampaignStatus
 from app.features.subscriptions.model import PaymentMethod, PaymentType, Plan, SubscriptionStatus
 from app.features.subscriptions.schema import BranchSubscriptionRow
@@ -15,6 +16,17 @@ from app.shared.pagination import Page, PageSize, PaginatedResponse
 
 class MerchantFilters(DateFilters):
     branch_id: UUID | None = None
+
+
+class MerchantDashboardFilters(MerchantFilters):
+    preset: Literal[Preset.TODAY, Preset.LAST_7_DAYS, Preset.LAST_30_DAYS, Preset.THIS_YEAR,
+                    Preset.CUSTOM_RANGE] = Preset.LAST_30_DAYS
+
+    @model_validator(mode="after")
+    def bounded_history(self) -> Self:
+        if self.start_date and self.end_date and (self.end_date - self.start_date).days > 365:
+            raise ValueError("Select at most 366 calendar days.")
+        return self
 
 
 class OwnerEmployeeFilters(MerchantFilters):
@@ -137,6 +149,41 @@ class Series(BaseModel):
     granularity: Grain
     truncated: bool = False
     points: list[ChartPoint]
+
+
+class MerchantDashboardTransaction(BaseModel):
+    id: UUID
+    customer_name: str
+    branch_name: str
+    branch_name_ar: str | None
+    branch_name_en: str | None
+    transaction_type: TransactionType
+    points_delta: ExactInteger
+    created_at: datetime
+
+
+class MerchantDashboardBranch(BaseModel):
+    branch_id: UUID
+    branch_name: str
+    branch_name_ar: str | None
+    branch_name_en: str | None
+    is_active: bool
+    status: SubscriptionStatus
+    coverage_ends_at: datetime | None
+    remaining_days: int | None
+
+
+class MerchantDashboard(BaseModel):
+    period: Period
+    total_customers: int
+    new_customers: int
+    earned_points: ExactInteger
+    redeemed_points: ExactInteger
+    total_transactions: int
+    active_branches: int
+    charts: list[Series]
+    recent_transactions: list[MerchantDashboardTransaction]
+    alerts: list[MerchantDashboardBranch]
 
 
 class DashboardFilters(DateFilters):

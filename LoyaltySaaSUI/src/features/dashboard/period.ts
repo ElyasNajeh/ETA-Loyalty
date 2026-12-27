@@ -4,7 +4,7 @@ import { businessTimeZone } from '@/lib/format'
 type Params = NonNullable<
   paths['/api/v1/analytics/admin/dashboard/finance']['get']['parameters']['query']
 >
-export type Preset = NonNullable<Params['preset']>
+export type Preset = NonNullable<Params['preset']> | 'THIS_YEAR'
 export const defaultPreset = 'LAST_30_DAYS'
 export const presets = [
   'TODAY',
@@ -37,8 +37,11 @@ export function validDates(start: string, end: string) {
   return days >= 0 && days <= 365 && start >= '0002-01-01' && end <= today
 }
 
-export function readPeriod(search: URLSearchParams): ReportPeriod {
-  const selected = presets.find((preset) => preset === search.get('preset')) ?? defaultPreset
+export function readPeriod(
+  search: URLSearchParams,
+  options: readonly Preset[] = presets,
+): ReportPeriod {
+  const selected = options.find((preset) => preset === search.get('preset')) ?? defaultPreset
   if (selected !== 'CUSTOM_RANGE') return { preset: selected }
   const start = search.get('start_date') ?? ''
   const end = search.get('end_date') ?? ''
