@@ -1,10 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { Coins, Gift, QrCode, ReceiptText, Store, UserRoundPlus, Users } from 'lucide-react'
-import { lazy, Suspense, useState } from 'react'
+import { Coins, Gift, ReceiptText, Store, UserRoundPlus, Users } from 'lucide-react'
+import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useOutletContext, useSearchParams } from 'react-router'
 import { AsyncContent } from '@/components/shared/async-content'
-import { Button } from '@/components/ui/button'
 import { useIdentity } from '@/features/auth/context'
 import { readPeriod, type Preset } from '@/features/dashboard/period'
 import { PeriodSelector } from '@/features/dashboard/report-period'
@@ -17,7 +16,7 @@ import { branchName, branchOperational, useOwnerApi, useOwnerBranch, type Schema
 import { CoverageStatus, InvalidBranch } from './presentation'
 
 const Trend = lazy(() => import('@/features/dashboard/charts'))
-const Operations = lazy(() => import('./operations'))
+import { OperationActions } from './operation-actions'
 const ownerPeriods = [
   'TODAY',
   'LAST_7_DAYS',
@@ -25,13 +24,6 @@ const ownerPeriods = [
   'THIS_YEAR',
   'CUSTOM_RANGE',
 ] as const satisfies readonly Preset[]
-const actions = [
-  ['scan', QrCode],
-  ['register', UserRoundPlus],
-  ['earn', Coins],
-  ['redeem', Gift],
-] as const
-type Action = (typeof actions)[number][0]
 type Dashboard = Schema['MerchantDashboard']
 
 export function Component() {
@@ -66,9 +58,6 @@ export function Component() {
               {branding.merchantName}
             </p>
           )}
-          <Link className="text-sm text-link hover:underline" to={branch.link('/merchant/account')}>
-            {t('auth.account')}
-          </Link>
         </div>
         <PeriodSelector
           key={JSON.stringify(period)}
@@ -98,7 +87,6 @@ function Overview({ data, branchId }: { data: Dashboard; branchId?: string }) {
   const { t } = useTranslation()
   const { language } = useOwnerApi()
   const context = useOwnerBranch()
-  const [action, setAction] = useState<Action>()
   const selected = branchId ? data.alerts.find((row) => row.branch_id === branchId) : undefined
   const operational = selected && branchOperational(selected)
   return (
@@ -141,30 +129,8 @@ function Overview({ data, branchId }: { data: Dashboard; branchId?: string }) {
         <p className="text-xs text-muted-foreground">{t('owner.metricScope')}</p>
       </Panel>
       <Panel title={t('owner.quickActions')}>
-        {!operational && (
-          <p className="text-sm text-muted-foreground" role="status">
-            {t(branchId ? 'owner.branchOperationsUnavailable' : 'owner.chooseBranchForActions')}
-          </p>
-        )}
-        <div className="flex flex-wrap gap-2">
-          {actions.map(([item, Icon]) => (
-            <Button
-              key={item}
-              variant="outline"
-              disabled={!operational}
-              onClick={() => setAction(item)}
-            >
-              <Icon className="size-4" aria-hidden="true" />
-              {t(`owner.action.${item}`)}
-            </Button>
-          ))}
-        </div>
+        <OperationActions branchId={branchId} operational={Boolean(operational)} />
       </Panel>
-      {branchId && operational && action && (
-        <Suspense fallback={<AsyncContent state="loading" />}>
-          <Operations action={action} branchId={branchId} close={() => setAction(undefined)} />
-        </Suspense>
-      )}
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Panel title={t('owner.activity')}>
           <Suspense fallback={<AsyncContent state="loading" />}>

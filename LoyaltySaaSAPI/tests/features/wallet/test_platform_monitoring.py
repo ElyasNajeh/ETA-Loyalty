@@ -26,9 +26,10 @@ async def test_platform_wallet_reports_observations_and_deduplicates_safe_retry(
     async with factory.begin() as db:
         customer = Customer(merchant_id=merchant.id, registration_branch_id=branches[0].id, full_name="Private fixture name", phone="+12025550140")
         db.add(customer)
-        db.add(GoogleClass(merchant_id=merchant.id, class_id=f"12.class-{uuid4().hex}", review_status="APPROVED"))
+        program = GoogleClass(merchant_id=merchant.id, class_id=f"12.class-{uuid4().hex}", review_status="APPROVED")
+        db.add(program)
         await db.flush()
-        item = GoogleObject(merchant_id=merchant.id, customer_id=customer.id, object_id=f"12.object-{uuid4().hex}", has_users=False)
+        item = GoogleObject(merchant_id=merchant.id, class_ref=program.id, customer_id=customer.id, object_id=f"12.object-{uuid4().hex}", has_users=False)
         db.add(item)
         await db.flush()
         item.issued_at = datetime.now(timezone.utc)

@@ -122,7 +122,7 @@ async def test_worker_durable_quota_claims_and_guarded_results(browser, factory,
             program = GoogleClass(merchant_id=merchant.id, class_id="12.class-" + "a" * 32, review_status="APPROVED")
             db.add(program)
             await db.flush()
-            db.add(GoogleObject(merchant_id=merchant.id, customer_id=UUID(member), object_id="12.object-" + "a" * 32,
+            db.add(GoogleObject(merchant_id=merchant.id, class_ref=program.id, customer_id=UUID(member), object_id="12.object-" + "a" * 32,
                                 synced_tag=1, has_users=True))
         campaigns = [await draft(staff) for _ in range(5)]
         for cid in campaigns:
@@ -198,7 +198,7 @@ async def test_approved_synthetic_recipient_and_abandoned_attempt_reconcile(
         await db.flush()
         db.add(CustomerMarketingConsent(merchant_id=merchant.id, customer_id=person.id, granted=True,
                                         terms_version="promotional-v1", language="en"))
-        obj = GoogleObject(merchant_id=merchant.id, customer_id=person.id, object_id="12.object-" + "b" * 32,
+        obj = GoogleObject(merchant_id=merchant.id, class_ref=program.id, customer_id=person.id, object_id="12.object-" + "b" * 32,
                            synced_tag=1, has_users=True)
         campaign = Campaign(merchant_id=merchant.id, created_by_user_id=owner.id,
                             title="Offer", title_en="Offer", title_ar="عرض",
@@ -271,10 +271,11 @@ async def test_scheduled_campaign_checks_real_enrollment_consent_again_after_cla
                           "date_of_birth": "2000-02-29", "promotional_consent": consent})).status_code == 202
         async with factory.begin() as db:
             people = (await db.scalars(select(Customer).where(Customer.merchant_id == merchant.id).order_by(Customer.phone))).all()
-            db.add(GoogleClass(merchant_id=merchant.id, class_id="12.class-" + "1" * 32, review_status="APPROVED"))
+            program = GoogleClass(merchant_id=merchant.id, class_id="12.class-" + "1" * 32, review_status="APPROVED")
+            db.add(program)
             await db.flush()
             for index, person in enumerate(people):
-                db.add(GoogleObject(merchant_id=merchant.id, customer_id=person.id, object_id="12.object-" + str(index) * 32,
+                db.add(GoogleObject(merchant_id=merchant.id, class_ref=program.id, customer_id=person.id, object_id="12.object-" + str(index) * 32,
                                     has_users=True, synced_tag=1))
         campaign_id = await draft(staff, target_type="SELECTED_CUSTOMERS",
                                   selected_customer_ids=[str(person.id) for person in people])

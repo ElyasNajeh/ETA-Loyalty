@@ -492,3 +492,33 @@ async def test_real_loyalty_operations_and_reactivation_preserve_pass(wallet_bro
         assert (await staff.get(f"{CUSTOMERS}/{customer_id}/wallet")).json()["device_registration_reported"] is True
     async with factory() as db:
         assert len(list(await db.scalars(select(WalletJob)))) == 1
+
+async def test_branch_branding_updates_only_matching_signed_apple_passes(wallet_browser, make_tenant, make_user, login, factory):
+    tenant = await make_tenant("Apple Branch Fixture")
+    merchant, branches = tenant
+    owner = await make_user("apple-branch-owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
+    endpoint = f"{API}/my/branches/{branches[0].id}/card-design"
+    async with wallet_browser() as first, wallet_browser() as second, wallet_browser() as staff:
+        assert (await login(staff, owner.username)).is_success
+        await enroll(first, branches[0])
+        await enroll(second, branches[1], "+12025550144")
+        original, _ = package(await issue(first, merchant))
+        neighbor, _ = package(await issue(second, merchant))
+        _, reg, download, auth = paths(original)
+        assert (await first.post(reg, headers=auth, json={"pushToken": "a" * 64})).status_code == 201
+        old = await first.get(download, headers=auth)
+        for color in ("#122334", "#344556"):
+            saved = await staff.put(endpoint, data={"data": json.dumps({"background_color": color})},
+                                    files={"logo": image_file()["file"]})
+            assert saved.status_code == 200, saved.text
+        refreshed, assets = package(await first.get(download, headers={**auth, "If-Modified-Since": old.headers["last-modified"]}))
+        assert refreshed["backgroundColor"] == "rgb(52, 69, 86)"
+        assert refreshed["serialNumber"] == original["serialNumber"]
+        assert refreshed["authenticationToken"] == original["authenticationToken"]
+        assert refreshed["barcodes"] == original["barcodes"]
+        assert "logo.png" in assets and load_der_pkcs7_certificates(assets["signature"])
+        unchanged, _ = package(await issue(second, merchant))
+        assert unchanged["backgroundColor"] == neighbor["backgroundColor"]
+        async with factory() as db:
+            serials = (await db.scalars(select(WalletPass.serial_number).join(WalletJob, WalletJob.pass_id == WalletPass.id))).all()
+        assert serials == [original["serialNumber"]]

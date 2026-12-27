@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,7 +16,7 @@ from app.features.authorization.staff import staff_scope
 from app.features.loyalty import history, service
 from app.features.loyalty.schema import (
     CustomerIdentity, CustomerLookup, EarnInput, LoyaltyStatistics, PreviewInput, PreviewResponse, ReversalInput,
-    SettingsPatch, SettingsResponse, TransactionFilters, TransactionResponse,
+    SettingsPatch, SettingsResponse, TransactionFilters, TransactionResponse, TransactionsPage,
 )
 from app.shared.pagination import PaginatedResponse
 
@@ -68,8 +68,10 @@ async def confirm_earning(data: EarnInput, actor: ActiveUser, db: DB, redis: Cac
 
 
 @staff_router.get("/transactions")
-async def merchant_transactions(filters: Filters, actor: ActiveUser, db: DB) -> PaginatedResponse[TransactionResponse]:
+async def merchant_transactions(filters: Filters, actor: ActiveUser, db: DB) -> TransactionsPage:
     scope = staff_scope(actor, LOYALTY_TRANSACTIONS_VIEW)
+    if scope.branch_id is not None and (filters.include_labels or filters.customer_search or filters.actor_search):
+        raise HTTPException(403, "Insufficient authorization.")
     return await history.list_transactions(db, scope.merchant_id, filters, branch_id=scope.branch_id)
 
 

@@ -131,6 +131,7 @@ export function BillingTable<Row extends { id: string }>({
   state,
   label,
   filtered,
+  renderCard,
 }: {
   query: UseQueryResult<PageResult<Row>, ApiError>
   result?: PageResult<Row>
@@ -138,6 +139,7 @@ export function BillingTable<Row extends { id: string }>({
   state: Controls
   label: string
   filtered: boolean
+  renderCard?: (row: Row) => ReactNode
 }) {
   const { t } = useTranslation()
   return (
@@ -156,6 +158,7 @@ export function BillingTable<Row extends { id: string }>({
       label={label}
       sortColumn={state.sort}
       sortDirection={state.direction}
+      renderCard={renderCard}
     />
   )
 }

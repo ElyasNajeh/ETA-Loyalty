@@ -80,6 +80,12 @@ export function Component() {
                 page === 'settings' ||
                 page === 'wallet' ||
                 page === 'ownerBranches' ||
+                page === 'ownerCustomers' ||
+                page === 'ownerTransactions' ||
+                page === 'ownerLoyalty' ||
+                page === 'ownerAnalytics' ||
+                page === 'ownerRewards' ||
+                page === 'ownerCard' ||
                 page === 'ownerEmployees' ||
                 page === 'ownerSubscription' ||
                 page === 'marketing'

@@ -123,8 +123,8 @@ def _recipient_query(*fields):
         .join(Merchant, Merchant.id == item.merchant_id)
         .join(Customer, (Customer.id == item.customer_id) & (Customer.merchant_id == item.merchant_id))
         .join(Branch, (Branch.id == Customer.registration_branch_id) & (Branch.merchant_id == item.merchant_id))
-        .outerjoin(GoogleClass, GoogleClass.merchant_id == item.merchant_id)
         .outerjoin(GoogleObject, (GoogleObject.customer_id == item.customer_id) & (GoogleObject.merchant_id == item.merchant_id))
+        .outerjoin(GoogleClass, GoogleClass.id == GoogleObject.class_ref)
         .where(Campaign.status == CampaignStatus.SENDING)
     )
 

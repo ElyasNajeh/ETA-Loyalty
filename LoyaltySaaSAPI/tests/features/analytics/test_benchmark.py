@@ -65,9 +65,10 @@ async def seed(factory, merchant, administrator, sample_hash, customers_per_merc
            SELECT gen_random_uuid(),merchant_id,id,replace(id::text,'-',''),'synthetic-fixture' FROM bench_customers WHERE n%10=0""",
         """INSERT INTO google_wallet_classes (id,merchant_id,class_id)
            SELECT gen_random_uuid(),id,'12.class-'||replace(id::text,'-','') FROM bench_merchants""",
-        """INSERT INTO google_wallet_objects (id,merchant_id,customer_id,object_id,synced_tag,has_users)
-           SELECT gen_random_uuid(),merchant_id,id,'12.object-'||replace(id::text,'-',''),
-             CASE WHEN n%40=0 THEN 1 END,CASE WHEN n%80=0 THEN true END FROM bench_customers WHERE n%20=0""",
+        """INSERT INTO google_wallet_objects (id,merchant_id,customer_id,object_id,synced_tag,has_users,class_ref)
+           SELECT gen_random_uuid(),c.merchant_id,c.id,'12.object-'||replace(c.id::text,'-',''),
+             CASE WHEN n%40=0 THEN 1 END,CASE WHEN n%80=0 THEN true END,w.id
+           FROM bench_customers c JOIN google_wallet_classes w ON w.merchant_id=c.merchant_id WHERE n%20=0""",
         """INSERT INTO wallet_update_jobs (id,merchant_id,pass_id)
            SELECT gen_random_uuid(),merchant_id,id FROM apple_wallet_passes""",
         """INSERT INTO marketing_campaigns (id,merchant_id,created_by_user_id,title,message,target_type,status,execution_key,started_at,completed_at)

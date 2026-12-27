@@ -586,3 +586,59 @@ async def test_branch_balance_and_history_queries_are_batched(shop, factory):
     assert sum(query.startswith("SELECT") and "GROUP BY" in query for query in detail_queries) == 1
     print(f"Task 06 three-branch SQL statements: preview {len(preview_queries)}, "
           f"confirm {len(confirmation_queries)}, customer detail {len(detail_queries)}")
+
+async def test_quantity_program_and_private_branch_reward_progress(shop, browser, factory):
+    from app.features.branches.model import Branch
+
+    private = "/api/v1/public/customers/wallet-session/rewards"
+    configured = await shop.owner.patch(SETTINGS, json={
+        "earning_mode": "QUANTITY_BASED", "points_per_rule": 1, "allow_cross_branch_redemption": False,
+    })
+    assert configured.is_success, configured.text
+    reward = await make_reward(shop.owner, points=9)
+    async with factory() as db:
+        registration_code = await db.scalar(select(Branch.registration_code).where(Branch.id == UUID(shop.other)))
+    async with browser() as member, browser() as visitor:
+        registration = await member.post(f"/api/v1/public/customers/enroll/{registration_code}", json={
+            "full_name": "Quantity Member", "date_of_birth": "1995-02-28", "phone": "+12025550191",
+        })
+        assert registration.status_code == 202, registration.text
+        start = await member.get(private)
+        assert start.is_success and start.headers["cache-control"] == "no-store", start.text
+        first, = start.json()["rewards"]["items"]
+        assert first["remaining_points"] == 9 and not first["eligible"]
+        assert (await visitor.get(private)).status_code == 401
+        async with factory() as db:
+            customer = await db.scalar(select(Customer.id).where(Customer.phone == "+12025550191"))
+        data = {"customer_id": str(customer), "branch_id": shop.other}
+        assert (await shop.owner.post(f"{LOYALTY}/earn/preview", json=data)).status_code == 422
+        assert (await shop.owner.post(f"{LOYALTY}/earn/preview", json={**data, "purchase_quantity": 0})).status_code == 422
+        data["purchase_quantity"] = 9
+        preview = await shop.owner.post(f"{LOYALTY}/earn/preview", json=data)
+        assert preview.status_code == 200 and preview.json()["calculated_points"] == 9, preview.text
+        payload = {**data, "idempotency_key": str(uuid4()), "settings_version": preview.json()["settings_version"],
+                   "expected_balance_before": preview.json()["balance_before"]}
+        result = await shop.owner.post(TRANSACTIONS, json=payload)
+        assert result.status_code == 201 and result.json()["purchase_quantity"] == 9, result.text
+        repeated = await shop.owner.post(TRANSACTIONS, json=payload)
+        assert repeated.is_success and repeated.json()["id"] == result.json()["id"]
+        assert (await shop.owner.post(TRANSACTIONS, json={**payload, "purchase_quantity": 8})).status_code == 409
+        progress = (await member.get(private)).json()
+        assert progress["redeemable_balance"] == 9
+        assert progress["rewards"]["items"][0]["eligible"]
+        unavailable, wrong_branch = await prepare(shop.owner, str(customer), reward, branch=shop.branch)
+        assert not unavailable["selected_reward"]["eligible"]
+        assert (await shop.owner.post(CONFIRM, json=wrong_branch)).status_code == 409
+        _, planned = await prepare(shop.owner, str(customer), reward, branch=shop.other)
+        redeemed = await shop.owner.post(CONFIRM, json=planned)
+        assert redeemed.is_success, redeemed.text
+        assert (await member.get(private)).json()["redeemable_balance"] == 0
+        analytics = await shop.owner.get("/api/v1/analytics/merchant/loyalty", params={
+            "branch_id": shop.other, "preset": "TODAY", "include_reward_counts": True,
+        })
+        assert analytics.is_success, analytics.text
+        values = analytics.json()
+        assert values["reward_count"] == values["active_reward_count"] == 1
+        assert values["activity"]["redemptions"]["current"] == 1
+        assert values["activity"]["redeemed_points"]["current"] == 9
+        assert values["rewards"]["items"][0]["reward_id"] == reward["id"]

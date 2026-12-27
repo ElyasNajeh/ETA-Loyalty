@@ -17,6 +17,7 @@ class EarningMode(StrEnum):
     PURCHASE_BASED = "PURCHASE_BASED"
     VISIT_BASED = "VISIT_BASED"
     MANUAL = "MANUAL"
+    QUANTITY_BASED = "QUANTITY_BASED"
 
 
 class RoundingMode(StrEnum):
@@ -85,6 +86,11 @@ class LoyaltyTransaction(Base):
         CheckConstraint("balance_before >= 0 AND balance_after >= 0 AND balance_after - balance_before = points_delta",
                         name="ck_loyalty_transactions_balance"),
         CheckConstraint("purchase_amount >= 0 AND purchase_amount <> 'NaN'", name="ck_loyalty_transactions_amount"),
+        CheckConstraint(
+            "purchase_quantity IS NULL OR (purchase_quantity > 0 AND transaction_type = 'EARN' "
+            "AND settings_snapshot->>'earning_mode' IS NOT DISTINCT FROM 'QUANTITY_BASED')",
+            name="ck_loyalty_transactions_quantity",
+        ),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="ck_loyalty_transactions_currency"),
         CheckConstraint("jsonb_typeof(settings_snapshot) = 'object'", name="ck_loyalty_transactions_snapshot"),
         CheckConstraint("request_hash ~ '^[0-9a-f]{64}$'", name="ck_loyalty_transactions_request_hash"),
@@ -122,6 +128,7 @@ class LoyaltyTransaction(Base):
     )
     transaction_type: Mapped[TransactionType] = mapped_column(ENUM(TransactionType, name="loyalty_transaction_type"))
     purchase_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    purchase_quantity: Mapped[int | None]
     currency: Mapped[str] = mapped_column(String(3))
     points_delta: Mapped[int] = mapped_column(BigInteger)
     balance_before: Mapped[int] = mapped_column(BigInteger)

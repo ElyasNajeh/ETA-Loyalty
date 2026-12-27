@@ -16,7 +16,7 @@ from app.features.customers.model import Customer
 from app.features.customers.proof import resolve_customer_proof
 from app.features.loyalty.model import LoyaltySettings
 from app.features.merchants.model import Merchant
-from app.features.wallet.model import CardDesign, WalletDevice, WalletPass, WalletRegistration
+from app.features.wallet.model import BRANCH_LOGOS, BRANCH_STRIPS, BranchCardDesign, CardDesign, WalletDevice, WalletPass, WalletRegistration
 from app.features.wallet.passkit import Credentials, PassContent, earning_rules, sign_pass
 from app.features.wallet.proximity import apple_relevance, pass_locations
 from app.features.subscriptions.access import covered
@@ -54,17 +54,22 @@ async def _read_asset(collection: str, merchant_id: UUID, reference: str | None)
 async def _content(db: AsyncSession, pass_id: UUID) -> tuple[PassContent, datetime]:
     # One MVCC snapshot supplies all database content. The merchant share lock
     # held by the caller keeps referenced originals available while reading them.
-    wallet_pass, customer, merchant, design, program, locations, subscribed = (await db.execute(
-        select(WalletPass, Customer, Merchant, CardDesign, LoyaltySettings, pass_locations(Merchant.id),
+    wallet_pass, customer, merchant, design, custom, program, locations, subscribed = (await db.execute(
+        select(WalletPass, Customer, Merchant, CardDesign, BranchCardDesign, LoyaltySettings, pass_locations(Merchant.id),
                covered(Merchant.id))
         .join(Customer, (Customer.id == WalletPass.customer_id) & (Customer.merchant_id == WalletPass.merchant_id))
         .join(Merchant, Merchant.id == WalletPass.merchant_id)
         .join(CardDesign, CardDesign.merchant_id == Merchant.id)
+        .outerjoin(BranchCardDesign, (BranchCardDesign.merchant_id == Customer.merchant_id)
+                   & (BranchCardDesign.branch_id == Customer.registration_branch_id))
         .join(LoyaltySettings, LoyaltySettings.merchant_id == Merchant.id)
         .where(WalletPass.id == pass_id).execution_options(populate_existing=True)
     )).one()
-    logo = await _read_asset("merchant-logos", merchant.id, merchant.logo)
-    strip = await _read_asset(STRIPS, merchant.id, design.strip_image_path)
+    logo = (await _read_asset(BRANCH_LOGOS, merchant.id, custom.logo_path) if custom and custom.logo_path
+            else await _read_asset("merchant-logos", merchant.id, merchant.logo))
+    strip = (await _read_asset(BRANCH_STRIPS, merchant.id, custom.strip_image_path) if custom and custom.strip_image_path
+             else await _read_asset(STRIPS, merchant.id, design.strip_image_path))
+    design = custom or design
     content = PassContent(
         serial=wallet_pass.serial_number, encrypted_token=wallet_pass.authentication_token,
         merchant_name=merchant.name, merchant_slug=merchant.slug, merchant_phone=merchant.phone,

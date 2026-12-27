@@ -13,6 +13,10 @@ from app.shared.bilingual import translation_constraint
 ACTIVE_JOBS = "status IN ('PENDING', 'PROCESSING')"
 
 
+BRANCH_LOGOS = "branch-wallet-logos"
+BRANCH_STRIPS = "branch-wallet-strips"
+
+
 class CardDesign(Base):
     __tablename__ = "card_designs"
     __table_args__ = (
@@ -34,6 +38,37 @@ class CardDesign(Base):
     label_color: Mapped[str] = mapped_column(String(7), server_default="#D0DBF0")
     strip_image_path: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.statement_timestamp(),
+    )
+
+
+class BranchCardDesign(Base):
+    __tablename__ = "branch_card_designs"
+    __table_args__ = (
+        ForeignKeyConstraint(["merchant_id", "branch_id"], ["branches.merchant_id", "branches.id"],
+                             name="fk_branch_card_design_branch", ondelete="RESTRICT"),
+        translation_constraint("branch_card_designs", "card_title", 80),
+        CheckConstraint("card_title ~ '[^[:space:]]'", name="ck_branch_card_design_title"),
+        CheckConstraint(
+            "background_color ~ '^#[0-9A-Fa-f]{6}$' AND foreground_color ~ '^#[0-9A-Fa-f]{6}$' "
+            "AND label_color ~ '^#[0-9A-Fa-f]{6}$'", name="ck_branch_card_design_colors",
+        ),
+        CheckConstraint("logo_path ~ '^[0-9a-f]{32}[.]png$' AND strip_image_path ~ '^[0-9a-f]{32}[.]png$'",
+                        name="ck_branch_card_design_assets"),
+        Index("ix_branch_card_design_merchant", "merchant_id", "branch_id"),
+    )
+
+    branch_id: Mapped[UUID] = mapped_column(primary_key=True)
+    merchant_id: Mapped[UUID]
+    card_title: Mapped[str] = mapped_column(String(80))
+    card_title_ar: Mapped[str | None] = mapped_column(String(80))
+    card_title_en: Mapped[str | None] = mapped_column(String(80))
+    background_color: Mapped[str] = mapped_column(String(7))
+    foreground_color: Mapped[str] = mapped_column(String(7))
+    label_color: Mapped[str] = mapped_column(String(7))
+    logo_path: Mapped[str | None] = mapped_column(String(36))
+    strip_image_path: Mapped[str | None] = mapped_column(String(36))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.statement_timestamp(),
     )
@@ -102,11 +137,15 @@ class GoogleClass(Base):
     __tablename__ = "google_wallet_classes"
     __table_args__ = (
         UniqueConstraint("merchant_id", "id", name="uq_google_classes_merchant_id"),
+        UniqueConstraint("merchant_id", "branch_id", name="uq_google_classes_scope", postgresql_nulls_not_distinct=True),
+        ForeignKeyConstraint(["merchant_id", "branch_id"], ["branches.merchant_id", "branches.id"],
+                             name="fk_google_classes_branch", ondelete="RESTRICT"),
         CheckConstraint("class_id ~ '^[0-9]+[.]class-[0-9a-f]{32}$'", name="ck_google_class_id"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    merchant_id: Mapped[UUID] = mapped_column(ForeignKey("merchants.id", ondelete="RESTRICT"), unique=True)
+    merchant_id: Mapped[UUID] = mapped_column(ForeignKey("merchants.id", ondelete="RESTRICT"))
+    branch_id: Mapped[UUID | None]
     class_id: Mapped[str] = mapped_column(String(80), unique=True)
     update_tag: Mapped[int] = mapped_column(BigInteger, server_default=text("1"))
     synced_tag: Mapped[int | None] = mapped_column(BigInteger)
@@ -124,11 +163,14 @@ class GoogleObject(Base):
             ["merchant_id", "customer_id"], ["customers.merchant_id", "customers.id"],
             name="fk_google_objects_customer", ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(["merchant_id", "class_ref"], ["google_wallet_classes.merchant_id", "google_wallet_classes.id"],
+                             name="fk_google_objects_class", ondelete="RESTRICT"),
         CheckConstraint("object_id ~ '^[0-9]+[.]object-[0-9a-f]{32}$'", name="ck_google_object_id"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    merchant_id: Mapped[UUID] = mapped_column(ForeignKey("google_wallet_classes.merchant_id", ondelete="RESTRICT"))
+    merchant_id: Mapped[UUID]
+    class_ref: Mapped[UUID]
     customer_id: Mapped[UUID]
     object_id: Mapped[str] = mapped_column(String(80), unique=True)
     update_tag: Mapped[int] = mapped_column(BigInteger, server_default=text("1"))

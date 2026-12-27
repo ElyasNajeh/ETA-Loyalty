@@ -205,7 +205,7 @@ async def preview(db: AsyncSession, campaign: Campaign, merchant: Merchant) -> A
     google = exists().where(
         GoogleObject.merchant_id == merchant.id, GoogleObject.customer_id == selected.c.id,
         GoogleObject.has_users, GoogleObject.synced_tag.is_not(None),
-        GoogleClass.merchant_id == GoogleObject.merchant_id, GoogleClass.review_status == "APPROVED",
+        GoogleClass.id == GoogleObject.class_ref, GoogleClass.review_status == "APPROVED",
     )
     total, registered, saved, authorized = (await db.execute(
         select(func.count(), func.count().filter(apple), func.count().filter(google),

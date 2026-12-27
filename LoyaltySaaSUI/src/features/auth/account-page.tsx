@@ -12,6 +12,10 @@ import { ProfileForm } from './profile-form'
 import { SignOutAllDialog } from './sign-out-all-dialog'
 
 export function Component() {
+  return <AccountSettings />
+}
+
+export function AccountSettings({ embedded = false }: { embedded?: boolean }) {
   const { t } = useTranslation()
   const identity = useIdentity()
   const session = useSession()
@@ -20,7 +24,7 @@ export function Component() {
   const [passwordDraft, setPasswordDraft] = useState(false)
   return (
     <div className="grid gap-5">
-      <UnsavedChanges dirty={profileDraft || passwordDraft} />
+      <UnsavedChanges dirty={profileDraft || passwordDraft} watchSearch={embedded} />
       <section className="account-card" aria-labelledby="account-title">
         <h2 className="text-xl font-bold" id="account-title">
           {t('workspace.accountInformation')}
@@ -48,12 +52,14 @@ export function Component() {
               </div>
             ))}
         </dl>
-        <Button asChild variant="outline" className="mt-5">
-          <Link to={workspacePaths(identity.role).appearance}>
-            <Palette className="size-4" aria-hidden="true" />
-            {t('navigation.appearance')}
-          </Link>
-        </Button>
+        {!embedded && (
+          <Button asChild variant="outline" className="mt-5">
+            <Link to={workspacePaths(identity.role).appearance}>
+              <Palette className="size-4" aria-hidden="true" />
+              {t('navigation.appearance')}
+            </Link>
+          </Button>
+        )}
       </section>
       <PasswordForm onDraft={setPasswordDraft} />
       <section className="account-card" aria-labelledby="session-title">

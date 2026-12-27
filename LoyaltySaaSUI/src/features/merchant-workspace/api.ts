@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router'
+import { useLocation, useSearchParams } from 'react-router'
 import { useIdentity, useSession } from '@/features/auth/context'
 import { validEntityId } from '@/features/auth/contracts'
+import type { ReportPeriod } from '@/features/dashboard/period'
 import { usePreferences } from '@/features/preferences/context'
 import type { PageResult } from '@/components/shared/data-table'
 import type { ApiError } from '@/lib/api/errors'
@@ -24,6 +25,7 @@ export function useOwnerApi() {
 
 export function useOwnerBranch() {
   const [params, setParams] = useSearchParams()
+  const { state } = useLocation()
   const requested = params.get('branch') ?? ''
   const branchId = validEntityId(requested) ? requested.toLowerCase() : undefined
   const selected = branchId ?? requested
@@ -40,7 +42,7 @@ export function useOwnerBranch() {
           next.delete('page')
           return next
         },
-        { preventScrollReset: true },
+        { preventScrollReset: true, state },
       )
     },
     link(pathname: string) {
@@ -79,7 +81,7 @@ export function useOwnerEntitlement() {
 }
 
 export function branchName(
-  branch: Pick<BranchSubscription, 'branch_name' | 'branch_name_ar' | 'branch_name_en'>,
+  branch: { branch_name: string; branch_name_ar?: string | null; branch_name_en?: string | null },
   language: ReturnType<typeof useOwnerApi>['language'],
 ) {
   return (
@@ -96,4 +98,37 @@ export function branchOperational(branch: Pick<BranchSubscription, 'is_active' |
 
 export function hasCoverage(status?: BranchSubscription['status']) {
   return status === 'ACTIVE' || status === 'TRIAL'
+}
+
+export function useCustomerReport(period: ReportPeriod) {
+  const api = useOwnerApi()
+  const { branchId, invalid } = useOwnerBranch()
+  return useQuery<Schema['CustomersReport'], ApiError>({
+    queryKey: [...api.key, 'analytics', 'customers', branchId, period],
+    enabled: !invalid,
+    queryFn: ({ signal }) =>
+      api.request('/analytics/merchant/customers', {
+        signal,
+        params: { ...period, branch_id: branchId, page_size: 1 },
+      }),
+  })
+}
+
+export function useLoyaltyReport(period: ReportPeriod, includeTransactionCounts = false) {
+  const api = useOwnerApi()
+  const { branchId, invalid } = useOwnerBranch()
+  return useQuery<Schema['LoyaltyReport'], ApiError>({
+    queryKey: [...api.key, 'analytics', 'loyalty', branchId, period, includeTransactionCounts],
+    enabled: !invalid,
+    queryFn: ({ signal }) =>
+      api.request('/analytics/merchant/loyalty', {
+        signal,
+        params: {
+          ...period,
+          branch_id: branchId,
+          page_size: 1,
+          include_transaction_counts: includeTransactionCounts,
+        },
+      }),
+  })
 }

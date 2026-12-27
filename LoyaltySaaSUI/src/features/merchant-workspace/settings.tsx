@@ -1,31 +1,75 @@
+import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useOutletContext } from 'react-router'
+import { Navigate, useLocation, useOutletContext } from 'react-router'
 import { AsyncContent } from '@/components/shared/async-content'
-import { Button } from '@/components/ui/button'
-import { MerchantEditor } from '@/features/merchants/edit-pages'
 import type { WorkspaceBranding } from '@/features/workspace/branding'
 import { hasCoverage, useOwnerBranch, useOwnerEntitlement } from './api'
 
+import { WorkspaceTabs } from './workspace-tabs'
+
+const Account = lazy(() =>
+  import('@/features/auth/account-page').then(({ AccountSettings }) => ({
+    default: AccountSettings,
+  })),
+)
+const Appearance = lazy(() =>
+  import('@/features/preferences/appearance-page').then(({ Component }) => ({
+    default: Component,
+  })),
+)
+const MerchantEditor = lazy(() =>
+  import('@/features/merchants/edit-pages').then(({ MerchantEditor }) => ({
+    default: MerchantEditor,
+  })),
+)
+const tabs = ['account', 'merchant', 'appearance'] as const
+
 export function Component() {
+  const { t } = useTranslation()
+  return (
+    <div className="grid min-w-0 gap-4">
+      <h1 className="text-2xl font-bold">{t('workspace.settings')}</h1>
+      <WorkspaceTabs
+        items={tabs}
+        initial="account"
+        label="workspace.settings"
+        tabLabel={(tab) => t(`owner.settingsTab.${tab}`)}
+      >
+        {(tab) => (
+          <Suspense fallback={<AsyncContent state="loading" />}>
+            {tab === 'account' ? (
+              <Account embedded />
+            ) : tab === 'appearance' ? (
+              <div className="grid gap-3">
+                <h2 className="text-lg font-semibold">{t('owner.settingsTab.appearance')}</h2>
+                <Appearance />
+              </div>
+            ) : (
+              <MerchantSettings />
+            )}
+          </Suspense>
+        )}
+      </WorkspaceTabs>
+    </div>
+  )
+}
+
+export function SettingsRedirect() {
+  const { pathname, search, hash } = useLocation()
+  const params = new URLSearchParams(search)
+  params.set('tab', pathname.endsWith('/appearance') ? 'appearance' : 'account')
+  return (
+    <Navigate replace to={{ pathname: '/merchant/settings', search: params.toString(), hash }} />
+  )
+}
+
+function MerchantSettings() {
   const { t } = useTranslation()
   const branding = useOutletContext<WorkspaceBranding>()
   const entitlement = useOwnerEntitlement()
   const branch = useOwnerBranch()
   return (
     <div className="grid min-w-0 gap-4">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold">{t('owner.profile')}</h1>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline">
-            <Link to={branch.link('/merchant/account')}>{t('auth.account')}</Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link to={branch.link('/merchant/account/appearance')}>
-              {t('navigation.appearance')}
-            </Link>
-          </Button>
-        </div>
-      </header>
       {entitlement.data && !hasCoverage(entitlement.data.status) && (
         <p role="status">{t('owner.readOnly')}</p>
       )}

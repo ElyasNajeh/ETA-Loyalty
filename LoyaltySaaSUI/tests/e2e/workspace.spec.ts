@@ -56,19 +56,20 @@ test('desktop navigation keeps its shell and branding query while settings route
     .getByRole('banner')
     .evaluate((header) => header.setAttribute('data-stability-test', 'mounted'))
   await page.getByRole('button', { name: 'Collapse sidebar' }).click()
-  const accountLink = nav.getByRole('link', { name: 'Account settings' })
-  await accountLink.focus()
-  await expect(accountLink.locator('.workspace-nav-tooltip')).toBeVisible()
-  await accountLink.press('Enter')
-  await expect(accountLink).toHaveAttribute('aria-current', 'page')
-  await nav.getByRole('link', { name: 'Appearance' }).click()
-  await expect(nav.getByRole('link', { name: 'Appearance' })).toHaveAttribute(
+  const settings = nav.getByRole('link', { name: 'Settings', exact: true })
+  await expect(nav.getByRole('link', { name: /Account settings|Appearance/ })).toHaveCount(0)
+  await settings.focus()
+  await expect(settings.locator('.workspace-nav-tooltip')).toBeVisible()
+  await settings.press('Enter')
+  await expect(settings).toHaveAttribute('aria-current', 'page')
+  const tabs = page.getByRole('main').getByRole('navigation', { name: 'Settings' })
+  await expect(tabs.getByRole('link')).toHaveCount(3)
+  await tabs.getByRole('link', { name: 'Appearance' }).click()
+  await expect(tabs.getByRole('link', { name: 'Appearance' })).toHaveAttribute(
     'aria-current',
     'page',
   )
-  await expect(
-    page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link'),
-  ).toHaveAttribute('href', '/merchant/account')
+  await expect(page).toHaveURL(/\/merchant\/settings\?tab=appearance$/)
   await expect(page.getByRole('banner')).toHaveAttribute('data-stability-test', 'mounted')
   expect(requests).toEqual({ identity: 1, branding: 1 })
   await page.reload()

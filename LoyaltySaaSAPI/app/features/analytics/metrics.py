@@ -143,17 +143,27 @@ async def count_chart(db: AsyncSession, query, timestamp, period: Period, metric
     return series(period, metric, [ChartPoint(bucket=tick_at, value=count) for tick_at, count in rows])
 
 
-async def activity_chart(db: AsyncSession, scope: Scope, period: Period) -> list[Series]:
+async def activity_chart(
+    db: AsyncSession, scope: Scope, period: Period, *, include_transaction_counts: bool = False,
+) -> list[Series]:
     tx = ledger(scope, period).c
     tick = bucket(tx.created_at, period)
     visit, redeem = eligible(tx, TransactionType.EARN), eligible(tx, TransactionType.REDEEM)
-    rows = (await db.execute(select(tick.label("bucket"), func.count().filter(visit).label("visits"),
+    statement = select(tick.label("bucket"), func.count().filter(visit).label("visits"),
         func.coalesce(func.sum(tx.points_delta).filter(visit), 0).label("earned_points"),
         func.coalesce(-func.sum(tx.points_delta).filter(redeem), 0).label("redeemed_points"),
-        func.count().filter(redeem).label("redemptions")).where(visit | redeem)
-        .group_by(tick).order_by(tick.desc()).limit(CHART_SIZE + 1))).mappings().all()
+        func.count().filter(redeem).label("redemptions"))
+    metrics = ["visits", "earned_points", "redeemed_points", "redemptions"]
+    if include_transaction_counts:
+        for kind in TransactionType:
+            metric = f"transactions_{kind.value.lower()}"
+            metrics.append(metric)
+            statement = statement.add_columns(func.count().filter(tx.transaction_type == kind).label(metric))
+    else:
+        statement = statement.where(visit | redeem)
+    rows = (await db.execute(statement.group_by(tick).order_by(tick.desc()).limit(CHART_SIZE + 1))).mappings().all()
     return [series(period, metric, [ChartPoint(bucket=row["bucket"], value=int(row[metric])) for row in rows])
-            for metric in ("visits", "earned_points", "redeemed_points", "redemptions")]
+            for metric in metrics]
 
 
 async def purchase_report(db: AsyncSession, scope: Scope, period: Period) -> tuple[list[Purchases], Series]:

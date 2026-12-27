@@ -128,7 +128,7 @@ async def coverage(db: AsyncSession, merchant_id: UUID, active: bool, instant: d
         ).label("job"), select(Subscription.id).where(
             Subscription.merchant_id == merchant_id, Subscription.expiration_processed_at.is_(None),
             Subscription.expires_at <= func.statement_timestamp(),
-        ).exists().label("expiration_due")).where(GoogleClass.merchant_id == merchant_id)
+        ).exists().label("expiration_due")).where(GoogleClass.merchant_id == merchant_id, GoogleClass.branch_id.is_(None))
     )).one_or_none()
     google_current = bool(program and program.review_status == "APPROVED" and program.update_tag == program.synced_tag
                           and not program.expiration_due)

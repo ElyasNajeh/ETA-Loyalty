@@ -529,9 +529,10 @@ async def test_merchant_class_update_is_constant_with_many_objects(factory, make
             FROM generate_series(1, 1200) n
         """), {"merchant": merchant.id, "branch": branches[0].id})
         await db.execute(text("""
-            INSERT INTO google_wallet_objects (id, merchant_id, customer_id, object_id)
-            SELECT gen_random_uuid(), merchant_id, id, '12.object-' || replace(id::text,'-','')
-            FROM customers WHERE merchant_id=:merchant
+            INSERT INTO google_wallet_objects (id, merchant_id, customer_id, object_id, class_ref)
+            SELECT gen_random_uuid(), c.merchant_id, c.id, '12.object-' || replace(c.id::text,'-',''), w.id
+            FROM customers c JOIN google_wallet_classes w ON w.merchant_id=c.merchant_id
+            WHERE c.merchant_id=:merchant AND w.branch_id IS NULL
         """), {"merchant": merchant.id})
     statements = []
     engine = factory.kw["bind"].sync_engine

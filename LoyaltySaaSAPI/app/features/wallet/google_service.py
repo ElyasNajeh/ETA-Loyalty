@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from PIL import Image, ImageOps
 from redis.asyncio import Redis
 from redis.exceptions import LockError, RedisError
-from sqlalchemy import func, select, text, update
+from sqlalchemy import case, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,7 +21,10 @@ from app.features.customers.proof import resolve_customer_proof
 from app.features.loyalty.model import LoyaltySettings
 from app.features.merchants.model import Merchant
 from app.features.wallet.google import AMBIGUOUS_ERRORS, GoogleError, GoogleWallet, localized_string, review_status
-from app.features.wallet.model import ACTIVE_JOBS, CardDesign, GoogleClass, GoogleObject, WalletJob
+from app.features.wallet.identities import ensure_google_class
+from app.features.wallet.model import (
+    ACTIVE_JOBS, BRANCH_LOGOS, BRANCH_STRIPS, BranchCardDesign, CardDesign, GoogleClass, GoogleObject, WalletJob,
+)
 from app.features.wallet.passkit import _decode_asset, _default_icon, earning_rules
 from app.features.wallet.proximity import google_locations, pass_locations
 from app.features.subscriptions.access import covered, require_coverage
@@ -55,8 +58,11 @@ def _image(url: str, label: str) -> dict:
 
 def class_content(
     identity: GoogleClass, merchant: Merchant, design: CardDesign, program: LoyaltySettings,
-    locations: list[dict] | None = None,
+    locations: list[dict] | None = None, custom: BranchCardDesign | None = None,
 ) -> dict:
+    logo_kind, logo_ref = ("branch-logo", custom.logo_path) if custom and custom.logo_path else ("logo", merchant.logo or _DEFAULT_LOGO)
+    strip_kind, strip_ref = ("branch-strip", custom.strip_image_path) if custom and custom.strip_image_path else ("strip", design.strip_image_path)
+    appearance = custom or design
     details = [{"id": "earning", "header": "Earning points", "body": earning_rules(program)}]
     if merchant.description:
         about = {"id": "about", "header": "About"}
@@ -68,21 +74,20 @@ def class_content(
     if merchant.phone:
         details.append({"id": "phone", "header": "Phone", "body": merchant.phone})
     payload = {
-        "id": identity.class_id, "issuerName": merchant.name, "programName": design.card_title,
-        "programLogo": _image(_asset_url(merchant, "logo", merchant.logo or _DEFAULT_LOGO), "Merchant logo"),
+        "id": identity.class_id, "issuerName": merchant.name, "programName": appearance.card_title,
+        "programLogo": _image(_asset_url(merchant, logo_kind, logo_ref), "Merchant logo"),
         "heroImage": (
-            _image(_asset_url(merchant, "strip", design.strip_image_path), "Merchant card artwork")
-            if design.strip_image_path else None
+            _image(_asset_url(merchant, strip_kind, strip_ref), "Merchant card artwork") if strip_ref else None
         ),
-        "hexBackgroundColor": design.background_color,
+        "hexBackgroundColor": appearance.background_color,
         "textModulesData": details,
         "merchantLocations": google_locations(locations) if merchant.is_active else [],
         "homepageUri": {"uri": f"{settings.PUBLIC_BASE_URL.rstrip('/')}/rewards/{merchant.slug}", "description": "Rewards"},
     }
     if merchant.name_ar is not None:
         payload["localizedIssuerName"] = localized_string(merchant.name, merchant.name_ar)
-    if design.card_title_ar is not None:
-        payload["localizedProgramName"] = localized_string(design.card_title, design.card_title_ar)
+    if appearance.card_title_ar is not None:
+        payload["localizedProgramName"] = localized_string(appearance.card_title, appearance.card_title_ar)
     return payload
 
 
@@ -110,18 +115,20 @@ async def _enqueue(
 
 async def _snapshot(db: AsyncSession, model: type[GoogleClass] | type[GoogleObject], target: UUID):
     if model is GoogleClass:
-        identity, merchant, design, program, locations, subscribed = (await db.execute(
-            select(GoogleClass, Merchant, CardDesign, LoyaltySettings, pass_locations(Merchant.id),
-                   covered(Merchant.id))
+        identity, merchant, design, custom, program, locations, subscribed = (await db.execute(
+            select(GoogleClass, Merchant, CardDesign, BranchCardDesign, LoyaltySettings, pass_locations(Merchant.id),
+                   _class_coverage())
             .join(Merchant, Merchant.id == GoogleClass.merchant_id)
             .join(CardDesign, CardDesign.merchant_id == Merchant.id)
+            .outerjoin(BranchCardDesign, (BranchCardDesign.merchant_id == GoogleClass.merchant_id)
+                       & (BranchCardDesign.branch_id == GoogleClass.branch_id))
             .join(LoyaltySettings, LoyaltySettings.merchant_id == Merchant.id)
             .where(GoogleClass.id == target)
         )).one()
-        return identity, class_content(identity, merchant, design, program, locations), None, subscribed, subscribed and merchant.is_active
+        return identity, class_content(identity, merchant, design, program, locations, custom), None, subscribed, subscribed and merchant.is_active
     identity, program, customer, merchant_active, subscribed = (await db.execute(
         select(GoogleObject, GoogleClass, Customer, Merchant.is_active, _customer_coverage())
-        .join(GoogleClass, GoogleClass.merchant_id == GoogleObject.merchant_id)
+        .join(GoogleClass, GoogleClass.id == GoogleObject.class_ref)
         .join(Customer, (Customer.id == GoogleObject.customer_id) & (Customer.merchant_id == GoogleObject.merchant_id))
         .join(Merchant, Merchant.id == GoogleObject.merchant_id)
         .where(GoogleObject.id == target)
@@ -133,6 +140,13 @@ async def _snapshot(db: AsyncSession, model: type[GoogleClass] | type[GoogleObje
 def _customer_coverage():
     return select(Branch.id).where(Branch.id == Customer.registration_branch_id, Branch.is_active,
                                   covered(Customer.merchant_id, Branch.id)).exists()
+
+
+def _class_coverage():
+    return case((GoogleClass.branch_id.is_(None), covered(GoogleClass.merchant_id)), else_=select(Branch.id).where(
+        Branch.id == GoogleClass.branch_id, Branch.merchant_id == GoogleClass.merchant_id, Branch.is_active,
+        covered(GoogleClass.merchant_id, Branch.id),
+    ).exists())
 
 
 async def sync_resource(
@@ -165,7 +179,7 @@ async def sync_resource(
                             Customer, (Customer.id == GoogleObject.customer_id) & (Customer.merchant_id == GoogleObject.merchant_id),
                         ).where(GoogleObject.id == target)
                     else:
-                        check = select(GoogleClass.update_tag, covered(tenant)).where(GoogleClass.id == target)
+                        check = select(GoogleClass.update_tag, _class_coverage()).where(GoogleClass.id == target)
                     current = (await db.execute(check)).one_or_none()
                 if current is None or tuple(current) != (tag, subscribed):
                     raise GoogleError("GOOGLE_NEWER_REVISION", retry_after=0)
@@ -220,31 +234,39 @@ async def _proof(db: AsyncSession, slug: str, proof: str):
     return merchant, customer
 
 
+async def _customer_class(db: AsyncSession, merchant: UUID, customer: UUID) -> UUID:
+    current = await db.scalar(select(GoogleObject.class_ref).where(
+        GoogleObject.merchant_id == merchant, GoogleObject.customer_id == customer,
+    ))
+    if current is not None:
+        return current
+    branch = await db.scalar(select(BranchCardDesign.branch_id).join(
+        Customer, (Customer.registration_branch_id == BranchCardDesign.branch_id)
+        & (Customer.merchant_id == BranchCardDesign.merchant_id),
+    ).where(Customer.id == customer, Customer.merchant_id == merchant))
+    return await ensure_google_class(db, merchant, branch)
+
+
 async def issue(db: AsyncSession, client: GoogleWallet, redis: Redis, slug: str, proof: str) -> str:
     async with db.begin():
         merchant, customer = await _proof(db, slug, proof)
-        target = await db.scalar(select(GoogleClass.id).where(GoogleClass.merchant_id == merchant))
-        if target is None:
-            target = await db.scalar(
-                insert(GoogleClass).values(merchant_id=merchant, class_id=f"{settings.GOOGLE_WALLET_ISSUER_ID}.class-{token_hex(16)}")
-                .on_conflict_do_nothing(index_elements=[GoogleClass.merchant_id]).returning(GoogleClass.id)
-            )
-            if target is None:
-                target = (await db.scalars(select(GoogleClass.id).where(GoogleClass.merchant_id == merchant))).one()
-            await _enqueue(db, GoogleClass, merchant, target)
+        class_target = await _customer_class(db, merchant, customer)
 
-    program = await sync_resource(db, client, redis, GoogleClass, target, issuing=True)
+    program = await sync_resource(db, client, redis, GoogleClass, class_target, issuing=True)
     if program.review != "APPROVED":
         raise GoogleError("GOOGLE_CLASS_REVIEW_REQUIRED", status=409)
     async with db.begin():
         if await _proof(db, slug, proof) != (merchant, customer):
             raise HTTPException(401, _INVALID_PROOF)
+        if await _customer_class(db, merchant, customer) != class_target:
+            raise GoogleError("GOOGLE_NEWER_REVISION", retry_after=0)
         query = select(GoogleObject.id).where(GoogleObject.merchant_id == merchant, GoogleObject.customer_id == customer)
         target = await db.scalar(query)
         if target is None:
             target = await db.scalar(
                 insert(GoogleObject).values(
-                    merchant_id=merchant, customer_id=customer, object_id=f"{settings.GOOGLE_WALLET_ISSUER_ID}.object-{token_hex(16)}",
+                    merchant_id=merchant, customer_id=customer, class_ref=class_target,
+                    object_id=f"{settings.GOOGLE_WALLET_ISSUER_ID}.object-{token_hex(16)}",
                 ).on_conflict_do_nothing(index_elements=[GoogleObject.merchant_id, GoogleObject.customer_id]).returning(GoogleObject.id)
             )
             if target is None:
@@ -285,18 +307,36 @@ def _render_asset(kind: str, raw: bytes | None) -> bytes:
 
 async def asset(db: AsyncSession, slug: str, kind: str, version: str) -> bytes:
     async with db.begin():
-        row = (await db.execute(
-            select(Merchant.id, Merchant.logo, CardDesign.strip_image_path)
-            .join(CardDesign, CardDesign.merchant_id == Merchant.id)
-            .join(GoogleClass, GoogleClass.merchant_id == Merchant.id)
-            .where(Merchant.slug == slug).with_for_update(read=True, of=Merchant)
-        )).one_or_none()
-        if row is None:
-            raise HTTPException(404, "Card image not found.")
-        merchant, logo, strip = row
-        reference = (logo or _DEFAULT_LOGO) if kind == "logo" else strip
-        if version != reference:
-            raise HTTPException(404, "Card image not found.")
-        raw = await _read_asset("merchant-logos" if kind == "logo" else STRIPS, merchant,
-                                None if reference == _DEFAULT_LOGO else reference)
-    return await to_thread.run_sync(_render_asset, kind, raw, limiter=_asset_slots)
+        if kind in {"branch-logo", "branch-strip"}:
+            column = BranchCardDesign.logo_path if kind == "branch-logo" else BranchCardDesign.strip_image_path
+            merchant = await db.scalar(select(Merchant.id).join(
+                BranchCardDesign, BranchCardDesign.merchant_id == Merchant.id,
+            ).where(
+                Merchant.slug == slug, column == version,
+                select(GoogleClass.id).where(GoogleClass.merchant_id == Merchant.id,
+                                             GoogleClass.branch_id == BranchCardDesign.branch_id).exists(),
+            ).limit(1).with_for_update(read=True, of=Merchant))
+            if merchant is None:
+                raise HTTPException(404, "Card image not found.")
+            key = "logo" if kind == "branch-logo" else "strip"
+            raw = await _read_asset(BRANCH_LOGOS if key == "logo" else BRANCH_STRIPS, merchant, version)
+        else:
+            key, raw = kind, await _merchant_asset(db, slug, kind, version)
+    return await to_thread.run_sync(_render_asset, key, raw, limiter=_asset_slots)
+
+
+async def _merchant_asset(db: AsyncSession, slug: str, kind: str, version: str) -> bytes | None:
+    row = (await db.execute(
+        select(Merchant.id, Merchant.logo, CardDesign.strip_image_path)
+        .join(CardDesign, CardDesign.merchant_id == Merchant.id)
+        .where(Merchant.slug == slug, select(GoogleClass.id).where(GoogleClass.merchant_id == Merchant.id).exists())
+        .with_for_update(read=True, of=Merchant)
+    )).one_or_none()
+    if row is None:
+        raise HTTPException(404, "Card image not found.")
+    merchant, logo, strip = row
+    reference = (logo or _DEFAULT_LOGO) if kind == "logo" else strip
+    if version != reference:
+        raise HTTPException(404, "Card image not found.")
+    return await _read_asset("merchant-logos" if kind == "logo" else STRIPS, merchant,
+                             None if reference == _DEFAULT_LOGO else reference)

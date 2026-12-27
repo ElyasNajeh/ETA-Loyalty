@@ -120,6 +120,8 @@ def earning_rules(program: LoyaltySettings) -> str:
         )
     elif program.earning_mode == EarningMode.VISIT_BASED:
         text = f"Earn {program.points_per_rule} points per qualifying visit."
+    elif program.earning_mode == EarningMode.QUANTITY_BASED:
+        text = f"Earn {program.points_per_rule} points per qualifying purchased unit recorded by staff."
     else:
         text = "Staff award points manually."
     if program.minimum_purchase_amount > 0:

@@ -38,6 +38,7 @@ from app.features.users.employee_route import router as employee_router
 from app.features.users.route import router as users_router
 from app.features.wallet import route as wallet_routes
 from app.features.wallet.admin import router as wallet_admin_router
+from app.features.wallet.management import router as merchant_wallet_router
 from app.features.wallet.google import GoogleWallet, load_google_credentials
 from app.features.wallet.passkit import load_credentials
 
@@ -173,6 +174,7 @@ app.include_router(marketing_routes.owner_router, prefix=API_V1_PREFIX)
 app.include_router(marketing_routes.support_router, prefix=API_V1_PREFIX)
 app.include_router(subscription_routes.platform_router, prefix=API_V1_PREFIX)
 app.include_router(wallet_admin_router, prefix=API_V1_PREFIX)
+app.include_router(merchant_wallet_router, prefix=API_V1_PREFIX)
 app.include_router(marketing_admin_router, prefix=API_V1_PREFIX)
 app.include_router(subscription_routes.merchant_router, prefix=API_V1_PREFIX)
 app.include_router(subscription_routes.owner_router, prefix=API_V1_PREFIX)

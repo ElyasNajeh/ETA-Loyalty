@@ -206,13 +206,27 @@ async def quote_purchase(
         Branch.merchant_id == merchant, tuple_(Branch.created_at, Branch.id) <= tuple_(branch.created_at, branch.id),
     )) or 1
     additional_rate = False
-    if 1 < position <= prices.auto_pricing_max_branches:
-        other_paid_branch = select(CoveredBranch.branch_id).join(
-            Branch, (Branch.id == CoveredBranch.branch_id) & (Branch.merchant_id == CoveredBranch.merchant_id),
-        ).join(Subscription, Subscription.id == CoveredBranch.subscription_id).where(
-            CoveredBranch.merchant_id == merchant, CoveredBranch.branch_id != branch.id, Branch.is_active,
-            CoveredBranch.starts_at <= now, CoveredBranch.expires_at > now,
-            Subscription.subscription_type != Plan.TRIAL,
+    if position <= prices.auto_pricing_max_branches:
+        paid = CoveredBranch.__table__.alias("paid_coverage")
+        trial = CoveredBranch.__table__.alias("active_trial")
+        trial_period = Subscription.__table__.alias("trial_period")
+        follows_active_trial = select(trial.c.branch_id).join(
+            trial_period, trial_period.c.id == trial.c.subscription_id,
+        ).where(
+            trial.c.merchant_id == paid.c.merchant_id, trial.c.branch_id == paid.c.branch_id,
+            trial.c.starts_at <= now, trial.c.expires_at > now, trial.c.expires_at == paid.c.starts_at,
+            trial_period.c.subscription_type == Plan.TRIAL,
+        ).exists()
+        confirmed = select(Payment.id).where(
+            Payment.merchant_id == paid.c.merchant_id, Payment.subscription_id == paid.c.subscription_id,
+            Payment.payment_type != PaymentType.BRANCH_UPGRADE,
+        ).exists()
+        other_paid_branch = select(paid.c.branch_id).select_from(paid).join(
+            Branch, (Branch.id == paid.c.branch_id) & (Branch.merchant_id == paid.c.merchant_id),
+        ).join(Subscription, Subscription.id == paid.c.subscription_id).where(
+            paid.c.merchant_id == merchant, paid.c.branch_id != branch.id, Branch.is_active,
+            paid.c.expires_at > now, Subscription.subscription_type != Plan.TRIAL, confirmed,
+            (paid.c.starts_at <= now) | follows_active_trial,
         )
         additional_rate = bool(await db.scalar(select(other_paid_branch.exists())))
     return pricing.calculate(prices, actor=actor, scope=scope, plan=plan, payment_type=request.payment_type,

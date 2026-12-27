@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 PREVIOUS = "0004_customer_enrollment"
-HEAD = "0016_customer_enrollment"
+HEAD = "0018_branch_wallet_designs"
 
 
 async def test_existing_customers_and_merchants_get_defaults_without_profile_changes(database, run_migration):

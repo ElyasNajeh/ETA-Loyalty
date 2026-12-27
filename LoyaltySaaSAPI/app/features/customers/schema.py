@@ -8,8 +8,9 @@ from pydantic import AfterValidator, ConfigDict, SecretStr, StringConstraints, f
 from app.core.business_time import BUSINESS_ZONE
 from app.features.customers.phone import normalize_phone
 from app.features.loyalty.schema import CustomerLoyaltyDetails
-from app.shared.fields import Name, StrictBool, StrictInput
-from app.shared.pagination import ListFilters
+from app.features.merchants.schema import WorkspaceDisplayName
+from app.shared.fields import ExactInteger, Name, StrictBool, StrictInput
+from app.shared.pagination import CalendarFilters, ListFilters
 
 CustomerPhone = Annotated[str, StringConstraints(strict=True, min_length=1, max_length=48), AfterValidator(normalize_phone)]
 RegistrationCode = Annotated[str, StringConstraints(min_length=32, max_length=32, pattern=r"^[a-f0-9]{32}$")]
@@ -71,14 +72,22 @@ class CustomerResponse(StrictInput):
     updated_at: datetime
 
 
+class CustomerListRow(CustomerResponse):
+    points_balance: ExactInteger | None
+    branch_name: str
+    branch_name_ar: str | None
+    branch_name_en: str | None
+
+
 class CustomerDetail(CustomerResponse):
     loyalty: CustomerLoyaltyDetails | None = None
     loyalty_code: str | None = None
+    branch_names: dict[UUID, WorkspaceDisplayName] | None = None
 
 
-class CustomerFilters(ListFilters):
+class CustomerFilters(ListFilters, CalendarFilters):
     registration_branch_id: UUID | None = None
-    sort_by: Literal["full_name", "phone", "created_at"] = "created_at"
+    sort_by: Literal["full_name", "phone", "created_at", "points_balance"] = "created_at"
 
 
 class CustomerCount(StrictInput):
@@ -102,6 +111,16 @@ class EnrollmentAccepted(StrictInput):
     message: str = "If you need help accessing an existing registration, contact the merchant for assisted recovery."
 
 
+class CustomerCardAppearance(StrictInput):
+    title: str
+    title_ar: str | None
+    title_en: str | None
+    background_color: str
+    foreground_color: str
+    has_logo: bool
+    has_strip: bool
+
+
 class CustomerWalletSession(StrictInput):
     merchant_slug: str
     merchant_name: str
@@ -110,6 +129,7 @@ class CustomerWalletSession(StrictInput):
     points: str
     qr_code_data_uri: str
     promotional_consent: bool
+    appearance: CustomerCardAppearance | None = None
 
 
 class RegistrationLink(StrictInput):

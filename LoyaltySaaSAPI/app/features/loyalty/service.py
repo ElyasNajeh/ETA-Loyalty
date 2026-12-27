@@ -91,14 +91,15 @@ async def lookup(db: AsyncSession, scope: StaffScope, code: str) -> CustomerIden
 def _earning_preview(
     customer: Customer, settings: LoyaltySettings, branch_id: UUID, data: PreviewInput,
 ) -> PreviewResponse:
-    points = calculate_points(settings, data.purchase_amount, data.manual_points)
+    points = calculate_points(settings, data.purchase_amount, data.manual_points, data.purchase_quantity)
     balance_after = customer.points_balance + points
     if balance_after > MAX_BALANCE:
         raise HTTPException(422, "Earning would exceed the supported points balance.")
     return PreviewResponse(
         customer=CustomerIdentity.model_validate(customer), branch_id=branch_id,
         balance_before=customer.points_balance, calculated_points=points, balance_after=balance_after,
-        purchase_amount=data.purchase_amount, currency=settings.currency, settings_version=settings.version,
+        purchase_amount=data.purchase_amount, purchase_quantity=data.purchase_quantity,
+        currency=settings.currency, settings_version=settings.version,
     )
 
 
@@ -125,6 +126,8 @@ def fingerprint_request(scope: StaffScope, branch_id: UUID, data: BaseModel, ope
     # Keep the exact payload of Task 05 requests so old retries remain valid.
     if isinstance(data, ReversalInput) and data.benefit_reversed_confirmed is None:
         excluded.add("benefit_reversed_confirmed")
+    if isinstance(data, EarnInput) and data.purchase_quantity is None:
+        excluded.add("purchase_quantity")
     payload = data.model_dump_json(exclude=excluded)
     return sha256(f"{operation}:{scope.user_id}:{branch_id}:{payload}".encode()).hexdigest()
 
@@ -167,6 +170,8 @@ async def apply_transaction(
         for branch, delta in allocations.items()
     ])
     details = {"customer_id": str(transaction.customer_id), "points_delta": transaction.points_delta}
+    if transaction.purchase_quantity is not None:
+        details["purchase_quantity"] = transaction.purchase_quantity
     if transaction.reward_id is not None:
         details["reward_id"] = str(transaction.reward_id)
     if transaction.reversed_transaction_id is not None:
@@ -210,7 +215,8 @@ async def earn(db: AsyncSession, actor: UserSession, data: EarnInput) -> Transac
             return await apply_transaction(db, scope, LoyaltyTransaction(
                 merchant_id=scope.merchant_id, branch_id=branch_id, customer_id=customer.id,
                 actor_user_id=scope.user_id, transaction_type=TransactionType.EARN,
-                purchase_amount=calculated.purchase_amount, currency=calculated.currency,
+                purchase_amount=calculated.purchase_amount, purchase_quantity=calculated.purchase_quantity,
+                currency=calculated.currency,
                 points_delta=calculated.calculated_points, balance_before=calculated.balance_before,
                 balance_after=calculated.balance_after, idempotency_key=data.idempotency_key, request_hash=fingerprint,
                 settings_snapshot=SettingsSnapshot.model_validate(settings).model_dump(mode="json"),

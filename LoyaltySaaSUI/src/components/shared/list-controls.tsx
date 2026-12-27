@@ -18,6 +18,10 @@ export function SearchInput({
   const [draft, setDraft] = useState(value)
   const [committed, setCommitted] = useState(value)
   const timer = useRef<number | undefined>(undefined)
+  const latestChange = useRef(onChange)
+  useEffect(() => {
+    latestChange.current = onChange
+  }, [onChange])
   useEffect(() => {
     window.clearTimeout(timer.current)
     return () => window.clearTimeout(timer.current)
@@ -44,7 +48,7 @@ export function SearchInput({
             setDraft(next)
             window.clearTimeout(timer.current)
             timer.current = window.setTimeout(() => {
-              if (next.trim() !== value) onChange(next.trim())
+              if (next.trim() !== value) latestChange.current(next.trim())
             }, searchDelay)
           }}
         />

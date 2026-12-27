@@ -5,7 +5,7 @@ from sqlalchemy import text
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 PREVIOUS = "0009_wallet_marketing"
-HEAD = "0016_customer_enrollment"
+HEAD = "0018_branch_wallet_designs"
 
 
 async def test_populated_upgrade_and_disposable_round_trip(database, run_migration):
@@ -42,6 +42,7 @@ async def test_populated_upgrade_and_disposable_round_trip(database, run_migrati
             assert await db.scalar(text("SELECT registration_branch_id FROM customers")) == ids["branch"]
             assert await db.scalar(text("SELECT serial_number FROM apple_wallet_passes")) == "a" * 32
             assert await db.scalar(text("SELECT object_id FROM google_wallet_objects")) == "12.object-" + "c" * 32
+            assert await db.scalar(text("SELECT class_ref FROM google_wallet_objects")) == ids["class"]
             assert await db.scalar(text("SELECT count(*) FROM wallet_update_jobs WHERE status = 'PENDING'")) == 2
         await run_migration(name, "downgrade", PREVIOUS)
     await run_migration(name, "upgrade", HEAD)

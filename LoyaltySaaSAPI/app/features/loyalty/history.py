@@ -2,16 +2,19 @@ from collections import defaultdict
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import Select, and_, distinct, func, or_, select
+from sqlalchemy import Select, String, and_, cast, distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.features.branches.model import Branch
+from app.features.customers.model import Customer
 from app.features.loyalty.balances import show_allocations, transaction_allocations
 from app.features.loyalty.model import LoyaltyTransaction, LoyaltyTransactionAllocation, TransactionType
 from app.features.loyalty.schema import (
-    LoyaltyStatistics, PurchaseStatistics, TransactionFilters, TransactionResponse,
+    LoyaltyStatistics, PurchaseStatistics, TransactionFilters, TransactionResponse, TransactionSummary, TransactionsPage,
 )
-from app.shared.pagination import PaginatedResponse, paginate
+from app.features.users.model import User
+from app.shared.pagination import paginate
 
 
 def reverses(reversal, original):
@@ -41,18 +44,39 @@ def visible_transactions(merchant_id: UUID, branch_id: UUID | None) -> Select[tu
 
 async def list_transactions(
     db: AsyncSession, merchant_id: UUID, filters: TransactionFilters, *, branch_id: UUID | None = None,
-) -> PaginatedResponse[TransactionResponse]:
+) -> TransactionsPage:
     query = visible_transactions(merchant_id, branch_id)
     if filters.branch_id is not None:
         query = query.where(LoyaltyTransaction.branch_id == filters.branch_id)
     if filters.customer_id is not None:
         query = query.where(LoyaltyTransaction.customer_id == filters.customer_id)
+    if filters.customer_search:
+        query = query.where(select(Customer.id).where(
+            Customer.id == LoyaltyTransaction.customer_id, Customer.merchant_id == merchant_id,
+            Customer.full_name.icontains(filters.customer_search, autoescape=True),
+        ).exists())
+    if filters.actor_search:
+        query = query.where(select(User.id).where(
+            User.id == LoyaltyTransaction.actor_user_id, User.merchant_id == merchant_id,
+            or_(User.full_name.icontains(filters.actor_search, autoescape=True),
+                User.username.icontains(filters.actor_search, autoescape=True)),
+        ).exists())
+    if filters.search:
+        if len(filters.search) == 36:
+            try:
+                query = query.where(LoyaltyTransaction.id == UUID(filters.search))
+            except ValueError:
+                query = query.where(False)
+        else:
+            query = query.where(cast(LoyaltyTransaction.id, String).startswith(filters.search.lower(), autoescape=True))
     if filters.transaction_type is not None:
         query = query.where(LoyaltyTransaction.transaction_type == filters.transaction_type)
     if filters.created_from is not None:
         query = query.where(LoyaltyTransaction.created_at >= filters.created_from)
     if filters.created_before is not None:
         query = query.where(LoyaltyTransaction.created_at < filters.created_before)
+    query = query.where(*filters.date_predicates(LoyaltyTransaction.created_at))
+    summary = await summarize(db, query) if filters.include_summary else None
     sort = {"created_at": LoyaltyTransaction.created_at, "points_delta": LoyaltyTransaction.points_delta}[filters.sort_by]
     if filters.sort_direction == "asc":
         query = query.order_by(sort.asc(), LoyaltyTransaction.id.asc())
@@ -71,7 +95,36 @@ async def list_transactions(
             grouped[transaction_id][source_branch] = delta
         for item in page.items:
             show_allocations(item, grouped[item.id], branch_id)
-    return page
+        if filters.include_labels:
+            await add_labels(db, merchant_id, page.items)
+    return TransactionsPage(**page.model_dump(), summary=summary)
+
+
+async def summarize(db: AsyncSession, query: Select[tuple[LoyaltyTransaction]]) -> TransactionSummary:
+    tx = query.with_only_columns(
+        LoyaltyTransaction.id, LoyaltyTransaction.merchant_id, LoyaltyTransaction.transaction_type,
+        LoyaltyTransaction.points_delta,
+    ).subquery().c
+    reversal = aliased(LoyaltyTransaction)
+    effective = ~select(reversal.id).where(reverses(reversal, tx)).exists()
+    earned, redeemed, net = (await db.execute(select(
+        func.coalesce(func.sum(tx.points_delta).filter(tx.transaction_type == TransactionType.EARN, effective), 0),
+        func.coalesce(-func.sum(tx.points_delta).filter(tx.transaction_type == TransactionType.REDEEM, effective), 0),
+        func.coalesce(func.sum(tx.points_delta), 0),
+    ))).one()
+    return TransactionSummary(earned_points=int(earned), redeemed_points=int(redeemed), net_points=int(net))
+
+
+async def add_labels(db: AsyncSession, merchant_id: UUID, transactions: list[TransactionResponse]) -> None:
+    tx = LoyaltyTransaction
+    rows = await db.execute(select(tx.id, Customer.full_name, User.full_name, Branch.name, Branch.name_ar, Branch.name_en)
+        .join(Customer, (Customer.id == tx.customer_id) & (Customer.merchant_id == tx.merchant_id))
+        .join(Branch, (Branch.id == tx.branch_id) & (Branch.merchant_id == tx.merchant_id))
+        .outerjoin(User, (User.id == tx.actor_user_id) & (User.merchant_id == tx.merchant_id))
+        .where(tx.merchant_id == merchant_id, tx.id.in_([row.id for row in transactions])))
+    labels = {row[0]: row[1:] for row in rows}
+    for item in transactions:
+        item.customer_name, item.actor_name, item.branch_name, item.branch_name_ar, item.branch_name_en = labels[item.id]
 
 
 async def transaction_detail(

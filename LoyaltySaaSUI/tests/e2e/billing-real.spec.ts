@@ -48,6 +48,20 @@ test('real subscription workspace grants an independent trial and records an ato
   const { id: merchant, first_branch: first } = await created.json()
   const path = `/admin/merchants/${merchant}/subscription`
   const api = `/api/v1/merchants/${merchant}/subscription`
+  await page.goto(`/admin/merchants/${merchant}/branches/new`)
+  await page.getByLabel('Name in Arabic').fill('الفرع الشمالي')
+  await page.getByLabel('Name in English').fill('North Branch')
+  await page.getByLabel('Address in Arabic').fill('الشارع الرئيسي')
+  await page.getByLabel('Address in English').fill('Main Street')
+  await page.getByRole('button', { name: 'Add branch' }).click()
+  await expect(
+    page.getByText('The branch was created without subscription coverage.'),
+  ).toBeVisible()
+  await page.getByRole('link', { name: 'Manage branch subscription' }).click()
+  await expect(page).toHaveURL(new RegExp(`${path}/branches/`))
+  const second = new URL(page.url()).pathname.split('/').at(-1)
+  const openSecond = await (await page.request.get(`${api}/branches/${second}`)).json()
+  expect(openSecond.status).toBe('INACTIVE')
   await page.goto(`${path}/branches/${first.id}`)
   await page.getByRole('button', { name: 'Grant trial', exact: true }).click()
   await page.getByRole('button', { name: 'Preview', exact: true }).click()
@@ -61,6 +75,17 @@ test('real subscription workspace grants an independent trial and records an ato
   await page.getByRole('button', { name: 'Extend trial', exact: true }).first().click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Extend trial' }).click()
   await expect(page.getByRole('button', { name: 'Activate subscription' })).toBeEnabled()
+  const request = {
+    subscription_type: 'ANNUAL',
+    payment_type: 'NEW_SUBSCRIPTION',
+    branch_ids: [second],
+  }
+  const before = await page.request.post(`${api}/purchase/preview`, {
+    headers: { Origin: origin },
+    data: request,
+  })
+  expect(before.status()).toBe(200)
+  expect((await before.json()).final_price).toBe('400.00')
   const trial = await (await page.request.get(`${api}/branches/${first.id}`)).json()
   await page.getByRole('button', { name: 'Activate subscription' }).click()
   await page.getByLabel('Payment notes').fill('دفعة نقدية لتغطية الفرع الرئيسي · Paid in full')
@@ -82,26 +107,19 @@ test('real subscription workspace grants an independent trial and records an ato
   ).json()
   expect(scheduled.items[0].starts_at).toBe(trial.period.expires_at)
 
-  await page.goto(`/admin/merchants/${merchant}/branches/new`)
-  await page.getByLabel('Name in Arabic').fill('الفرع الشمالي')
-  await page.getByLabel('Name in English').fill('North Branch')
-  await page.getByLabel('Address in Arabic').fill('الشارع الرئيسي')
-  await page.getByLabel('Address in English').fill('Main Street')
-  await page.getByRole('button', { name: 'Add branch' }).click()
-  await expect(
-    page.getByText('The branch was created without subscription coverage.'),
-  ).toBeVisible()
-  await page.getByRole('link', { name: 'Manage branch subscription' }).click()
-  await expect(page).toHaveURL(new RegExp(`${path}/branches/`))
-  const second = new URL(page.url()).pathname.split('/').at(-1)
-  const openSecond = await (await page.request.get(`${api}/branches/${second}`)).json()
-  expect(openSecond.status).toBe('INACTIVE')
+  const after = await (await page.request.get(`${api}/branches/${first.id}`)).json()
+  expect(after.status).toBe('TRIAL')
+  expect(after.period.expires_at).toBe(trial.period.expires_at)
+  await page.goto(`${path}/branches/${second}`)
+  await page.getByRole('button', { name: 'Activate subscription' }).click()
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  await expect(page.getByText('$200.00', { exact: true }).first()).toBeVisible()
   await page.goto(path)
   await page.getByRole('button', { name: 'Process multiple branches' }).click()
   await page.getByRole('checkbox', { name: /Main Branch/ }).check()
   await page.getByRole('checkbox', { name: /North Branch/ }).check()
   await page.getByRole('button', { name: 'Preview', exact: true }).click()
-  await expect(page.getByText('$800.00', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('$600.00', { exact: true }).first()).toBeVisible()
   await page.getByRole('button', { name: 'Review payment' }).click()
   const batchResponse = page.waitForResponse(
     (response) =>
@@ -125,7 +143,7 @@ test('real subscription workspace grants an independent trial and records an ato
   await page.getByRole('button', { name: 'Download combined receipt' }).click()
   await (await receiptEvent).saveAs(info.outputPath('batch-receipt.pdf'))
   await page.getByRole('link', { name: 'Related payments' }).click()
-  await expect(page.getByText('$800.00', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('$600.00', { exact: true }).first()).toBeVisible()
   const summary = await (
     await page.request.get('/api/v1/subscriptions/payments/summary', {
       params: { merchant_id: merchant, batch_id: group.id, page_size: 1 },
@@ -138,7 +156,7 @@ test('real subscription workspace grants an independent trial and records an ato
   expect(dashboardResponse.status()).toBe(200)
   const dashboard = await dashboardResponse.json()
   expect(dashboard.recent).toContainEqual(
-    expect.objectContaining({ id: group.id, batch: true, amount: '800.00' }),
+    expect.objectContaining({ id: group.id, batch: true, amount: '600.00' }),
   )
   await page.goto('/admin?preset=TODAY')
   await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible()

@@ -1435,6 +1435,44 @@ export interface paths {
         patch: operations["update_own_branch_api_v1_my_branches__branch_id__patch"];
         trace?: never;
     };
+    "/api/v1/my/branches/{branch_id}/card-design": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Own Branch Design */
+        get: operations["own_branch_design_api_v1_my_branches__branch_id__card_design_get"];
+        /**
+         * Save Branch Design
+         * @description Save the branch design and optional PNG/JPEG replacements in one operation.
+         */
+        put: operations["save_branch_design_api_v1_my_branches__branch_id__card_design_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/my/branches/{branch_id}/card-design/images/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Branch Design Image */
+        get: operations["branch_design_image_api_v1_my_branches__branch_id__card_design_images__kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/my/branches/{branch_id}/registration": {
         parameters: {
             query?: never;
@@ -2251,6 +2289,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/my/wallet/google/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Google Jobs */
+        get: operations["google_jobs_api_v1_my_wallet_google_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/my/wallet/google/jobs/{job_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry Job */
+        post: operations["retry_job_api_v1_my_wallet_google_jobs__job_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/my/wallet/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Records */
+        get: operations["records_api_v1_my_wallet_records_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/my/wallet/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Summary */
+        get: operations["summary_api_v1_my_wallet_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/customers/apple-wallet/{slug}": {
         parameters: {
             query?: never;
@@ -2363,6 +2469,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/customers/wallet-session/design/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Private Card Image */
+        get: operations["private_card_image_api_v1_public_customers_wallet_session_design__kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/customers/wallet-session/promotional-consent": {
         parameters: {
             query?: never;
@@ -2378,6 +2501,23 @@ export interface paths {
          * @description Withdraw this customer's consent for the merchant identified by the wallet proof.
          */
         delete: operations["withdraw_marketing_consent_api_v1_public_customers_wallet_session_promotional_consent_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/customers/wallet-session/rewards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Private Rewards */
+        get: operations["private_rewards_api_v1_public_customers_wallet_session_rewards_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3024,6 +3164,18 @@ export interface components {
              */
             file: string;
         };
+        /** Body_save_branch_design_api_v1_my_branches__branch_id__card_design_put */
+        Body_save_branch_design_api_v1_my_branches__branch_id__card_design_put: {
+            /**
+             * Data
+             * @description Card fields encoded as JSON.
+             */
+            data: string;
+            /** Logo */
+            logo?: string | null;
+            /** Strip */
+            strip?: string | null;
+        };
         /** BranchAssignment */
         BranchAssignment: {
             /**
@@ -3092,6 +3244,59 @@ export interface components {
             working_hours?: {
                 [key: string]: components["schemas"]["OpeningInterval"][];
             } | null;
+        };
+        /** BranchDesignChanges */
+        BranchDesignChanges: {
+            /** Background Color */
+            background_color?: string | null;
+            /** Card Title Ar */
+            card_title_ar?: string | null;
+            /** Card Title En */
+            card_title_en?: string | null;
+            /** Foreground Color */
+            foreground_color?: string | null;
+            /** Label Color */
+            label_color?: string | null;
+            /**
+             * Remove Logo
+             * @default false
+             */
+            remove_logo: boolean;
+            /**
+             * Remove Strip
+             * @default false
+             */
+            remove_strip: boolean;
+        };
+        /** BranchDesignResponse */
+        BranchDesignResponse: {
+            /** Background Color */
+            background_color: string;
+            /** Card Title */
+            card_title: string;
+            /** Card Title Ar */
+            card_title_ar: string | null;
+            /** Card Title En */
+            card_title_en: string | null;
+            /** Customized */
+            customized: boolean;
+            /** Foreground Color */
+            foreground_color: string;
+            /** Has Custom Logo */
+            has_custom_logo: boolean;
+            /** Has Custom Strip */
+            has_custom_strip: boolean;
+            /** Has Logo */
+            has_logo: boolean;
+            /** Has Strip Image */
+            has_strip_image: boolean;
+            /** Label Color */
+            label_color: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** BranchResponse */
         BranchResponse: {
@@ -3795,6 +4000,23 @@ export interface components {
             /** Name En */
             name_en: string | null;
         };
+        /** CustomerCardAppearance */
+        CustomerCardAppearance: {
+            /** Background Color */
+            background_color: string;
+            /** Foreground Color */
+            foreground_color: string;
+            /** Has Logo */
+            has_logo: boolean;
+            /** Has Strip */
+            has_strip: boolean;
+            /** Title */
+            title: string;
+            /** Title Ar */
+            title_ar: string | null;
+            /** Title En */
+            title_en: string | null;
+        };
         /** CustomerCount */
         CustomerCount: {
             /**
@@ -3809,6 +4031,10 @@ export interface components {
         };
         /** CustomerDetail */
         CustomerDetail: {
+            /** Branch Names */
+            branch_names?: {
+                [key: string]: components["schemas"]["WorkspaceDisplayName"];
+            } | null;
             /**
              * Created At
              * Format: date-time
@@ -3853,6 +4079,48 @@ export interface components {
              * Format: uuid
              */
             id: string;
+        };
+        /** CustomerListRow */
+        CustomerListRow: {
+            /** Branch Name */
+            branch_name: string;
+            /** Branch Name Ar */
+            branch_name_ar: string | null;
+            /** Branch Name En */
+            branch_name_en: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Full Name */
+            full_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Active */
+            is_active: boolean;
+            /**
+             * Merchant Id
+             * Format: uuid
+             */
+            merchant_id: string;
+            /** Phone */
+            phone: string;
+            /** Points Balance */
+            points_balance: number | string | null;
+            /**
+             * Registration Branch Id
+             * Format: uuid
+             */
+            registration_branch_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** CustomerLookup */
         CustomerLookup: {
@@ -3927,6 +4195,45 @@ export interface components {
              */
             updated_at: string;
         };
+        /** CustomerRewardProgress */
+        CustomerRewardProgress: {
+            /** Currency */
+            currency: string | null;
+            /** Description */
+            description: string | null;
+            /** Description Ar */
+            description_ar: string | null;
+            /** Description En */
+            description_en: string | null;
+            /** Eligible */
+            eligible: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Image Url */
+            image_url: string | null;
+            /** Name */
+            name: string;
+            /** Name Ar */
+            name_ar: string | null;
+            /** Name En */
+            name_en: string | null;
+            /** Points Required */
+            points_required: number | string;
+            /** Remaining Points */
+            remaining_points: number | string;
+            reward_type: components["schemas"]["RewardType"];
+            /** Reward Value */
+            reward_value: string | null;
+        };
+        /** CustomerRewards */
+        CustomerRewards: {
+            /** Redeemable Balance */
+            redeemable_balance: number | string;
+            rewards: components["schemas"]["PaginatedResponse_CustomerRewardProgress_"];
+        };
         /** CustomerRow */
         CustomerRow: {
             /**
@@ -3966,6 +4273,7 @@ export interface components {
         };
         /** CustomerWalletSession */
         CustomerWalletSession: {
+            appearance?: components["schemas"]["CustomerCardAppearance"] | null;
             /** Merchant Name */
             merchant_name: string;
             /** Merchant Name Ar */
@@ -4195,6 +4503,8 @@ export interface components {
             manual_points?: number | null;
             /** Purchase Amount */
             purchase_amount?: number | string | null;
+            /** Purchase Quantity */
+            purchase_quantity?: number | null;
             /** Settings Version */
             settings_version: number;
         };
@@ -4202,7 +4512,7 @@ export interface components {
          * EarningMode
          * @enum {string}
          */
-        EarningMode: "PURCHASE_BASED" | "VISIT_BASED" | "MANUAL";
+        EarningMode: "PURCHASE_BASED" | "VISIT_BASED" | "MANUAL" | "QUANTITY_BASED";
         /** EmailChangeReference */
         EmailChangeReference: {
             /**
@@ -4625,6 +4935,8 @@ export interface components {
         };
         /** LoyaltyReport */
         LoyaltyReport: {
+            /** Active Reward Count */
+            active_reward_count?: number | null;
             activity: components["schemas"]["Activity"];
             /** Branch Id */
             branch_id?: string | null;
@@ -4637,7 +4949,13 @@ export interface components {
             /** Outstanding Points */
             outstanding_points: number | string;
             period: components["schemas"]["Period"];
+            /** Reward Count */
+            reward_count?: number | null;
             rewards: components["schemas"]["PaginatedResponse_RewardRank_"];
+            /** Transaction Counts */
+            transaction_counts?: {
+                [key: string]: number;
+            } | null;
         };
         /** LoyaltyStatistics */
         LoyaltyStatistics: {
@@ -4876,6 +5194,35 @@ export interface components {
             points_delta: number | string;
             transaction_type: components["schemas"]["TransactionType"];
         };
+        /** MerchantGoogleJob */
+        MerchantGoogleJob: {
+            /** Branch Id */
+            branch_id: string | null;
+            /** Branch Name */
+            branch_name: string | null;
+            /** Branch Name Ar */
+            branch_name_ar: string | null;
+            /** Branch Name En */
+            branch_name_en: string | null;
+            /** Can Retry */
+            can_retry: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "CLASS_SYNC" | "OBJECT_SYNC";
+            status: components["schemas"]["JobStatus"];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** MerchantOverview */
         MerchantOverview: {
             activity: components["schemas"]["Activity"];
@@ -5032,6 +5379,73 @@ export interface components {
             subscription_type: components["schemas"]["Plan"] | null;
             /** Whatsapp Phone */
             whatsapp_phone?: string | null;
+        };
+        /** MerchantWalletRecord */
+        MerchantWalletRecord: {
+            /**
+             * Branch Id
+             * Format: uuid
+             */
+            branch_id: string;
+            /** Branch Name */
+            branch_name: string;
+            /** Branch Name Ar */
+            branch_name_ar: string | null;
+            /** Branch Name En */
+            branch_name_en: string | null;
+            /** Class Review */
+            class_review: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Customer Id
+             * Format: uuid
+             */
+            customer_id: string;
+            /** Customer Name */
+            customer_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Observation
+             * @enum {string}
+             */
+            observation: "REGISTERED" | "REPORTED_SAVED" | "NOT_REPORTED" | "UNKNOWN";
+            /** Update At */
+            update_at: string | null;
+            update_status: components["schemas"]["JobStatus"] | null;
+            /**
+             * Verification Changed At
+             * Format: date-time
+             */
+            verification_changed_at: string;
+        };
+        /** MerchantWalletSummary */
+        MerchantWalletSummary: {
+            /** Approved Classes */
+            approved_classes?: number | null;
+            /** Available */
+            available: boolean;
+            /** Classes */
+            classes?: number | null;
+            /** Completed */
+            completed: number;
+            /** Device Reports */
+            device_reports: number;
+            /** Failed */
+            failed: number;
+            /** Google Save Links */
+            google_save_links?: number | null;
+            /** Pending */
+            pending: number;
+            /** Records */
+            records: number;
         };
         /** NewMerchantPaid */
         NewMerchantPaid: {
@@ -5190,10 +5604,23 @@ export interface components {
             /** Total Pages */
             total_pages: number;
         };
-        /** PaginatedResponse[CustomerResponse] */
-        PaginatedResponse_CustomerResponse_: {
+        /** PaginatedResponse[CustomerListRow] */
+        PaginatedResponse_CustomerListRow_: {
             /** Items */
-            items: components["schemas"]["CustomerResponse"][];
+            items: components["schemas"]["CustomerListRow"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
+        /** PaginatedResponse[CustomerRewardProgress] */
+        PaginatedResponse_CustomerRewardProgress_: {
+            /** Items */
+            items: components["schemas"]["CustomerRewardProgress"][];
             /** Page */
             page: number;
             /** Page Size */
@@ -5242,6 +5669,19 @@ export interface components {
             /** Total Pages */
             total_pages: number;
         };
+        /** PaginatedResponse[MerchantGoogleJob] */
+        PaginatedResponse_MerchantGoogleJob_: {
+            /** Items */
+            items: components["schemas"]["MerchantGoogleJob"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
         /** PaginatedResponse[MerchantResponse] */
         PaginatedResponse_MerchantResponse_: {
             /** Items */
@@ -5272,6 +5712,19 @@ export interface components {
         PaginatedResponse_MerchantSubscriptionRow_: {
             /** Items */
             items: components["schemas"]["MerchantSubscriptionRow"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
+        /** PaginatedResponse[MerchantWalletRecord] */
+        PaginatedResponse_MerchantWalletRecord_: {
+            /** Items */
+            items: components["schemas"]["MerchantWalletRecord"][];
             /** Page */
             page: number;
             /** Page Size */
@@ -5873,6 +6326,8 @@ export interface components {
             manual_points?: number | null;
             /** Purchase Amount */
             purchase_amount?: number | string | null;
+            /** Purchase Quantity */
+            purchase_quantity?: number | null;
         };
         /** PreviewResponse */
         PreviewResponse: {
@@ -5886,12 +6341,14 @@ export interface components {
              */
             branch_id: string;
             /** Calculated Points */
-            calculated_points: number;
+            calculated_points: number | string;
             /** Currency */
             currency: string;
             customer: components["schemas"]["CustomerIdentity"];
             /** Purchase Amount */
             purchase_amount: string | null;
+            /** Purchase Quantity */
+            purchase_quantity?: number | null;
             /** Settings Version */
             settings_version: number;
         };
@@ -6869,6 +7326,8 @@ export interface components {
         };
         /** TransactionResponse */
         TransactionResponse: {
+            /** Actor Name */
+            actor_name?: string | null;
             /**
              * Actor User Id
              * Format: uuid
@@ -6885,6 +7344,12 @@ export interface components {
              * Format: uuid
              */
             branch_id: string;
+            /** Branch Name */
+            branch_name?: string | null;
+            /** Branch Name Ar */
+            branch_name_ar?: string | null;
+            /** Branch Name En */
+            branch_name_en?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -6897,6 +7362,8 @@ export interface components {
              * Format: uuid
              */
             customer_id: string;
+            /** Customer Name */
+            customer_name?: string | null;
             /**
              * Id
              * Format: uuid
@@ -6916,6 +7383,8 @@ export interface components {
             points_delta: number | string;
             /** Purchase Amount */
             purchase_amount: string | null;
+            /** Purchase Quantity */
+            purchase_quantity?: number | null;
             /** Reversal Reason */
             reversal_reason: string | null;
             /** Reversed Transaction Id */
@@ -6926,11 +7395,34 @@ export interface components {
             settings_snapshot: components["schemas"]["SettingsSnapshot"];
             transaction_type: components["schemas"]["TransactionType"];
         };
+        /** TransactionSummary */
+        TransactionSummary: {
+            /** Earned Points */
+            earned_points: number | string;
+            /** Net Points */
+            net_points: number | string;
+            /** Redeemed Points */
+            redeemed_points: number | string;
+        };
         /**
          * TransactionType
          * @enum {string}
          */
         TransactionType: "EARN" | "REDEEM" | "REVERSAL";
+        /** TransactionsPage */
+        TransactionsPage: {
+            /** Items */
+            items: components["schemas"]["TransactionResponse"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            summary?: components["schemas"]["TransactionSummary"] | null;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
         /** TranslationAvailability */
         TranslationAvailability: {
             /** Enabled */
@@ -8730,6 +9222,8 @@ export interface operations {
                 start_date?: string | null;
                 end_date?: string | null;
                 branch_id?: string | null;
+                include_transaction_counts?: boolean;
+                include_reward_counts?: boolean;
             };
             header?: never;
             path?: never;
@@ -10802,13 +11296,15 @@ export interface operations {
     support_list_api_v1_merchants__merchant_id__customers_get: {
         parameters: {
             query?: {
+                date_from?: string | null;
+                date_to?: string | null;
                 search?: string | null;
                 is_active?: boolean | null;
                 page?: number;
                 page_size?: number;
                 sort_direction?: "asc" | "desc";
                 registration_branch_id?: string | null;
-                sort_by?: "full_name" | "phone" | "created_at";
+                sort_by?: "full_name" | "phone" | "created_at" | "points_balance";
             };
             header?: never;
             path: {
@@ -10824,7 +11320,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PaginatedResponse_CustomerResponse_"];
+                    "application/json": components["schemas"]["PaginatedResponse_CustomerListRow_"];
                 };
             };
             /** @description Unauthorized */
@@ -11306,10 +11802,17 @@ export interface operations {
     support_transactions_api_v1_merchants__merchant_id__loyalty_transactions_get: {
         parameters: {
             query?: {
+                date_from?: string | null;
+                date_to?: string | null;
                 page?: number;
                 page_size?: number;
                 branch_id?: string | null;
                 customer_id?: string | null;
+                customer_search?: string | null;
+                actor_search?: string | null;
+                search?: string | null;
+                include_labels?: boolean;
+                include_summary?: boolean;
                 transaction_type?: components["schemas"]["TransactionType"] | null;
                 created_from?: string | null;
                 created_before?: string | null;
@@ -13334,6 +13837,194 @@ export interface operations {
             };
         };
     };
+    own_branch_design_api_v1_my_branches__branch_id__card_design_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                branch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchDesignResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    save_branch_design_api_v1_my_branches__branch_id__card_design_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                branch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_save_branch_design_api_v1_my_branches__branch_id__card_design_put"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchDesignResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    branch_design_image_api_v1_my_branches__branch_id__card_design_images__kind__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                branch_id: string;
+                kind: "logo" | "strip";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     registration_link_api_v1_my_branches__branch_id__registration_get: {
         parameters: {
             query?: never;
@@ -13395,13 +14086,15 @@ export interface operations {
     list_customers_api_v1_my_customers_get: {
         parameters: {
             query?: {
+                date_from?: string | null;
+                date_to?: string | null;
                 search?: string | null;
                 is_active?: boolean | null;
                 page?: number;
                 page_size?: number;
                 sort_direction?: "asc" | "desc";
                 registration_branch_id?: string | null;
-                sort_by?: "full_name" | "phone" | "created_at";
+                sort_by?: "full_name" | "phone" | "created_at" | "points_balance";
             };
             header?: never;
             path?: never;
@@ -13415,7 +14108,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PaginatedResponse_CustomerResponse_"];
+                    "application/json": components["schemas"]["PaginatedResponse_CustomerListRow_"];
                 };
             };
             /** @description Unauthorized */
@@ -13533,6 +14226,7 @@ export interface operations {
                 redemption_branch_id?: string | null;
                 redemption_page?: number;
                 redemption_page_size?: number;
+                include_history?: boolean;
             };
             header?: never;
             path: {
@@ -14708,10 +15402,17 @@ export interface operations {
     merchant_transactions_api_v1_my_loyalty_transactions_get: {
         parameters: {
             query?: {
+                date_from?: string | null;
+                date_to?: string | null;
                 page?: number;
                 page_size?: number;
                 branch_id?: string | null;
                 customer_id?: string | null;
+                customer_search?: string | null;
+                actor_search?: string | null;
+                search?: string | null;
+                include_labels?: boolean;
+                include_summary?: boolean;
                 transaction_type?: components["schemas"]["TransactionType"] | null;
                 created_from?: string | null;
                 created_before?: string | null;
@@ -14730,7 +15431,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PaginatedResponse_TransactionResponse_"];
+                    "application/json": components["schemas"]["TransactionsPage"];
                 };
             };
             /** @description Unauthorized */
@@ -17326,6 +18027,255 @@ export interface operations {
             };
         };
     };
+    google_jobs_api_v1_my_wallet_google_jobs_get: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                is_active?: boolean | null;
+                page?: number;
+                page_size?: number;
+                sort_direction?: "asc" | "desc";
+                branch_id?: string | null;
+                status?: components["schemas"]["JobStatus"] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_MerchantGoogleJob_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    retry_job_api_v1_my_wallet_google_jobs__job_id__retry_post: {
+        parameters: {
+            query: {
+                branch_id: string;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    records_api_v1_my_wallet_records_get: {
+        parameters: {
+            query: {
+                date_from?: string | null;
+                date_to?: string | null;
+                search?: string | null;
+                is_active?: boolean | null;
+                page?: number;
+                page_size?: number;
+                sort_direction?: "asc" | "desc";
+                provider: "APPLE" | "GOOGLE";
+                branch_id?: string | null;
+                observation?: ("REGISTERED" | "REPORTED_SAVED" | "NOT_REPORTED" | "UNKNOWN") | null;
+                sort_by?: "created_at" | "updated_at";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_MerchantWalletRecord_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    summary_api_v1_my_wallet_summary_get: {
+        parameters: {
+            query: {
+                provider: "APPLE" | "GOOGLE";
+                branch_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MerchantWalletSummary"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     issue_pass_api_v1_public_customers_apple_wallet__slug__post: {
         parameters: {
             query?: never;
@@ -17677,6 +18627,48 @@ export interface operations {
             };
         };
     };
+    private_card_image_api_v1_public_customers_wallet_session_design__kind__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "logo" | "strip";
+            };
+            cookie?: {
+                customer_proof?: string;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     withdraw_marketing_consent_api_v1_public_customers_wallet_session_promotional_consent_delete: {
         parameters: {
             query?: never;
@@ -17706,6 +18698,49 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    private_rewards_api_v1_public_customers_wallet_session_rewards_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                customer_proof?: string;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerRewards"];
                 };
             };
             /** @description Validation Error */
@@ -17818,7 +18853,7 @@ export interface operations {
             header?: never;
             path: {
                 slug: string;
-                kind: "logo" | "strip";
+                kind: "logo" | "strip" | "branch-logo" | "branch-strip";
                 version: string;
             };
             cookie?: never;

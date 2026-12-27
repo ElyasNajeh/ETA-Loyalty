@@ -8,14 +8,15 @@ from app.core.business_time import BUSINESS_ZONE
 from app.features.analytics import metrics as m
 from app.features.analytics.period import Interval, Period
 from app.features.analytics.schema import (
-    Behavior, BranchFilters, CustomerFilters, CustomerRow, CustomersReport, LoyaltyReport, MerchantDashboard,
-    MerchantDashboardBranch, MerchantDashboardTransaction, MerchantOverview, PageFilters,
+    Behavior, BranchFilters, CustomerFilters, CustomerRow, CustomersReport, LoyaltyFilters, LoyaltyReport, MerchantDashboard,
+    MerchantDashboardBranch, MerchantDashboardTransaction, MerchantOverview,
     PerformanceFilters, PerformanceReport, PerformanceRow, RecentActivity, RegistrationRow, RewardRank, SubscriptionSummary,
 )
 from app.features.audit.model import AuditLog
 from app.features.branches.model import Branch
 from app.features.customers.model import Customer
 from app.features.loyalty.model import CustomerBranchBalance, LoyaltyTransaction, TransactionType
+from app.features.rewards.model import Reward
 from app.features.subscriptions.model import SubscriptionStatus
 from app.features.subscriptions.reporting import branch_states, detail as subscription_details
 from app.features.subscriptions.schema import BranchSubscriptionFilters
@@ -248,7 +249,7 @@ async def performance(
                                       total_pages=(total + filters.page_size - 1) // filters.page_size), weekdays=weekdays, hours=hours)
 
 
-async def loyalty(db: AsyncSession, scope: m.Scope, period: Period, options: PageFilters) -> LoyaltyReport:
+async def loyalty(db: AsyncSession, scope: m.Scope, period: Period, options: LoyaltyFilters) -> LoyaltyReport:
     if scope.branch is None:
         balance = select(func.coalesce(func.sum(Customer.points_balance), 0)).where(Customer.merchant_id == scope.merchant)
     else:
@@ -262,8 +263,22 @@ async def loyalty(db: AsyncSession, scope: m.Scope, period: Period, options: Pag
     rewards = rewards.distinct(t.reward_id).order_by(t.reward_id, t.created_at.desc(), t.id.desc()).subquery()
     page = await paginate(db, select(rewards).order_by(*order(rewards.c.count, rewards.c.reward_id, options.direction)),
                           RewardRank, page=options.page, page_size=options.page_size, use_mappings=True)
+    counts = None
+    if options.include_transaction_counts:
+        tx = LoyaltyTransaction.__table__.c
+        rows = await db.execute(select(tx.transaction_type, func.count()).where(
+            *scope.transactions(tx), *period.current.contains(tx.created_at),
+        ).group_by(tx.transaction_type))
+        counts = {kind: count for kind, count in rows}
+    total_rewards, active_rewards = None, None
+    if options.include_reward_counts:
+        total_rewards, active_rewards = (await db.execute(select(
+            func.count(), func.count().filter(Reward.is_active),
+        ).where(Reward.merchant_id == scope.merchant))).one()
     return LoyaltyReport(period=period, merchant_id=scope.merchant, branch_id=scope.branch, outstanding_points=await db.scalar(balance),
-                         activity=await m.activity_totals(db, scope, period), rewards=page, charts=await m.activity_chart(db, scope, period))
+                          activity=await m.activity_totals(db, scope, period), rewards=page,
+                          charts=await m.activity_chart(db, scope, period, include_transaction_counts=options.include_transaction_counts),
+                          transaction_counts=counts, reward_count=total_rewards, active_reward_count=active_rewards)
 
 
 async def recent(db: AsyncSession, scope: m.Scope, period: Period, limit: int, *, registrations_visible: bool = True,

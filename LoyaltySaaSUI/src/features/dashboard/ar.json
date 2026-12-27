@@ -73,7 +73,10 @@
     "TRIAL": "تجريبي",
     "LEGACY_UNALLOCATED": "سجل قديم أو غير مخصص"
   },
-  "method": { "CASH": "نقدًا", "BANK_TRANSFER": "تحويل بنكي" },
+  "method": {
+    "CASH": "نقدًا",
+    "BANK_TRANSFER": "تحويل بنكي"
+  },
   "recentPayments": "أحدث الدفعات",
   "usage": "استخدام المنصة",
   "pointsBalance": "إجمالي رصيد نقاط العملاء الحالي ·",
@@ -118,6 +121,10 @@
     "visits": "الزيارات",
     "redemptions": "الاستبدالات",
     "earned_points": "النقاط المكتسبة",
-    "redeemed_points": "النقاط المستبدلة"
+    "redeemed_points": "النقاط المستبدلة",
+    "new_customers": "العملاء الجدد",
+    "transactions_earn": "معاملات الكسب",
+    "transactions_redeem": "معاملات الاستبدال",
+    "transactions_reversal": "المعاملات المعكوسة"
   }
 }

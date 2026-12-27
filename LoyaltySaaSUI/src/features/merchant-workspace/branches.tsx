@@ -21,6 +21,7 @@ import {
   type BranchSubscription,
   type Schema,
 } from './api'
+import { OperationActions } from './operation-actions'
 import { CoverageStatus, InvalidBranch } from './presentation'
 
 const sorts = ['branch_name', 'coverage_ends_at'] as const
@@ -211,7 +212,15 @@ export function EditOwnerBranch() {
         {(data) => (
           <>
             {subscription.data ? (
-              <CoverageStatus branch={subscription.data} />
+              <>
+                <CoverageStatus branch={subscription.data} />
+                <OperationActions
+                  key={branchId}
+                  actions={['qr']}
+                  branchId={branchId}
+                  operational={subscription.data.is_active && hasCoverage(subscription.data.status)}
+                />
+              </>
             ) : (
               subscription.error && (
                 <AsyncContent

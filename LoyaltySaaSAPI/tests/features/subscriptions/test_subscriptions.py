@@ -116,8 +116,10 @@ async def test_default_and_dynamic_pricing_immutable_payments(browser, factory, 
             await db.execute(update(Payment).values(amount=900))
 
 
-async def test_additional_price_requires_another_current_enabled_paid_branch(browser, factory, make_tenant, make_user, login):
-    merchant, (trial_branch, target) = await make_tenant("Pricing eligibility", subscribed=False)
+@pytest.mark.parametrize("reverse_order", [False, True])
+async def test_additional_price_requires_another_confirmed_enabled_branch(browser, factory, make_tenant, make_user, login, reverse_order):
+    merchant, branches = await make_tenant("Pricing eligibility", subscribed=False)
+    trial_branch, target = sorted(branches, key=lambda branch: (branch.created_at, branch.id), reverse=reverse_order)
     _, foreign = await make_tenant("Separate merchant", subscribed=False)
     admin = await make_user("pricing-eligibility", role=RoleName.SUPER_ADMIN)
     root = service_path(merchant)
@@ -130,34 +132,51 @@ async def test_additional_price_requires_another_current_enabled_paid_branch(bro
         db.add(paid_branch)
         await db.flush()
         await paid_period(db, merchant, admin, [paid_branch], now - timedelta(days=400))
+        await paid_period(db, merchant, admin, [paid_branch], now + timedelta(days=3))
     async with browser() as client:
         assert (await login(client, admin.username)).status_code == 200
         trial = await client.post(root + "/trial", json={"branch_ids": [str(trial_branch.id)]})
         assert trial.status_code == 201
         first = purchase_body([trial_branch])
         future = await preview(client, endpoint, first)
-        assert (await client.post(endpoint, json=confirm_body(first, future))).status_code == 201
         activation = purchase_body([target])
         standard = await preview(client, endpoint, activation)
-        assert Decimal(standard["final_price"]) == 400
-        payment = await client.post(endpoint, json=confirm_body(activation, standard, amount="200"))
+        assert future["final_price"] == standard["final_price"] == "400.00"
+        payment = await client.post(endpoint, json=confirm_body(first, future, amount="200"))
         assert payment.status_code == 422 and payment.json()["detail"]["code"] == "PAYMENT_AMOUNT_MISMATCH"
         assert (await preview(client, endpoint, purchase_body([target], plan="SEMI_ANNUAL")))["final_price"] == "250.00"
-        assert (await client.post(endpoint, json=confirm_body(activation, standard))).status_code == 201
+        saved = await client.post(endpoint, json=confirm_body(first, future))
+        assert saved.status_code == 201, saved.text
+        initial_payment = saved.json()["payment"]
+        assert saved.json()["subscription"]["starts_at"] == trial.json()["expires_at"]
+        assert saved.json()["subscription"]["expires_at"] == future["expires_at"]
+        assert (await client.get(root + f"/branches/{trial_branch.id}")).json()["status"] == "TRIAL"
+        stale = await client.post(endpoint, json=confirm_body(activation, standard))
+        assert stale.status_code == 409 and stale.json()["detail"]["code"] == "STALE_PRICE_QUOTE"
+        discounted = await preview(client, endpoint, activation)
+        assert discounted["final_price"] == "200.00"
+        assert (await client.patch(ADMIN + "/settings", json={"semiannual_extra_branch_price": "130.00"})).status_code == 200
+        assert (await preview(client, endpoint, purchase_body([target], plan="SEMI_ANNUAL")))["final_price"] == "130.00"
+        discounted = await preview(client, endpoint, activation)
+        assert (await client.post(endpoint, json=confirm_body(activation, discounted))).status_code == 201
         # The target's own active paid coverage cannot qualify its renewal.
+        assert (await client.put(f"/api/v1/merchants/{merchant.id}/branches/{trial_branch.id}/status", json={"is_active": False})).status_code == 200
         renewal = purchase_body([target], kind="RENEWAL")
         assert Decimal((await preview(client, endpoint, renewal))["final_price"]) == 400
-        third = purchase_body([paid_branch], kind="RENEWAL")
+        third = purchase_body([trial_branch], kind="RENEWAL")
+        assert (await client.put(f"/api/v1/merchants/{merchant.id}/branches/{trial_branch.id}/status", json={"is_active": True})).status_code == 200
         eligible = await preview(client, endpoint, third)
         assert Decimal(eligible["final_price"]) == 200
         assert (await client.post(endpoint, json=confirm_body(third, eligible))).status_code == 201
         assert (await client.patch(ADMIN + "/settings", json={"annual_extra_branch_price": "215.00"})).status_code == 200
         discounted = await preview(client, endpoint, renewal)
         assert discounted["final_price"] == "215.00"
-        assert (await client.put(f"/api/v1/merchants/{merchant.id}/branches/{paid_branch.id}/status", json={"is_active": False})).status_code == 200
+        assert (await client.put(f"/api/v1/merchants/{merchant.id}/branches/{trial_branch.id}/status", json={"is_active": False})).status_code == 200
         stale = await client.post(endpoint, json=confirm_body(renewal, discounted))
         assert stale.status_code == 409 and stale.json()["detail"]["code"] == "STALE_PRICE_QUOTE"
         assert Decimal((await preview(client, endpoint, renewal))["final_price"]) == 400
+        immutable = (await client.get(f"{ADMIN}/payments/{initial_payment['id']}")).json()
+        assert immutable["amount"] == initial_payment["amount"] == "400.00"
 
 
 async def test_merchant_branch_history_remains_visible_when_branch_operations_expire(browser, factory, make_tenant, make_user, login):

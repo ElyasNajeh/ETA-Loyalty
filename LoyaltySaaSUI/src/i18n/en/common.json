@@ -255,6 +255,13 @@
     "noRewards": "There are no available rewards.",
     "pointsRequired": "Points required: {{points}}",
     "previous": "Previous",
-    "next": "Next"
+    "next": "Next",
+    "rewardName": "Reward",
+    "redeemablePoints": "Redeemable points: {{points}}",
+    "rewardEligible": "Enough points to redeem",
+    "rewardRemaining_one": "{{points}} more point needed",
+    "rewardRemaining_other": "{{points}} more points needed",
+    "rewardAskStaff": "Ask staff at the merchant to redeem a reward.",
+    "rewardProgress": "Progress toward {{reward}}"
   }
 }

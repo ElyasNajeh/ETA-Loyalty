@@ -1,0 +1,383 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { CreditCard, ScanLine } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { useWatch } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
+import { useOutletContext } from 'react-router'
+import { toast } from 'sonner'
+import * as z from 'zod/mini'
+import { ImageUpload } from '@/components/shared/image-upload'
+import { LoadingButton } from '@/components/shared/loading-button'
+import { TextField } from '@/components/shared/text-field'
+import { UnsavedChanges } from '@/components/shared/unsaved-changes'
+import { Button } from '@/components/ui/button'
+import { FormFailure } from '@/features/auth/form-controls'
+import { ColorPicker } from '@/features/preferences/color-picker'
+import { contrast } from '@/features/preferences/preferences'
+import { QuerySection } from '@/features/subscriptions/list-ui'
+import type { WorkspaceBranding } from '@/features/workspace/branding'
+import { useImagePreview } from '@/hooks/use-image-preview'
+import { apiResourceUrl } from '@/lib/api/config'
+import { normalizeApiError, type ApiError } from '@/lib/api/errors'
+import { businessText, formatInteger } from '@/lib/format'
+import { mapFieldErrors, useSubmissionLock, useValidatedForm } from '@/lib/forms'
+import { branchOperational, useBranchSubscription, useOwnerApi, type Schema } from './api'
+
+const colors = ['background_color', 'foreground_color', 'label_color'] as const
+const title = z.string().check(
+  z.refine((value) => {
+    const name = value.trim()
+    return (
+      name.length <= 80 &&
+      !Array.from(name).some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)
+    )
+  }, 'owner.cardTitleInvalid'),
+)
+const color = z.string().check(z.regex(/^#[a-f0-9]{6}$/i, 'owner.cardColorInvalid'))
+const schema = z
+  .object({
+    card_title_en: title,
+    card_title_ar: title,
+    background_color: color,
+    foreground_color: color,
+    label_color: color,
+  })
+  .check(
+    z.superRefine((draft, ctx) => {
+      if (Boolean(draft.card_title_en.trim()) !== Boolean(draft.card_title_ar.trim()))
+        ctx.addIssue({
+          code: 'custom',
+          path: [draft.card_title_ar.trim() ? 'card_title_en' : 'card_title_ar'],
+          message: 'owner.cardTitlePair',
+        })
+    }),
+  )
+type Draft = z.input<typeof schema>
+type Design = Schema['BranchDesignResponse']
+type Selection = { file: File | null; reset: boolean }
+const unchanged: Selection = { file: null, reset: false }
+const maximumUpload = 4 * 1024 * 1024
+
+function values(design: Design): Draft {
+  return {
+    card_title_en: design.card_title_en ?? '',
+    card_title_ar: design.card_title_ar ?? '',
+    background_color: design.background_color,
+    foreground_color: design.foreground_color,
+    label_color: design.label_color,
+  }
+}
+
+export default function CardDesign({ branchId }: { branchId: string }) {
+  const api = useOwnerApi()
+  const branch = useBranchSubscription(branchId)
+  const endpoint = `/my/branches/${branchId}/card-design`
+  const key = [...api.key, 'card-design', branchId]
+  const query = useQuery<Design, ApiError>({
+    queryKey: key,
+    queryFn: ({ signal }) => api.request(endpoint, { signal }),
+  })
+  return (
+    <QuerySection query={query}>
+      {(design) => (
+        <Editor
+          design={design}
+          endpoint={endpoint}
+          queryKey={key}
+          editable={Boolean(branch.data && branchOperational(branch.data))}
+        />
+      )}
+    </QuerySection>
+  )
+}
+
+function Editor({
+  design,
+  endpoint,
+  queryKey,
+  editable,
+}: {
+  design: Design
+  endpoint: string
+  queryKey: readonly unknown[]
+  editable: boolean
+}) {
+  const { t } = useTranslation()
+  const api = useOwnerApi()
+  const cache = useQueryClient()
+  const form = useValidatedForm(schema, values(design))
+  const draft = useWatch({ control: form.control, defaultValue: values(design) })
+  const [logo, setLogo] = useState<Selection>(unchanged)
+  const [strip, setStrip] = useState<Selection>(unchanged)
+  const branding = useOutletContext<WorkspaceBranding>()
+  const inherited = useQuery<Schema['DesignResponse'], ApiError>({
+    queryKey: [...api.key, 'card-design', 'merchant-default'],
+    enabled: strip.reset,
+    queryFn: ({ signal }) => api.request('/my/merchant/card-design', { signal }),
+  })
+  const [failure, setFailure] = useState<ApiError>()
+  const [pending, setPending] = useState(false)
+  const lock = useSubmissionLock()
+  const logoPreview = useImagePreview(logo.file)
+  const stripPreview = useImagePreview(strip.file)
+  const tooLarge = (logo.file?.size ?? 0) + (strip.file?.size ?? 0) > maximumUpload
+  const dirty =
+    form.formState.isDirty || Boolean(logo.file || logo.reset || strip.file || strip.reset)
+  const titleAr = draft.card_title_ar?.trim()
+  const titleEn = draft.card_title_en?.trim()
+  const cardTitle = businessText(
+    { ar: titleAr, en: titleEn, legacy: design.card_title },
+    api.language,
+  )?.text
+  const background = draft.background_color ?? design.background_color
+  const foreground = draft.foreground_color ?? design.foreground_color
+  const label = draft.label_color ?? design.label_color
+  const googleText = contrast(background, '#FFFFFF') >= 4.5 ? '#FFFFFF' : '#111827'
+  const image = (kind: 'logo' | 'strip') =>
+    `${apiResourceUrl(`${endpoint}/images/${kind}`)}?v=${encodeURIComponent(design.updated_at)}`
+  const defaultLogo = branding?.ownerMerchant?.logo
+    ? apiResourceUrl('/my/merchant/logo')
+    : undefined
+  const defaultStrip = inherited.data?.has_strip_image
+    ? apiResourceUrl('/my/merchant/card-design/strip-image')
+    : undefined
+  const assets = {
+    logo: logo.file
+      ? logoPreview?.url
+      : logo.reset
+        ? defaultLogo
+        : design.has_logo
+          ? image('logo')
+          : undefined,
+    strip: strip.file
+      ? stripPreview?.url
+      : strip.reset
+        ? defaultStrip
+        : design.has_strip_image
+          ? image('strip')
+          : undefined,
+  }
+
+  async function save(input: Draft) {
+    if (!editable || !dirty || tooLarge) return
+    await lock(async () => {
+      setPending(true)
+      setFailure(undefined)
+      try {
+        const changes: Schema['BranchDesignChanges'] = {
+          background_color: input.background_color,
+          foreground_color: input.foreground_color,
+          label_color: input.label_color,
+          remove_logo: logo.reset,
+          remove_strip: strip.reset,
+        }
+        if (form.formState.dirtyFields.card_title_ar || form.formState.dirtyFields.card_title_en) {
+          changes.card_title_ar = input.card_title_ar.trim() || null
+          changes.card_title_en = input.card_title_en.trim() || null
+        }
+        const body = new FormData()
+        body.set('data', JSON.stringify(changes))
+        if (logo.file) body.set('logo', logo.file)
+        if (strip.file) body.set('strip', strip.file)
+        const saved = await api.request<Design>(endpoint, { method: 'PUT', data: body })
+        cache.setQueryData(queryKey, saved)
+        form.reset(values(saved))
+        setLogo(unchanged)
+        setStrip(unchanged)
+        void cache.invalidateQueries({ queryKey: [...api.key, 'wallet'] })
+        toast.success(t('owner.cardSaved'))
+      } catch (cause) {
+        const error = normalizeApiError(cause)
+        if (error.kind !== 'cancelled' && !mapFieldErrors(error, schemaFields, form.setError))
+          setFailure(error)
+      } finally {
+        setPending(false)
+      }
+    })
+  }
+  return (
+    <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]">
+      <form
+        className="workspace-panel grid min-w-0 gap-4"
+        noValidate
+        onSubmit={(event) => void form.handleSubmit(save)(event)}
+      >
+        <UnsavedChanges dirty={dirty || pending} pending={pending} watchSearch />
+        <div className="grid gap-1">
+          <h2 className="text-lg font-bold">{t('owner.cardTab.design')}</h2>
+          <p className="text-sm text-muted-foreground">
+            {t(design.customized ? 'owner.cardCustomized' : 'owner.cardInherited')}
+          </p>
+          {!editable && <p className="text-sm">{t('owner.branchOperationsUnavailable')}</p>}
+        </div>
+        <FormFailure error={failure} />
+        <fieldset className="grid min-w-0 gap-3" disabled={!editable || pending}>
+          {(['card_title_ar', 'card_title_en'] as const).map((name) => (
+            <TextField
+              key={name}
+              label={t(`owner.cardField.${name}`)}
+              field={form.register(name)}
+              error={form.formState.errors[name]?.message}
+            />
+          ))}
+          {colors.map((key) => (
+            <ColorPicker
+              key={key}
+              label={t(`owner.cardField.${key}`)}
+              value={draft[key] ?? design[key]}
+              onChange={(value) =>
+                form.setValue(key, value, { shouldDirty: true, shouldValidate: true })
+              }
+            />
+          ))}
+          {(contrast(background, foreground) < 4.5 || contrast(background, label) < 4.5) && (
+            <p role="status" className="text-sm text-danger">
+              {t('owner.cardContrast')}
+            </p>
+          )}
+          <CardAsset
+            kind="logo"
+            selection={logo}
+            change={setLogo}
+            custom={design.has_custom_logo}
+          />
+          <CardAsset
+            kind="strip"
+            selection={strip}
+            change={setStrip}
+            custom={design.has_custom_strip}
+          />
+          {tooLarge && (
+            <p role="alert" className="text-sm text-danger">
+              {t('owner.cardUploadLimit')}
+            </p>
+          )}
+        </fieldset>
+        {editable && (
+          <LoadingButton
+            type="submit"
+            className="justify-self-start"
+            pending={pending}
+            disabled={!dirty || tooLarge}
+          >
+            {t('owner.saveLoyalty')}
+          </LoadingButton>
+        )}
+        <p className="text-sm text-muted-foreground">{t('owner.cardPropagation')}</p>
+      </form>
+      <section className="workspace-panel grid min-w-0 gap-4">
+        <h2 className="text-lg font-bold">{t('owner.cardPreview')}</h2>
+        <p className="text-sm text-muted-foreground">{t('owner.cardPreviewHelp')}</p>
+        <CardSample
+          title={t('owner.cardTab.apple')}
+          cardTitle={cardTitle}
+          background={background}
+          foreground={foreground}
+          label={label}
+          {...assets}
+          sample={formatInteger(12, api.language)}
+        />
+        <CardSample
+          title={t('owner.cardTab.google')}
+          cardTitle={cardTitle}
+          background={background}
+          foreground={googleText}
+          label={googleText}
+          {...assets}
+          sample={formatInteger(12, api.language)}
+        />
+        <p className="text-sm text-muted-foreground">{t('owner.cardGoogleAppearance')}</p>
+      </section>
+    </div>
+  )
+}
+
+const schemaFields = ['card_title_ar', 'card_title_en', ...colors] as const
+
+function CardAsset({
+  kind,
+  selection,
+  change,
+  custom,
+}: {
+  kind: 'logo' | 'strip'
+  selection: Selection
+  change: (selection: Selection) => void
+  custom: boolean
+}) {
+  const { t } = useTranslation()
+  return (
+    <div className="grid gap-2">
+      <ImageUpload
+        label={t(`owner.cardField.${kind}`)}
+        value={selection.file}
+        onChange={(file) => change({ file, reset: false })}
+      />
+      {custom && !selection.file && (
+        <Button
+          className="justify-self-start"
+          variant="ghost"
+          onClick={() => change({ file: null, reset: !selection.reset })}
+        >
+          {t(selection.reset ? 'owner.cardUndoReset' : 'owner.cardUseDefaultImage')}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+function CardSample({
+  title,
+  cardTitle,
+  background,
+  foreground,
+  label,
+  logo,
+  strip,
+  sample,
+}: {
+  title: ReactNode
+  cardTitle?: string
+  background: string
+  foreground: string
+  label: string
+  logo?: string
+  strip?: string
+  sample: string
+}) {
+  const { t } = useTranslation()
+  return (
+    <figure className="mx-auto grid w-full max-w-sm min-w-0 gap-2">
+      <figcaption className="text-sm font-semibold">{title}</figcaption>
+      <div
+        className="grid min-w-0 gap-3 rounded-2xl border border-border p-4"
+        style={{ backgroundColor: background, color: foreground }}
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          {logo ? (
+            <img src={logo} alt="" className="size-10 shrink-0 rounded-md object-contain" />
+          ) : (
+            <CreditCard className="size-7 shrink-0" aria-hidden="true" />
+          )}
+          <strong className="wrap-anywhere" dir="auto">
+            {cardTitle}
+          </strong>
+        </div>
+        {strip && (
+          <img src={strip} alt="" className="aspect-[3/1] w-full rounded-lg object-cover" />
+        )}
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-sm" style={{ color: label }}>
+              {t('owner.cardPreviewBalance')}
+            </p>
+            <p className="text-2xl font-bold">
+              <bdi>{sample}</bdi>
+            </p>
+          </div>
+          <ScanLine className="size-10" role="img" aria-label={t('owner.cardBarcodePlaceholder')} />
+        </div>
+      </div>
+    </figure>
+  )
+}

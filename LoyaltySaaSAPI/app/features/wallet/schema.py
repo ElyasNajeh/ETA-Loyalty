@@ -1,12 +1,14 @@
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal, Self
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.features.rewards.model import RewardType
-from app.features.wallet.model import CardDesign
+from app.features.wallet.model import BranchCardDesign, CardDesign
 from app.shared.fields import ExactInteger
+from app.shared.pagination import PaginatedResponse
 
 Color = Annotated[str, StringConstraints(pattern=r"^#[a-fA-F0-9]{6}$", to_upper=True)]
 CardTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80, pattern=r"^[^\x00-\x1f\x7f]+$")]
@@ -41,13 +43,25 @@ class DesignResponse(BaseModel):
     updated_at: datetime
 
     @classmethod
-    def from_design(cls, design: CardDesign) -> Self:
+    def from_design(cls, design: CardDesign | BranchCardDesign) -> Self:
         return cls(
             card_title=design.card_title, card_title_ar=design.card_title_ar, card_title_en=design.card_title_en,
             background_color=design.background_color,
             foreground_color=design.foreground_color, label_color=design.label_color,
             has_strip_image=design.strip_image_path is not None, updated_at=design.updated_at,
         )
+
+
+class BranchDesignChanges(DesignPatch):
+    remove_logo: bool = False
+    remove_strip: bool = False
+
+
+class BranchDesignResponse(DesignResponse):
+    customized: bool
+    has_logo: bool
+    has_custom_logo: bool
+    has_custom_strip: bool
 
 
 class GoogleWalletStatus(BaseModel):
@@ -90,6 +104,17 @@ class PublicReward(BaseModel):
     reward_value: Decimal | None
     currency: str | None
     image_url: str | None
+
+
+class CustomerRewardProgress(PublicReward):
+    id: UUID
+    eligible: bool
+    remaining_points: ExactInteger
+
+
+class CustomerRewards(BaseModel):
+    redeemable_balance: ExactInteger
+    rewards: PaginatedResponse[CustomerRewardProgress]
 
 
 class PushToken(BaseModel):

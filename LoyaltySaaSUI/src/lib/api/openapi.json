@@ -644,6 +644,48 @@
         "title": "Body_put_strip_api_v1_my_merchant_card_design_strip_image_put",
         "type": "object"
       },
+      "Body_save_branch_design_api_v1_my_branches__branch_id__card_design_put": {
+        "properties": {
+          "data": {
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "$ref": "#/components/schemas/BranchDesignChanges"
+            },
+            "description": "Card fields encoded as JSON.",
+            "title": "Data",
+            "type": "string"
+          },
+          "logo": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo"
+          },
+          "strip": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strip"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "Body_save_branch_design_api_v1_my_branches__branch_id__card_design_put",
+        "type": "object"
+      },
       "BranchAssignment": {
         "additionalProperties": false,
         "properties": {
@@ -881,6 +923,170 @@
           "address_en"
         ],
         "title": "BranchCreate",
+        "type": "object"
+      },
+      "BranchDesignChanges": {
+        "additionalProperties": false,
+        "properties": {
+          "background_color": {
+            "anyOf": [
+              {
+                "pattern": "^#[a-fA-F0-9]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background Color"
+          },
+          "card_title_ar": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Title Ar"
+          },
+          "card_title_en": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Title En"
+          },
+          "foreground_color": {
+            "anyOf": [
+              {
+                "pattern": "^#[a-fA-F0-9]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Foreground Color"
+          },
+          "label_color": {
+            "anyOf": [
+              {
+                "pattern": "^#[a-fA-F0-9]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Color"
+          },
+          "remove_logo": {
+            "default": false,
+            "title": "Remove Logo",
+            "type": "boolean"
+          },
+          "remove_strip": {
+            "default": false,
+            "title": "Remove Strip",
+            "type": "boolean"
+          }
+        },
+        "title": "BranchDesignChanges",
+        "type": "object"
+      },
+      "BranchDesignResponse": {
+        "properties": {
+          "background_color": {
+            "title": "Background Color",
+            "type": "string"
+          },
+          "card_title": {
+            "title": "Card Title",
+            "type": "string"
+          },
+          "card_title_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Title Ar"
+          },
+          "card_title_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Title En"
+          },
+          "customized": {
+            "title": "Customized",
+            "type": "boolean"
+          },
+          "foreground_color": {
+            "title": "Foreground Color",
+            "type": "string"
+          },
+          "has_custom_logo": {
+            "title": "Has Custom Logo",
+            "type": "boolean"
+          },
+          "has_custom_strip": {
+            "title": "Has Custom Strip",
+            "type": "boolean"
+          },
+          "has_logo": {
+            "title": "Has Logo",
+            "type": "boolean"
+          },
+          "has_strip_image": {
+            "title": "Has Strip Image",
+            "type": "boolean"
+          },
+          "label_color": {
+            "title": "Label Color",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "card_title",
+          "card_title_ar",
+          "card_title_en",
+          "background_color",
+          "foreground_color",
+          "label_color",
+          "has_strip_image",
+          "updated_at",
+          "customized",
+          "has_logo",
+          "has_custom_logo",
+          "has_custom_strip"
+        ],
+        "title": "BranchDesignResponse",
         "type": "object"
       },
       "BranchResponse": {
@@ -3199,6 +3405,64 @@
         "title": "CoverageBranch",
         "type": "object"
       },
+      "CustomerCardAppearance": {
+        "additionalProperties": false,
+        "properties": {
+          "background_color": {
+            "title": "Background Color",
+            "type": "string"
+          },
+          "foreground_color": {
+            "title": "Foreground Color",
+            "type": "string"
+          },
+          "has_logo": {
+            "title": "Has Logo",
+            "type": "boolean"
+          },
+          "has_strip": {
+            "title": "Has Strip",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "title_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Ar"
+          },
+          "title_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title En"
+          }
+        },
+        "required": [
+          "title",
+          "title_ar",
+          "title_en",
+          "background_color",
+          "foreground_color",
+          "has_logo",
+          "has_strip"
+        ],
+        "title": "CustomerCardAppearance",
+        "type": "object"
+      },
       "CustomerCount": {
         "additionalProperties": false,
         "properties": {
@@ -3235,6 +3499,23 @@
       "CustomerDetail": {
         "additionalProperties": false,
         "properties": {
+          "branch_names": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/WorkspaceDisplayName"
+                },
+                "propertyNames": {
+                  "format": "uuid"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Names"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -3326,6 +3607,106 @@
           "full_name"
         ],
         "title": "CustomerIdentity",
+        "type": "object"
+      },
+      "CustomerListRow": {
+        "additionalProperties": false,
+        "properties": {
+          "branch_name": {
+            "title": "Branch Name",
+            "type": "string"
+          },
+          "branch_name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name Ar"
+          },
+          "branch_name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name En"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "full_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Full Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "merchant_id": {
+            "format": "uuid",
+            "title": "Merchant Id",
+            "type": "string"
+          },
+          "phone": {
+            "title": "Phone",
+            "type": "string"
+          },
+          "points_balance": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Points Balance"
+          },
+          "registration_branch_id": {
+            "format": "uuid",
+            "title": "Registration Branch Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "full_name",
+          "phone",
+          "id",
+          "merchant_id",
+          "registration_branch_id",
+          "is_active",
+          "created_at",
+          "updated_at",
+          "points_balance",
+          "branch_name",
+          "branch_name_ar",
+          "branch_name_en"
+        ],
+        "title": "CustomerListRow",
         "type": "object"
       },
       "CustomerLookup": {
@@ -3562,6 +3943,178 @@
         "title": "CustomerResponse",
         "type": "object"
       },
+      "CustomerRewardProgress": {
+        "properties": {
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "description_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description Ar"
+          },
+          "description_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description En"
+          },
+          "eligible": {
+            "title": "Eligible",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Ar"
+          },
+          "name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name En"
+          },
+          "points_required": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Points Required"
+          },
+          "remaining_points": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Remaining Points"
+          },
+          "reward_type": {
+            "$ref": "#/components/schemas/RewardType"
+          },
+          "reward_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reward Value"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "name_ar",
+          "name_en",
+          "description_ar",
+          "description_en",
+          "reward_type",
+          "points_required",
+          "reward_value",
+          "currency",
+          "image_url",
+          "id",
+          "eligible",
+          "remaining_points"
+        ],
+        "title": "CustomerRewardProgress",
+        "type": "object"
+      },
+      "CustomerRewards": {
+        "properties": {
+          "redeemable_balance": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Redeemable Balance"
+          },
+          "rewards": {
+            "$ref": "#/components/schemas/PaginatedResponse_CustomerRewardProgress_"
+          }
+        },
+        "required": [
+          "redeemable_balance",
+          "rewards"
+        ],
+        "title": "CustomerRewards",
+        "type": "object"
+      },
       "CustomerRow": {
         "properties": {
           "behavior": {
@@ -3654,6 +4207,16 @@
       "CustomerWalletSession": {
         "additionalProperties": false,
         "properties": {
+          "appearance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomerCardAppearance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "merchant_name": {
             "title": "Merchant Name",
             "type": "string"
@@ -4409,6 +4972,19 @@
             ],
             "title": "Purchase Amount"
           },
+          "purchase_quantity": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 2147483647.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Quantity"
+          },
           "settings_version": {
             "exclusiveMinimum": 0.0,
             "maximum": 2147483647.0,
@@ -4429,7 +5005,8 @@
         "enum": [
           "PURCHASE_BASED",
           "VISIT_BASED",
-          "MANUAL"
+          "MANUAL",
+          "QUANTITY_BASED"
         ],
         "title": "EarningMode",
         "type": "string"
@@ -5574,6 +6151,17 @@
       },
       "LoyaltyReport": {
         "properties": {
+          "active_reward_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Reward Count"
+          },
           "activity": {
             "$ref": "#/components/schemas/Activity"
           },
@@ -5634,8 +6222,36 @@
           "period": {
             "$ref": "#/components/schemas/Period"
           },
+          "reward_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reward Count"
+          },
           "rewards": {
             "$ref": "#/components/schemas/PaginatedResponse_RewardRank_"
+          },
+          "transaction_counts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "propertyNames": {
+                  "$ref": "#/components/schemas/TransactionType"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transaction Counts"
           }
         },
         "required": [
@@ -6564,6 +7180,93 @@
         "title": "MerchantDashboardTransaction",
         "type": "object"
       },
+      "MerchantGoogleJob": {
+        "properties": {
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "branch_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name"
+          },
+          "branch_name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name Ar"
+          },
+          "branch_name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name En"
+          },
+          "can_retry": {
+            "title": "Can Retry",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "CLASS_SYNC",
+              "OBJECT_SYNC"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "branch_id",
+          "branch_name",
+          "branch_name_ar",
+          "branch_name_en",
+          "kind",
+          "status",
+          "updated_at",
+          "can_retry"
+        ],
+        "title": "MerchantGoogleJob",
+        "type": "object"
+      },
       "MerchantOverview": {
         "properties": {
           "activity": {
@@ -7177,6 +7880,196 @@
         "title": "MerchantSubscriptionRow",
         "type": "object"
       },
+      "MerchantWalletRecord": {
+        "properties": {
+          "branch_id": {
+            "format": "uuid",
+            "title": "Branch Id",
+            "type": "string"
+          },
+          "branch_name": {
+            "title": "Branch Name",
+            "type": "string"
+          },
+          "branch_name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name Ar"
+          },
+          "branch_name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name En"
+          },
+          "class_review": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Review"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "observation": {
+            "enum": [
+              "REGISTERED",
+              "REPORTED_SAVED",
+              "NOT_REPORTED",
+              "UNKNOWN"
+            ],
+            "title": "Observation",
+            "type": "string"
+          },
+          "update_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Update At"
+          },
+          "update_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verification_changed_at": {
+            "format": "date-time",
+            "title": "Verification Changed At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "customer_id",
+          "customer_name",
+          "branch_id",
+          "branch_name",
+          "branch_name_ar",
+          "branch_name_en",
+          "observation",
+          "class_review",
+          "created_at",
+          "verification_changed_at",
+          "update_status",
+          "update_at"
+        ],
+        "title": "MerchantWalletRecord",
+        "type": "object"
+      },
+      "MerchantWalletSummary": {
+        "properties": {
+          "approved_classes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Classes"
+          },
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "classes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classes"
+          },
+          "completed": {
+            "title": "Completed",
+            "type": "integer"
+          },
+          "device_reports": {
+            "title": "Device Reports",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "google_save_links": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Google Save Links"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "records": {
+            "title": "Records",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "available",
+          "records",
+          "device_reports",
+          "pending",
+          "completed",
+          "failed"
+        ],
+        "title": "MerchantWalletSummary",
+        "type": "object"
+      },
       "NewMerchantPaid": {
         "additionalProperties": false,
         "properties": {
@@ -7686,11 +8579,11 @@
         "title": "PaginatedResponse[CustomerIdentity]",
         "type": "object"
       },
-      "PaginatedResponse_CustomerResponse_": {
+      "PaginatedResponse_CustomerListRow_": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/CustomerResponse"
+              "$ref": "#/components/schemas/CustomerListRow"
             },
             "title": "Items",
             "type": "array"
@@ -7719,7 +8612,43 @@
           "page_size",
           "total_pages"
         ],
-        "title": "PaginatedResponse[CustomerResponse]",
+        "title": "PaginatedResponse[CustomerListRow]",
+        "type": "object"
+      },
+      "PaginatedResponse_CustomerRewardProgress_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerRewardProgress"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "total_pages"
+        ],
+        "title": "PaginatedResponse[CustomerRewardProgress]",
         "type": "object"
       },
       "PaginatedResponse_CustomerRow_": {
@@ -7830,6 +8759,42 @@
         "title": "PaginatedResponse[JobView]",
         "type": "object"
       },
+      "PaginatedResponse_MerchantGoogleJob_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MerchantGoogleJob"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "total_pages"
+        ],
+        "title": "PaginatedResponse[MerchantGoogleJob]",
+        "type": "object"
+      },
       "PaginatedResponse_MerchantResponse_": {
         "properties": {
           "items": {
@@ -7936,6 +8901,42 @@
           "total_pages"
         ],
         "title": "PaginatedResponse[MerchantSubscriptionRow]",
+        "type": "object"
+      },
+      "PaginatedResponse_MerchantWalletRecord_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MerchantWalletRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "total_pages"
+        ],
+        "title": "PaginatedResponse[MerchantWalletRecord]",
         "type": "object"
       },
       "PaginatedResponse_OwnerBranchSubscription_": {
@@ -9477,6 +10478,19 @@
               }
             ],
             "title": "Purchase Amount"
+          },
+          "purchase_quantity": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 2147483647.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Quantity"
           }
         },
         "required": [
@@ -9515,8 +10529,15 @@
             "type": "string"
           },
           "calculated_points": {
-            "title": "Calculated Points",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Calculated Points"
           },
           "currency": {
             "title": "Currency",
@@ -9535,6 +10556,17 @@
               }
             ],
             "title": "Purchase Amount"
+          },
+          "purchase_quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Quantity"
           },
           "settings_version": {
             "title": "Settings Version",
@@ -12418,6 +13450,17 @@
       },
       "TransactionResponse": {
         "properties": {
+          "actor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Name"
+          },
           "actor_user_id": {
             "format": "uuid",
             "title": "Actor User Id",
@@ -12457,6 +13500,39 @@
             "title": "Branch Id",
             "type": "string"
           },
+          "branch_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name"
+          },
+          "branch_name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name Ar"
+          },
+          "branch_name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name En"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -12470,6 +13546,17 @@
             "format": "uuid",
             "title": "Customer Id",
             "type": "string"
+          },
+          "customer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Name"
           },
           "id": {
             "format": "uuid",
@@ -12507,6 +13594,17 @@
               }
             ],
             "title": "Purchase Amount"
+          },
+          "purchase_quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Quantity"
           },
           "reversal_reason": {
             "anyOf": [
@@ -12581,6 +13679,50 @@
         "title": "TransactionResponse",
         "type": "object"
       },
+      "TransactionSummary": {
+        "properties": {
+          "earned_points": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Earned Points"
+          },
+          "net_points": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Net Points"
+          },
+          "redeemed_points": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Redeemed Points"
+          }
+        },
+        "required": [
+          "earned_points",
+          "redeemed_points",
+          "net_points"
+        ],
+        "title": "TransactionSummary",
+        "type": "object"
+      },
       "TransactionType": {
         "enum": [
           "EARN",
@@ -12589,6 +13731,52 @@
         ],
         "title": "TransactionType",
         "type": "string"
+      },
+      "TransactionsPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TransactionResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransactionSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "total_pages"
+        ],
+        "title": "TransactionsPage",
+        "type": "object"
       },
       "TranslationAvailability": {
         "properties": {
@@ -17530,6 +18718,26 @@
               ],
               "title": "Branch Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_transaction_counts",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Transaction Counts",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_reward_counts",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Reward Counts",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -20656,6 +21864,40 @@
           },
           {
             "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
             "name": "search",
             "required": false,
             "schema": {
@@ -20751,7 +21993,8 @@
               "enum": [
                 "full_name",
                 "phone",
-                "created_at"
+                "created_at",
+                "points_balance"
               ],
               "title": "Sort By",
               "type": "string"
@@ -20763,7 +22006,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PaginatedResponse_CustomerResponse_"
+                  "$ref": "#/components/schemas/PaginatedResponse_CustomerListRow_"
                 }
               }
             },
@@ -21509,6 +22752,40 @@
           },
           {
             "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
             "name": "page",
             "required": false,
             "schema": {
@@ -21563,6 +22840,79 @@
                 }
               ],
               "title": "Customer Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "customer_search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actor_search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 36,
+                  "minLength": 1,
+                  "pattern": "^[a-fA-F0-9-]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_labels",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Labels",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_summary",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Summary",
+              "type": "boolean"
             }
           },
           {
@@ -24883,6 +26233,268 @@
         ]
       }
     },
+    "/api/v1/my/branches/{branch_id}/card-design": {
+      "get": {
+        "operationId": "own_branch_design_api_v1_my_branches__branch_id__card_design_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "branch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Branch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchDesignResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Own Branch Design",
+        "tags": [
+          "Wallet"
+        ]
+      },
+      "put": {
+        "description": "Save the branch design and optional PNG/JPEG replacements in one operation.",
+        "operationId": "save_branch_design_api_v1_my_branches__branch_id__card_design_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "branch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Branch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_save_branch_design_api_v1_my_branches__branch_id__card_design_put"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchDesignResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Save Branch Design",
+        "tags": [
+          "Wallet"
+        ]
+      }
+    },
+    "/api/v1/my/branches/{branch_id}/card-design/images/{kind}": {
+      "get": {
+        "operationId": "branch_design_image_api_v1_my_branches__branch_id__card_design_images__kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "branch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Branch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "logo",
+                "strip"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Branch Design Image",
+        "tags": [
+          "Wallet"
+        ]
+      }
+    },
     "/api/v1/my/branches/{branch_id}/registration": {
       "get": {
         "operationId": "registration_link_api_v1_my_branches__branch_id__registration_get",
@@ -24965,6 +26577,40 @@
       "get": {
         "operationId": "list_customers_api_v1_my_customers_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
           {
             "in": "query",
             "name": "search",
@@ -25062,7 +26708,8 @@
               "enum": [
                 "full_name",
                 "phone",
-                "created_at"
+                "created_at",
+                "points_balance"
               ],
               "title": "Sort By",
               "type": "string"
@@ -25074,7 +26721,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PaginatedResponse_CustomerResponse_"
+                  "$ref": "#/components/schemas/PaginatedResponse_CustomerListRow_"
                 }
               }
             },
@@ -25293,6 +26940,16 @@
               "maximum": 100,
               "title": "Redemption Page Size",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_history",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include History",
+              "type": "boolean"
             }
           }
         ],
@@ -26926,6 +28583,40 @@
         "parameters": [
           {
             "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
             "name": "page",
             "required": false,
             "schema": {
@@ -26980,6 +28671,79 @@
                 }
               ],
               "title": "Customer Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "customer_search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actor_search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 36,
+                  "minLength": 1,
+                  "pattern": "^[a-fA-F0-9-]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_labels",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Labels",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_summary",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Summary",
+              "type": "boolean"
             }
           },
           {
@@ -27066,7 +28830,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PaginatedResponse_TransactionResponse_"
+                  "$ref": "#/components/schemas/TransactionsPage"
                 }
               }
             },
@@ -31120,6 +32884,596 @@
         ]
       }
     },
+    "/api/v1/my/wallet/google/jobs": {
+      "get": {
+        "operationId": "google_jobs_api_v1_my_wallet_google_jobs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "is_active",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Is Active"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "exclusiveMinimum": 0,
+              "maximum": 100,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort_direction",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Sort Direction",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/JobStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_MerchantGoogleJob_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Google Jobs",
+        "tags": [
+          "Merchant Wallet management"
+        ]
+      }
+    },
+    "/api/v1/my/wallet/google/jobs/{job_id}/retry": {
+      "post": {
+        "operationId": "retry_job_api_v1_my_wallet_google_jobs__job_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Branch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Retry Job",
+        "tags": [
+          "Merchant Wallet management"
+        ]
+      }
+    },
+    "/api/v1/my/wallet/records": {
+      "get": {
+        "operationId": "records_api_v1_my_wallet_records_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "is_active",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Is Active"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "exclusiveMinimum": 0,
+              "maximum": 100,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort_direction",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Sort Direction",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "enum": [
+                "APPLE",
+                "GOOGLE"
+              ],
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "observation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "REGISTERED",
+                    "REPORTED_SAVED",
+                    "NOT_REPORTED",
+                    "UNKNOWN"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observation"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort_by",
+            "required": false,
+            "schema": {
+              "default": "created_at",
+              "enum": [
+                "created_at",
+                "updated_at"
+              ],
+              "title": "Sort By",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_MerchantWalletRecord_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Records",
+        "tags": [
+          "Merchant Wallet management"
+        ]
+      }
+    },
+    "/api/v1/my/wallet/summary": {
+      "get": {
+        "operationId": "summary_api_v1_my_wallet_summary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "enum": [
+                "APPLE",
+                "GOOGLE"
+              ],
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantWalletSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Summary",
+        "tags": [
+          "Merchant Wallet management"
+        ]
+      }
+    },
     "/api/v1/public/customers/apple-wallet/{slug}": {
       "post": {
         "description": "Issue or re-download a pass using the enrollment or recovery proof cookie.",
@@ -31573,6 +33927,68 @@
         ]
       }
     },
+    "/api/v1/public/customers/wallet-session/design/{kind}": {
+      "get": {
+        "operationId": "private_card_image_api_v1_public_customers_wallet_session_design__kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "logo",
+                "strip"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "customer_proof",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Customer Proof",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "summary": "Private Card Image",
+        "tags": [
+          "Wallet"
+        ]
+      }
+    },
     "/api/v1/public/customers/wallet-session/promotional-consent": {
       "delete": {
         "description": "Withdraw this customer's consent for the merchant identified by the wallet proof.",
@@ -31637,6 +34053,83 @@
         "summary": "Withdraw Marketing Consent",
         "tags": [
           "Public Enrollment"
+        ]
+      }
+    },
+    "/api/v1/public/customers/wallet-session/rewards": {
+      "get": {
+        "operationId": "private_rewards_api_v1_public_customers_wallet_session_rewards_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "exclusiveMinimum": 0,
+              "maximum": 100,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "customer_proof",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Customer Proof",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRewards"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "summary": "Private Rewards",
+        "tags": [
+          "Wallet"
         ]
       }
     },
@@ -31800,7 +34293,9 @@
             "schema": {
               "enum": [
                 "logo",
-                "strip"
+                "strip",
+                "branch-logo",
+                "branch-strip"
               ],
               "title": "Kind",
               "type": "string"

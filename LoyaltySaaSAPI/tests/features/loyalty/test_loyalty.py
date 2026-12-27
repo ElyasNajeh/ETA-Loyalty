@@ -10,6 +10,7 @@ import pytest_asyncio
 from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from app.core.business_time import BUSINESS_ZONE
 from app.features.audit.model import AuditLog
 from app.features.auth.model import AuthSession
 from app.features.authorization.registry import (
@@ -88,6 +89,66 @@ async def balance_and_count(factory, customer):
         balance = await db.scalar(select(Customer.points_balance).where(Customer.id == UUID(customer)))
         count = await db.scalar(select(func.count()).select_from(LoyaltyTransaction))
         return balance, count
+
+
+async def test_owner_customer_and_ledger_lists_use_scoped_filters_and_exact_totals(shop, browser, make_tenant, make_user, login):
+    first = await earn(shop.employee, shop.customer, amount="21")
+    second = await earn(shop.owner, shop.customer, branch=shop.other_branch, amount="35")
+    undone = await shop.owner.post(reversal(first), json={
+        "branch_id": shop.branch, "reason": "Training receipt corrected", "idempotency_key": str(uuid4()),
+    })
+    assert undone.status_code == 201
+    today = datetime.now(BUSINESS_ZONE).date()
+    customers = await shop.owner.get(CUSTOMERS, params={
+        "registration_branch_id": shop.other_branch, "search": "Loyalty Customer",
+        "date_from": today.isoformat(), "date_to": today.isoformat(), "sort_by": "points_balance",
+    })
+    assert customers.status_code == 200, customers.text
+    row, = customers.json()["items"]
+    assert row["id"] == shop.customer and row["branch_name"] and row["points_balance"] == second["points_delta"]
+    by_employee = await shop.employee.get(CUSTOMERS)
+    assert by_employee.json()["items"][0]["points_balance"] is None
+    assert (await shop.employee.get(CUSTOMERS, params={"sort_by": "points_balance"})).status_code == 403
+    detail = (await shop.owner.get(f"{CUSTOMERS}/{shop.customer}", params={"include_history": False})).json()
+    assert detail["branch_names"][shop.other_branch]["name"] == row["branch_name"]
+    assert detail["loyalty"]["history"]["items"] == []
+    matching_balance, = [entry for entry in detail["loyalty"]["branch_balances"] if entry["branch_id"] == shop.other_branch]
+    assert matching_balance["points_balance"] == second["points_delta"]
+
+    filtered = await shop.owner.get(TRANSACTIONS, params={
+        "include_labels": True, "include_summary": True, "customer_search": "Loyalty",
+        "search": first["id"][:8], "actor_search": shop.employee_account.username,
+        "date_from": today.isoformat(), "date_to": today.isoformat(),
+        "branch_id": shop.branch, "transaction_type": "EARN",
+    })
+    assert filtered.status_code == 200, filtered.text
+    found, = filtered.json()["items"]
+    assert found["id"] == first["id"] and found["customer_name"] == row["full_name"]
+    assert found["actor_name"] == shop.employee_account.full_name and found["branch_name"]
+    assert filtered.json()["summary"] == {"earned_points": 0, "redeemed_points": 0, "net_points": first["points_delta"]}
+    ledger = await shop.owner.get(TRANSACTIONS, params={
+        "include_summary": True, "page_size": 1, "sort_by": "points_delta", "sort_direction": "asc",
+    })
+    assert ledger.status_code == 200 and ledger.json()["total"] == 3
+    assert ledger.json()["items"][0]["transaction_type"] == "REVERSAL"
+    assert ledger.json()["summary"] == {"earned_points": second["points_delta"], "redeemed_points": 0, "net_points": second["points_delta"]}
+    assert (await shop.employee.get(TRANSACTIONS, params={"include_labels": True})).status_code == 403
+    assert (await shop.owner.get(TRANSACTIONS, params={"date_from": "2026-02-02", "date_to": "2026-02-01"})).status_code == 422
+    trends = await shop.owner.get("/api/v1/analytics/merchant/loyalty", params={
+        "preset": "TODAY", "include_transaction_counts": True,
+    })
+    assert trends.status_code == 200, trends.text
+    assert trends.json()["transaction_counts"] == {"EARN": 2, "REVERSAL": 1}
+    reversal_series, = [series for series in trends.json()["charts"] if series["metric"] == "transactions_reversal"]
+    assert sum(point["value"] for point in reversal_series["points"]) == 1
+    tenant = await make_tenant("Other owners")
+    outsider = await make_user("outsider-checkout", role=RoleName.MERCHANT_OWNER, tenant=tenant)
+    async with browser() as client:
+        assert (await login(client, outsider.username)).status_code == 200
+        assert (await client.get(f"{CUSTOMERS}/{shop.customer}")).status_code == 404
+        other = await client.get(TRANSACTIONS, params={"include_summary": True, "customer_id": shop.customer})
+        assert other.status_code == 200 and other.json()["total"] == 0
+        assert (await client.get("/api/v1/analytics/merchant/customers", params={"branch_id": shop.branch})).status_code == 404
 
 
 async def test_session_expiry_while_waiting_for_the_customer_prevents_a_write(shop, factory, monkeypatch):

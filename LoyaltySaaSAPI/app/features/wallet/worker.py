@@ -282,7 +282,7 @@ async def _process_google(claim: Claim, client: GoogleWallet, redis: Redis, stop
                 if exc.code == "GOOGLE_OBJECT_CLASS_UNAVAILABLE":
                     async with db.begin():
                         class_target = await db.scalar(
-                            select(GoogleClass.id).join(GoogleObject, GoogleObject.merchant_id == GoogleClass.merchant_id)
+                            select(GoogleClass.id).join(GoogleObject, GoogleObject.class_ref == GoogleClass.id)
                             .where(GoogleObject.id == claim.google_object_id)
                         )
                     try:

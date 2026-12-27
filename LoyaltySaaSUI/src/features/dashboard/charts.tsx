@@ -63,7 +63,8 @@ export default function Trend({ series }: { series: Series[] }) {
               className="w-4 border-t-2"
               style={{
                 borderColor: index === 0 ? 'var(--link)' : 'var(--foreground)',
-                borderStyle: index === 0 || operations ? 'solid' : 'dashed',
+                borderStyle:
+                  index === 0 || operations ? 'solid' : index === 1 ? 'dashed' : 'dotted',
               }}
             />
             {t(`dashboard.metric.${metric}`)}
@@ -133,7 +134,7 @@ export default function Trend({ series }: { series: Series[] }) {
                   }
                   name={metric}
                   stroke={index === 0 ? 'var(--link)' : 'var(--foreground)'}
-                  strokeDasharray={index === 0 ? undefined : '4 3'}
+                  strokeDasharray={index === 0 ? undefined : index === 1 ? '4 3' : '1 4'}
                   strokeWidth={2}
                   dot={rows.length <= 12}
                   isAnimationActive={false}

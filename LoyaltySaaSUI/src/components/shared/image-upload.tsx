@@ -1,45 +1,31 @@
 import { ImagePlus } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { useImagePreview } from '@/hooks/use-image-preview'
 
 export function ImageUpload({
   value,
   onChange,
   disabled,
+  label,
 }: {
   value: File | null
   onChange: (file: File | null) => void
   disabled?: boolean
+  label?: string
 }) {
   const { t } = useTranslation()
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const [error, setError] = useState<string>()
-  const [preview, setPreview] = useState<{ file: File; url?: string }>()
-  const image = preview?.file === value ? preview.url : undefined
-  useEffect(() => {
-    if (!value) return
-    const url = URL.createObjectURL(value)
-    const loader = new Image()
-    let cancelled = false
-    loader.onload = () => {
-      if (!cancelled) setPreview({ file: value, url })
-    }
-    loader.onerror = () => {
-      if (!cancelled) setPreview({ file: value })
-    }
-    loader.src = url
-    return () => {
-      cancelled = true
-      URL.revokeObjectURL(url)
-    }
-  }, [value])
+  const preview = useImagePreview(value)
+  const image = preview?.url
   return (
     <div className="grid min-w-0 gap-2 rounded-xl border border-border p-3">
       <label htmlFor={id} className="flex items-center gap-2 text-sm font-semibold">
         <ImagePlus className="size-4" aria-hidden="true" />
-        {t('manage.logo')}
+        {label ?? t('manage.logo')}
       </label>
       <input
         ref={input}

@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import ColumnElement, func, or_, select, text, update
+from sqlalchemy import ColumnElement, and_, func, literal, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,13 +15,14 @@ from app.features.branches.service import branch_for_merchant
 from app.features.customers.model import Customer, CustomerRecoveryToken
 from app.features.subscriptions.access import require_coverage
 from app.features.customers.phone import normalize_phone
-from app.features.customers.schema import CustomerCount, CustomerDetail, CustomerFilters, CustomerPatch, CustomerResponse
+from app.features.customers.schema import CustomerCount, CustomerDetail, CustomerFilters, CustomerListRow, CustomerPatch, CustomerResponse
 from app.features.customers.schema import CustomerRegistration, ManualRegistration
 from app.features.loyalty import history
 from app.features.loyalty.balances import branch_balances, redeemable_balance
 from app.features.loyalty.model import LoyaltySettings, TransactionType
 from app.features.loyalty.schema import BranchBalance, CustomerLoyaltyDetails, TransactionFilters
 from app.features.merchants.model import Merchant
+from app.features.merchants.schema import WorkspaceDisplayName
 from app.shared import crud
 from app.shared.pagination import PaginatedResponse, paginate
 
@@ -69,18 +70,28 @@ def customer_match(search: str) -> ColumnElement[bool]:
 
 
 async def list_customers(
-    db: AsyncSession, merchant_id: UUID, filters: CustomerFilters,
-) -> PaginatedResponse[CustomerResponse]:
-    sort = {"full_name": Customer.full_name, "phone": Customer.phone, "created_at": Customer.created_at}[filters.sort_by]
+    db: AsyncSession, merchant_id: UUID, filters: CustomerFilters, *, include_balance: bool = True,
+) -> PaginatedResponse[CustomerListRow]:
+    customer = Customer.__table__.c
+    if filters.sort_by == "points_balance" and not include_balance:
+        raise HTTPException(403, "Insufficient authorization.")
+    sort = customer[filters.sort_by]
     ordering = sort.desc() if filters.sort_direction == "desc" else sort.asc()
-    query = select(Customer).where(Customer.merchant_id == merchant_id).order_by(ordering, Customer.id)
+    query = select(
+        customer.id, customer.merchant_id, customer.full_name, customer.phone, customer.registration_branch_id,
+        (customer.points_balance if include_balance else literal(None)).label("points_balance"),
+        customer.is_active, customer.created_at, customer.updated_at,
+        Branch.name.label("branch_name"), Branch.name_ar.label("branch_name_ar"), Branch.name_en.label("branch_name_en"),
+    ).join(Branch, and_(Branch.id == customer.registration_branch_id, Branch.merchant_id == customer.merchant_id)
+    ).where(customer.merchant_id == merchant_id).order_by(ordering, customer.id)
     if filters.is_active is not None:
         query = query.where(Customer.is_active.is_(filters.is_active))
     if filters.registration_branch_id is not None:
         query = query.where(Customer.registration_branch_id == filters.registration_branch_id)
     if filters.search:
         query = query.where(customer_match(filters.search))
-    return await paginate(db, query, CustomerResponse, page=filters.page, page_size=filters.page_size)
+    query = query.where(*filters.date_predicates(customer.created_at))
+    return await paginate(db, query, CustomerListRow, page=filters.page, page_size=filters.page_size, use_mappings=True)
 
 
 async def manual_registration(db: AsyncSession, actor: UserSession, data: ManualRegistration) -> CustomerResponse:
@@ -164,7 +175,7 @@ async def _support_merchant(db: AsyncSession, merchant_id: UUID) -> None:
 
 async def support_list(
     db: AsyncSession, actor: UserSession, merchant_id: UUID, filters: CustomerFilters,
-) -> PaginatedResponse[CustomerResponse]:
+) -> PaginatedResponse[CustomerListRow]:
     async with db.begin():
         await _support_merchant(db, merchant_id)
         result = await list_customers(db, merchant_id, filters)
@@ -180,7 +191,7 @@ async def customer_detail(
     db: AsyncSession, merchant_id: UUID, customer_id: UUID, *, include_loyalty: bool,
     branch_id: UUID | None = None, page: int = 1, page_size: int = 20,
     reveal_code: bool = False, support_actor_id: UUID | None = None, redemption_branch_id: UUID | None = None,
-    redemption_page: int = 1, redemption_page_size: int = 20,
+    redemption_page: int = 1, redemption_page_size: int = 20, include_history: bool = True,
 ) -> CustomerDetail:
     async with db.begin():
         if include_loyalty:
@@ -188,6 +199,12 @@ async def customer_detail(
             await db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
         customer = await scoped_customer(db, merchant_id, customer_id)
         result = CustomerDetail(**CustomerResponse.model_validate(customer).model_dump())
+        balances = await branch_balances(db, merchant_id, customer_id, branch_id=branch_id) if include_loyalty else {}
+        if not include_history:
+            names = (await db.execute(select(Branch.id, Branch.name, Branch.name_ar, Branch.name_en).where(
+                Branch.merchant_id == merchant_id, Branch.id.in_({customer.registration_branch_id, *balances}),
+            ))).mappings()
+            result.branch_names = {row["id"]: WorkspaceDisplayName.model_validate(row) for row in names}
         if reveal_code:
             result.loyalty_code = customer.loyalty_code
         if include_loyalty:
@@ -196,7 +213,6 @@ async def customer_detail(
             applicable_branch = branch_id or redemption_branch_id
             if redemption_branch_id is not None and branch_id is None:
                 await branch_for_merchant(db, merchant_id, redemption_branch_id, active_only=True)
-            balances = await branch_balances(db, merchant_id, customer_id, branch_id=branch_id)
             available = None
             if applicable_branch is not None:
                 cross_branch, merchant_active = (await db.execute(select(
@@ -208,13 +224,16 @@ async def customer_detail(
                 if not customer.is_active or not merchant_active:
                     available = 0
             stats = await history.statistics(db, merchant_id, branch_id=branch_id, customer_id=customer_id)
-            transactions = await history.list_transactions(db, merchant_id, TransactionFilters(
-                customer_id=customer_id, page=page, page_size=page_size,
-            ), branch_id=branch_id)
-            redemption_entries = await history.list_transactions(db, merchant_id, TransactionFilters(
-                customer_id=customer_id, transaction_type=TransactionType.REDEEM,
-                page=redemption_page, page_size=redemption_page_size,
-            ), branch_id=branch_id)
+            transactions = PaginatedResponse(items=[], total=0, page=page, page_size=page_size, total_pages=0)
+            redemption_entries = PaginatedResponse(items=[], total=0, page=redemption_page, page_size=redemption_page_size, total_pages=0)
+            if include_history:
+                transactions = await history.list_transactions(db, merchant_id, TransactionFilters(
+                    customer_id=customer_id, page=page, page_size=page_size,
+                ), branch_id=branch_id)
+                redemption_entries = await history.list_transactions(db, merchant_id, TransactionFilters(
+                    customer_id=customer_id, transaction_type=TransactionType.REDEEM,
+                    page=redemption_page, page_size=redemption_page_size,
+                ), branch_id=branch_id)
             result.loyalty = CustomerLoyaltyDetails(
                 **stats.model_dump(), points_balance=customer.points_balance, history=transactions,
                 redemption_history=redemption_entries, redemption_branch_id=applicable_branch, redeemable_balance=available,

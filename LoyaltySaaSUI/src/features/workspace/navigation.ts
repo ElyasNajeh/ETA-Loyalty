@@ -44,7 +44,6 @@ export function workspaceNavigation(role: Role): readonly NavigationItem[] {
             to: '/merchant/analytics',
             label: 'workspace.ownerAnalytics',
             icon: ChartNoAxesCombined,
-            planned: true,
           },
           {
             to: '/merchant/branches',
@@ -62,22 +61,20 @@ export function workspaceNavigation(role: Role): readonly NavigationItem[] {
             to: '/merchant/customers',
             label: 'workspace.ownerCustomers',
             icon: Users,
-            planned: true,
+            descendants: true,
           },
-          { to: '/merchant/loyalty', label: 'workspace.ownerLoyalty', icon: Coins, planned: true },
+          { to: '/merchant/loyalty', label: 'workspace.ownerLoyalty', icon: Coins },
+          {
+            to: '/merchant/rewards',
+            label: 'workspace.ownerRewards',
+            icon: Gift,
+            descendants: true,
+          },
+          { to: '/merchant/card', label: 'workspace.ownerCard', icon: WalletCards },
           {
             to: '/merchant/transactions',
             label: 'workspace.ownerTransactions',
             icon: List,
-            planned: true,
-          },
-          { to: '/merchant/rewards', label: 'workspace.ownerRewards', icon: Gift, planned: true },
-          { to: '/merchant/card', label: 'workspace.ownerCard', icon: WalletCards, planned: true },
-          {
-            to: '/merchant/marketing',
-            label: 'workspace.marketing',
-            icon: Megaphone,
-            planned: true,
           },
           { to: '/merchant/subscription', label: 'workspace.ownerSubscription', icon: CreditCard },
           {
@@ -85,10 +82,6 @@ export function workspaceNavigation(role: Role): readonly NavigationItem[] {
             label: 'workspace.settings',
             icon: Settings,
             access: { roles: [role] },
-            children: [
-              { to: paths.account, label: 'auth.account', icon: UserRound },
-              { to: paths.appearance, label: 'navigation.appearance', icon: Palette },
-            ],
           },
         ].map((item) => ({ ...item, access: { roles: [role] } }))
       : []),

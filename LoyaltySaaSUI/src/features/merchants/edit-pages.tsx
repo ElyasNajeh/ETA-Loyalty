@@ -165,7 +165,11 @@ export function MerchantEditor({
         !baseline.business_type_en) && (
         <p className="text-sm text-muted-foreground">{t('manage.legacyTranslations')}</p>
       )}
-      <UnsavedChanges dirty={isDirty || Boolean(selected)} pending={isSubmitting} />
+      <UnsavedChanges
+        dirty={isDirty || Boolean(selected)}
+        pending={isSubmitting}
+        watchSearch={owner}
+      />
       <form noValidate className="grid gap-4" onSubmit={form.handleSubmit(submit)}>
         <fieldset disabled={readOnly} className="grid min-w-0 gap-4">
           <MerchantInputs

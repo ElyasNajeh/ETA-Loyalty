@@ -192,12 +192,13 @@ async def test_wallet_and_marketing_only_report_observed_records(browser, factor
     async with factory.begin() as db:
         first = Customer(merchant_id=merchant.id, registration_branch_id=branch.id, full_name="Both", phone="+12025550171")
         second = Customer(merchant_id=merchant.id, registration_branch_id=branch.id, full_name="Prepared", phone="+12025550172")
-        db.add_all([first, second, GoogleClass(merchant_id=merchant.id, class_id="12.class-" + "f" * 32)])
+        program = GoogleClass(merchant_id=merchant.id, class_id="12.class-" + "f" * 32)
+        db.add_all([first, second, program])
         await db.flush()
         apple = WalletPass(merchant_id=merchant.id, customer_id=first.id, serial_number="a" * 32, authentication_token="synthetic-marker")
-        saved = GoogleObject(merchant_id=merchant.id, customer_id=first.id, object_id="12.object-" + "a" * 32,
+        saved = GoogleObject(merchant_id=merchant.id, class_ref=program.id, customer_id=first.id, object_id="12.object-" + "a" * 32,
                              synced_tag=1, has_users=True, issued_at=now)
-        prepared = GoogleObject(merchant_id=merchant.id, customer_id=second.id, object_id="12.object-" + "b" * 32)
+        prepared = GoogleObject(merchant_id=merchant.id, class_ref=program.id, customer_id=second.id, object_id="12.object-" + "b" * 32)
         device = WalletDevice(device_library_identifier="device-fixture", push_token="aa")
         completed = Campaign(merchant_id=merchant.id, created_by_user_id=owner.id, title="Fixture", message="Fixture",
             target_type=TargetType.ALL_CUSTOMERS, status=CampaignStatus.COMPLETED, execution_key=uuid4(), started_at=now, completed_at=now)

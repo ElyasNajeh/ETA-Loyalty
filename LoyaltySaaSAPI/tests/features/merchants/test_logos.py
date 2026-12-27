@@ -76,6 +76,8 @@ async def test_logo_rejects_unapproved_formats_and_strips_metadata(browser, make
         assert (await login(client, owner.username)).status_code == 200
         gif = await client.put(OWN_LOGO, files={"file": ("logo.png", image_bytes("green", "GIF"), "image/png")})
         assert gif.status_code == 422
+        tiff = await client.put(OWN_LOGO, files={"file": ("logo.png", image_bytes("green", "TIFF"), "image/png")})
+        assert tiff.status_code == 422
         output = BytesIO()
         metadata = PngImagePlugin.PngInfo()
         metadata.add_text("Comment", "private metadata")

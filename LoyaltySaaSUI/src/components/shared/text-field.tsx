@@ -21,7 +21,7 @@ export function TextField({
   multiline?: boolean
   type?: string
   autoComplete?: string
-  inputMode?: 'tel' | 'decimal' | 'email'
+  inputMode?: 'tel' | 'decimal' | 'email' | 'numeric'
   max?: string
   dir?: 'auto' | 'ltr'
 }) {

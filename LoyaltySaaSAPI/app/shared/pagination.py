@@ -1,9 +1,11 @@
-from typing import Annotated, Any, Generic, Literal, TypeVar
+from datetime import date, datetime, time, timedelta
+from typing import Annotated, Any, Generic, Literal, Self, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.business_time import BUSINESS_ZONE
 from app.shared.fields import Search
 
 Page = Annotated[int, Field(gt=0, le=2_147_483_647)]
@@ -18,6 +20,26 @@ class ListFilters(BaseModel):
     page: Page = 1
     page_size: PageSize = 20
     sort_direction: Literal["asc", "desc"] = "asc"
+
+
+class CalendarFilters(BaseModel):
+    date_from: date | None = None
+    date_to: date | None = None
+
+    @model_validator(mode="after")
+    def validate_calendar_range(self) -> Self:
+        if (self.date_from == date.min or self.date_to == date.max
+                or (self.date_from and self.date_to and self.date_from > self.date_to)):
+            raise ValueError("Use an increasing date range.")
+        return self
+
+    def date_predicates(self, timestamp):
+        bounds = []
+        if self.date_from is not None:
+            bounds.append(timestamp >= datetime.combine(self.date_from, time.min, BUSINESS_ZONE))
+        if self.date_to is not None:
+            bounds.append(timestamp < datetime.combine(self.date_to + timedelta(days=1), time.min, BUSINESS_ZONE))
+        return bounds
 
 Item = TypeVar("Item", bound=BaseModel)
 

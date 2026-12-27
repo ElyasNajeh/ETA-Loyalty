@@ -5,7 +5,8 @@ from ipaddress import ip_address
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Body, Cookie, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from pydantic import Json
 from redis.asyncio import Redis
 
 from app.core.config import settings
@@ -21,11 +22,12 @@ from app.features.authorization.registry import RoleName
 from app.features.authorization.staff import lock_owner_merchant, lock_role_session
 from app.features.authorization.tenant import lock_merchant
 from app.features.customers.proof import PROOF_COOKIE
-from app.features.wallet import branding, google_service, proximity, public, service
+from app.features.wallet import branch_design, branding, google_service, proximity, public, service
 from app.features.wallet.google import GoogleError
 from app.features.wallet.passkit import Credentials
 from app.features.wallet.schema import (
-    AppleLog, DesignPatch, DesignResponse, GoogleSaveResponse, ImageKey, PublicReward, PushToken,
+    AppleLog, BranchDesignChanges, BranchDesignResponse, CustomerRewards, DesignPatch, DesignResponse,
+    GoogleSaveResponse, ImageKey, PublicReward, PushToken,
     SerialNumbers, Slug, WalletCapabilities, WalletStatus,
 )
 from app.shared.pagination import Page, PageSize, PaginatedResponse
@@ -106,6 +108,27 @@ async def own_strip(owner: MerchantOwner, db: DB) -> Response:
     return Response(await branding.read_strip(db, owner, merchant_scope(owner)), media_type="image/png")
 
 
+@router.get("/my/branches/{branch_id}/card-design")
+async def own_branch_design(branch_id: UUID, owner: MerchantOwner, db: DB) -> BranchDesignResponse:
+    return await branch_design.read(db, owner, merchant_scope(owner), branch_id)
+
+
+@router.put("/my/branches/{branch_id}/card-design", dependencies=WRITE)
+async def save_branch_design(
+    branch_id: UUID, owner: MerchantOwner, db: DB,
+    data: Annotated[Json[BranchDesignChanges], Form(description="Card fields encoded as JSON.")],
+    logo: Annotated[UploadFile | None, File()] = None, strip: Annotated[UploadFile | None, File()] = None,
+) -> BranchDesignResponse:
+    """Save the branch design and optional PNG/JPEG replacements in one operation."""
+    return await branch_design.save(db, owner, merchant_scope(owner), branch_id, data, logo, strip)
+
+
+@router.get("/my/branches/{branch_id}/card-design/images/{kind}", responses=IMAGE_RESPONSE, response_class=Response)
+async def branch_design_image(branch_id: UUID, kind: Literal["logo", "strip"], owner: MerchantOwner, db: DB) -> Response:
+    image = await branch_design.asset(db, owner, merchant_scope(owner), branch_id, kind)
+    return Response(image, media_type="image/png", headers={"Cache-Control": "private, no-store"})
+
+
 @router.put("/my/merchant/card-design/strip-image", dependencies=WRITE)
 async def put_strip(file: STRIP_FILE, owner: MerchantOwner, db: DB) -> DesignResponse:
     return await branding.set_strip(db, owner, merchant_scope(owner), file)
@@ -180,7 +203,7 @@ async def issue_google(
 
 @router.get(google_service.ASSET_PATH, dependencies=[_limit("google_wallet_asset", 300)],
             responses=IMAGE_RESPONSE, response_class=Response)
-async def google_asset(slug: Slug, kind: Literal["logo", "strip"], version: str, db: DB) -> Response:
+async def google_asset(slug: Slug, kind: Literal["logo", "strip", "branch-logo", "branch-strip"], version: str, db: DB) -> Response:
     if not settings.GOOGLE_WALLET_ENABLED or not re.fullmatch(r"(?:default-v1|[a-f0-9]{32}[.]png)", version):
         raise HTTPException(404, "Card image not found.")
     return Response(await google_service.asset(db, slug, kind, version), media_type="image/png")
@@ -189,6 +212,21 @@ async def google_asset(slug: Slug, kind: Literal["logo", "strip"], version: str,
 @router.get("/public/merchants/{slug}/rewards", dependencies=[_limit("public_rewards", 120)])
 async def public_rewards(slug: Slug, db: DB, page: Page = 1, page_size: PageSize = 20) -> PaginatedResponse[PublicReward]:
     return await public.rewards(db, slug, page, page_size)
+
+
+@router.get("/public/customers/wallet-session/rewards", dependencies=[_limit("private_rewards", 60)])
+async def private_rewards(db: DB, response: Response, proof: Annotated[str, Cookie(alias=PROOF_COOKIE)] = "",
+                          page: Page = 1, page_size: PageSize = 20) -> CustomerRewards:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await public.customer_rewards(db, proof, page, page_size)
+
+
+@router.get("/public/customers/wallet-session/design/{kind}", dependencies=[_limit("private_card_image", 120)],
+            responses=IMAGE_RESPONSE, response_class=Response)
+async def private_card_image(kind: Literal["logo", "strip"], db: DB,
+                             proof: Annotated[str, Cookie(alias=PROOF_COOKIE)] = "") -> Response:
+    image = await public.customer_design_image(db, proof, kind)
+    return Response(image, media_type="image/png", headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/public/merchants/{slug}/rewards/images/{image_key}", dependencies=[_limit("public_reward_image", 240)],

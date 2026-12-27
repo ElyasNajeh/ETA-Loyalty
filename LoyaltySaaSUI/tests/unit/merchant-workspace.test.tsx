@@ -16,6 +16,16 @@ import {
   ownerBranches,
   ownerDashboard,
   ownerEntitlement,
+  phaseTwoBranchReport,
+  phaseTwoCustomer,
+  phaseTwoCustomerReport,
+  phaseTwoDetail,
+  phaseTwoLoyalty,
+  phaseTwoLoyaltyReport,
+  phaseTwoTransaction,
+  phaseThreeDesign,
+  phaseThreeReward,
+  phaseTwoWallet,
   west,
 } from '../fixtures/merchant-workspace'
 import { server } from './setup'
@@ -160,7 +170,7 @@ test('dashboard recovers from an API failure and sends only valid dates and bran
 
 test('merchant profile updates only owner fields and reflects the branding change across the workspace', async () => {
   const changes: unknown[] = []
-  const { user } = open('/merchant/settings')
+  const { user } = open('/merchant/settings?tab=merchant')
   server.use(
     http.patch(`${base}/my/merchant`, async ({ request }) => {
       changes.push(await request.json())
@@ -535,4 +545,689 @@ test('redemption uses the server’s eligibility, reward revision and balance re
       }),
     ),
   )
+})
+
+function phaseTwoReports() {
+  server.use(
+    http.get(`${base}/analytics/merchant/customers`, () =>
+      HttpResponse.json(phaseTwoCustomerReport),
+    ),
+    http.get(`${base}/analytics/merchant/loyalty`, () => HttpResponse.json(phaseTwoLoyaltyReport)),
+    http.get(`${base}/analytics/merchant/branches`, () => HttpResponse.json(phaseTwoBranchReport)),
+  )
+}
+
+test('customer listing preserves the exact balance and URL state through details and recovery', async () => {
+  phaseTwoReports()
+  const requests: string[] = []
+  let issueCount = 0
+  server.use(
+    http.get(`${base}/my/customers/${phaseTwoCustomer.id}/wallet`, () =>
+      HttpResponse.json(phaseTwoWallet),
+    ),
+    http.get(`${base}/my/customers`, ({ request }) => {
+      requests.push(new URL(request.url).search)
+      return HttpResponse.json({
+        ...fixturePage([phaseTwoCustomer], 10),
+        total: 25,
+        total_pages: 3,
+      })
+    }),
+    http.get(`${base}/my/customers/${phaseTwoCustomer.id}`, ({ request }) => {
+      expect(new URL(request.url).searchParams.get('include_history')).toBe('false')
+      return HttpResponse.json(phaseTwoDetail)
+    }),
+    http.post(`${base}/my/customers/${phaseTwoCustomer.id}/recovery-links`, async ({ request }) => {
+      expect(await request.json()).toEqual({ identity_verified: true })
+      issueCount++
+      return HttpResponse.json(
+        {
+          recovery_url: 'https://example.test/recover#token=disposable',
+          expires_at: '2026-12-27T12:00:00Z',
+        },
+        { status: 201 },
+      )
+    }),
+  )
+  const { user, router } = open(
+    `/merchant/customers?branch=${east}&search=Loyalty&sort_by=points_balance&page_size=10&page=2`,
+  )
+  await screen.findByRole('link', { name: 'View customer' })
+  expect(requests[0]).toContain(`registration_branch_id=${east}`)
+  expect(requests[0]).toContain('page=2')
+  expect(screen.getAllByText('9,007,199,254,740,995').length).toBeGreaterThan(0)
+  await user.click(screen.getByRole('link', { name: 'View customer' }))
+  await user.click(await screen.findByRole('link', { name: 'Points & Balances' }))
+  expect(await screen.findByText('Balances by earning branch')).toBeVisible()
+  await user.click(
+    within(screen.getByRole('navigation', { name: 'View customer' })).getByRole('link', {
+      name: 'Loyalty Card',
+    }),
+  )
+  expect(await screen.findByText('Device registration reported')).toBeVisible()
+  expect(screen.getByText('Provisioned by Google')).toBeVisible()
+  await user.click(await screen.findByRole('button', { name: 'Recover card access' }))
+  const modal = within(await screen.findByRole('dialog'))
+  const issue = await modal.findByRole('button', { name: 'Create one-time link' })
+  expect(issue).toBeDisabled()
+  await user.click(modal.getByRole('checkbox'))
+  await user.dblClick(issue)
+  expect(await modal.findByText(/link can be used once/)).toBeVisible()
+  expect(issueCount).toBe(1)
+  await user.click(modal.getByRole('button', { name: 'Copy private recovery link' }))
+  await user.click(modal.getByRole('button', { name: 'Close' }))
+  await user.click(screen.getByRole('link', { name: 'Back to customers' }))
+  await screen.findByRole('link', { name: 'View customer' })
+  expect(new URLSearchParams(router.state.location.search).get('page')).toBe('2')
+  expect(new URLSearchParams(router.state.location.search).get('search')).toBe('Loyalty')
+  const search = screen.getByRole('searchbox', { name: 'Search name or phone' })
+  await user.clear(search)
+  await user.type(search, 'Member')
+  await waitFor(() => expect(requests.at(-1)).toContain('search=Member'))
+  expect(requests.at(-1)).toContain('page=1')
+  await user.click(screen.getByRole('link', { name: 'Clear filters' }))
+  expect(new URLSearchParams(router.state.location.search).get('branch')).toBe(east)
+})
+
+test('transaction reference, type and actor use server filtering and read-only details', async () => {
+  const requests: URLSearchParams[] = []
+  server.use(
+    http.get(`${base}/my/loyalty/transactions`, ({ request }) => {
+      requests.push(new URL(request.url).searchParams)
+      return HttpResponse.json({
+        ...fixturePage([phaseTwoTransaction]),
+        summary: { earned_points: 60, redeemed_points: 10, net_points: 50 },
+      })
+    }),
+  )
+  const { user } = open(`/merchant/transactions?branch=${west}&actor=Fixture&type=REDEEM`)
+  expect(await screen.findByRole('heading', { name: 'Transactions' })).toBeVisible()
+  expect(await screen.findByRole('button', { name: 'Earn points' })).toBeDisabled()
+  expect((await screen.findAllByText('Fixture Employee')).length).toBeGreaterThan(0)
+  expect(requests[0]?.get('actor_search')).toBe('Fixture')
+  expect(requests[0]?.get('branch_id')).toBe(west)
+  expect(requests[0]?.get('transaction_type')).toBe('REDEEM')
+  await user.click(screen.getByRole('button', { name: 'View details' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(dialog.getByText('9,007,199,254,741,005')).toBeVisible()
+  await user.click(dialog.getByRole('button', { name: 'Close' }))
+  await user.type(screen.getByRole('searchbox', { name: 'Search transaction reference' }), '3a9e')
+  await waitFor(() => expect(requests.at(-1)?.get('search')).toBe('3a9e'))
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+  await waitFor(() => expect(requests.at(-1)?.has('actor_search')).toBe(false))
+})
+
+test('QR actions require an eligible explicit branch and provide the issued PNG and URL', async () => {
+  const calls: string[] = []
+  const registrationUrl = `https://example.test/enroll/${'a'.repeat(32)}`
+  server.use(
+    http.get(`${base}/my/branches/:branchId/registration`, ({ params }) => {
+      calls.push(String(params.branchId))
+      return HttpResponse.json({
+        url: registrationUrl,
+        qr_code_data_uri: 'data:image/png;base64,AAAA',
+      })
+    }),
+  )
+  const { user, router } = open()
+  expect(await screen.findByRole('button', { name: 'Registration QR' })).toBeDisabled()
+  await act(() => router.navigate(`/merchant?branch=${east}`))
+  const qr = await screen.findByRole('button', { name: 'Registration QR' })
+  await waitFor(() => expect(qr).toBeEnabled())
+  await user.click(qr)
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(await dialog.findByRole('img', { name: 'Registration QR' })).toHaveAttribute(
+    'src',
+    'data:image/png;base64,AAAA',
+  )
+  expect(dialog.getByRole('link', { name: 'Download PNG' })).toHaveAttribute(
+    'download',
+    'registration-qr.png',
+  )
+  expect(dialog.getByText('East branch')).toBeVisible()
+  await user.click(dialog.getByRole('button', { name: 'Copy registration link' }))
+  expect(await navigator.clipboard.readText()).toBe(registrationUrl)
+  await user.click(dialog.getByRole('button', { name: 'Large QR display' }))
+  expect(dialog.getByRole('button', { name: 'Large QR display' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await user.click(dialog.getByRole('button', { name: 'Close' }))
+  await act(() => router.navigate(`/merchant?branch=${west}`))
+  expect(await screen.findByRole('button', { name: 'Registration QR' })).toBeDisabled()
+  expect(calls).toEqual([east])
+})
+
+test('loyalty tabs protect drafts and PATCH only the independently saved fields', async () => {
+  const payloads: unknown[] = []
+  let settings = phaseTwoLoyalty
+  server.use(
+    http.get(`${base}/my/loyalty/settings`, () => HttpResponse.json(settings)),
+    http.patch(`${base}/my/loyalty/settings`, async ({ request }) => {
+      const patch: Partial<Schema['SettingsResponse']> = (await request.json()) as Partial<
+        Schema['SettingsResponse']
+      >
+      payloads.push(patch)
+      settings = { ...settings, ...patch, version: settings.version + 1 }
+      return HttpResponse.json(settings)
+    }),
+  )
+  const { user, router } = open('/merchant/loyalty')
+  const currency = await screen.findByLabelText(/Purchase currency/)
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  await user.clear(currency)
+  await user.type(currency, 'USD')
+  await user.tab()
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(payloads).toEqual([{ currency: 'USD' }]))
+  expect(await screen.findByText('Loyalty settings saved.')).toBeVisible()
+  await user.click(screen.getByRole('link', { name: 'Earning Rules' }))
+  await waitFor(() => expect(router.state.location.search).toBe('?tab=earning'))
+  const points = await screen.findByLabelText(/Points per rule/)
+  await user.clear(points)
+  await user.type(points, '6')
+  expect(screen.getByText(/earns 6 points/)).toBeVisible()
+  await user.click(screen.getByRole('link', { name: 'Cross-Branch Redemption' }))
+  const discard = within(await screen.findByRole('alertdialog'))
+  await user.click(discard.getByRole('button', { name: 'Discard changes' }))
+  await user.click(await screen.findByRole('checkbox', { name: 'Allow cross-branch redemption' }))
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Save changes' }),
+  )
+  await waitFor(() =>
+    expect(payloads).toEqual([{ currency: 'USD' }, { allow_cross_branch_redemption: false }]),
+  )
+  await user.click(screen.getByRole('link', { name: 'Earning Rules' }))
+  expect(await screen.findByLabelText(/Points per rule/)).toHaveValue('2')
+})
+
+test('analytics shares the selected branch and date period across independent reports', async () => {
+  phaseTwoReports()
+  const requested: URLSearchParams[] = []
+  server.use(
+    http.get(`${base}/analytics/merchant/branches`, ({ request }) => {
+      requested.push(new URL(request.url).searchParams)
+      return HttpResponse.json(phaseTwoBranchReport)
+    }),
+  )
+  const { user } = open(`/merchant/analytics?branch=${east}&preset=LAST_7_DAYS`)
+  expect(await screen.findByRole('heading', { name: 'Branch performance' })).toBeVisible()
+  expect(await screen.findByText('Repeat customers', { exact: true })).toBeVisible()
+  expect((await screen.findAllByText('East branch')).length).toBeGreaterThan(0)
+  expect(requested[0]?.get('branch_id')).toBe(east)
+  expect(requested[0]?.get('preset')).toBe('LAST_7_DAYS')
+  await user.selectOptions(screen.getByLabelText('Reporting period'), 'TODAY')
+  await waitFor(() => expect(requested.at(-1)?.get('preset')).toBe('TODAY'))
+  await user.selectOptions(screen.getByLabelText('Sort by'), 'earned_points')
+  await waitFor(() => expect(requested.at(-1)?.get('sort_by')).toBe('earned_points'))
+})
+
+test('owner settings keep dirty account edits when a tab change is cancelled', async () => {
+  const { user, router } = open('/merchant/account/appearance')
+  await waitFor(() => expect(router.state.location.pathname).toBe('/merchant/settings'))
+  const settings = within(await screen.findByRole('navigation', { name: 'Settings' }))
+  expect(settings.getAllByRole('link')).toHaveLength(3)
+  expect(settings.getByRole('link', { name: 'Appearance' })).toHaveAttribute('aria-current', 'page')
+  await user.click(settings.getByRole('link', { name: 'Account Settings' }))
+  await user.click(await screen.findByRole('button', { name: 'Edit account information' }))
+  const name = await screen.findByLabelText(/Full name/)
+  await user.clear(name)
+  await user.type(name, 'Unsaved Merchant Owner Name')
+  await user.click(settings.getByRole('link', { name: 'Merchant Settings' }))
+  const confirmation = within(await screen.findByRole('alertdialog'))
+  await user.click(confirmation.getByRole('button', { name: 'Cancel' }))
+  expect(name).toHaveValue('Unsaved Merchant Owner Name')
+  expect(settings.getByRole('link', { name: 'Account Settings' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  await user.click(settings.getByRole('link', { name: 'Merchant Settings' }))
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard changes' }),
+  )
+  expect(await screen.findByLabelText(/Name in English/)).toBeVisible()
+})
+
+test('recovery handles a late coverage rejection and keeps the existing customer account visible', async () => {
+  let calls = 0
+  server.use(
+    http.get(`${base}/my/customers/${phaseTwoCustomer.id}/wallet`, () =>
+      HttpResponse.json(problem('SERVICE_UNAVAILABLE'), { status: 503 }),
+    ),
+    http.get(`${base}/my/customers/${phaseTwoCustomer.id}`, () =>
+      HttpResponse.json(phaseTwoDetail),
+    ),
+    http.post(`${base}/my/customers/${phaseTwoCustomer.id}/recovery-links`, () => {
+      calls++
+      return HttpResponse.json(problem('SUBSCRIPTION_EXPIRED'), { status: 403 })
+    }),
+  )
+  const { user } = open(`/merchant/customers/${phaseTwoCustomer.id}?tab=card`)
+  await user.click(await screen.findByRole('button', { name: 'Recover card access' }))
+  const modal = within(await screen.findByRole('dialog'))
+  await user.click(await modal.findByRole('checkbox', { name: /verified this customer/i }))
+  await user.click(modal.getByRole('button', { name: 'Create one-time link' }))
+  expect(await modal.findByRole('alert')).toBeVisible()
+  expect(
+    modal.queryByRole('button', { name: 'Copy private recovery link' }),
+  ).not.toBeInTheDocument()
+  expect(calls).toBe(1)
+  await user.click(modal.getByRole('button', { name: 'Close' }))
+  expect(screen.getByRole('heading', { name: 'Loyalty Member' })).toBeVisible()
+})
+
+test('a pasted invalid transaction reference cannot fetch unfiltered results', async () => {
+  let requests = 0
+  server.use(
+    http.get(`${base}/my/loyalty/transactions`, () => {
+      requests++
+      return HttpResponse.json({
+        ...fixturePage([]),
+        summary: { earned_points: 0, redeemed_points: 0, net_points: 0 },
+      })
+    }),
+  )
+  const { user } = open('/merchant/transactions?search=https%3A%2F%2Fexample.test')
+  expect(await screen.findByRole('alert')).toHaveTextContent(/Enter a complete reference/)
+  expect(requests).toBe(0)
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+  await waitFor(() => expect(requests).toBe(1))
+  expect(await screen.findByText(/No records/)).toBeVisible()
+})
+
+test('program configuration remains readable during an expired subscription', async () => {
+  let writes = 0
+  server.use(
+    http.get(`${base}/my/loyalty/settings`, () => HttpResponse.json(phaseTwoLoyalty)),
+    http.patch(`${base}/my/loyalty/settings`, () => {
+      writes++
+      return HttpResponse.json(phaseTwoLoyalty)
+    }),
+  )
+  const { user } = open(`/merchant/loyalty?branch=${west}&tab=crossBranch`, {
+    ...ownerEntitlement,
+    status: 'EXPIRED',
+  })
+  expect(
+    await screen.findByRole('checkbox', { name: 'Allow cross-branch redemption' }),
+  ).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  await user.click(screen.getByRole('link', { name: 'Branch Settings' }))
+  expect(await screen.findByText(/needs current coverage/)).toBeVisible()
+  expect(writes).toBe(0)
+})
+
+test.each(['MANUAL', 'VISIT_BASED'] as const)(
+  'earning in %s mode requires a purchase when the configured minimum is positive',
+  async (mode) => {
+    const sent: unknown[] = []
+    server.use(
+      http.get(`${base}/my/customers/${phaseTwoCustomer.id}`, () =>
+        HttpResponse.json(phaseTwoDetail),
+      ),
+      http.get(`${base}/my/loyalty/settings`, () =>
+        HttpResponse.json({
+          ...phaseTwoLoyalty,
+          earning_mode: mode,
+          minimum_purchase_amount: '5.0100',
+        }),
+      ),
+      http.post(`${base}/my/loyalty/earn/preview`, async ({ request }) => {
+        sent.push(await request.json())
+        return HttpResponse.json({
+          branch_id: east,
+          customer: { id: phaseTwoCustomer.id, full_name: phaseTwoCustomer.full_name },
+          balance_before: 0,
+          calculated_points: 2,
+          balance_after: 2,
+          purchase_amount: '5.0101',
+          currency: 'ILS',
+          settings_version: 5,
+        })
+      }),
+    )
+    const { user } = open(`/merchant/customers/${phaseTwoCustomer.id}?branch=${east}`)
+    const earn = await screen.findByRole('button', { name: 'Earn points' })
+    await waitFor(() => expect(earn).toBeEnabled())
+    await user.click(earn)
+    const modal = within(await screen.findByRole('dialog'))
+    const purchase = await modal.findByLabelText(/Purchase amount/)
+    if (mode === 'MANUAL') await user.type(modal.getByLabelText(/Points/), '2')
+    else expect(modal.queryByLabelText(/Points/)).not.toBeInTheDocument()
+    await user.click(modal.getByRole('button', { name: 'Preview' }))
+    expect(await modal.findByRole('alert')).toHaveTextContent(/up to four decimal places/)
+    expect(sent).toHaveLength(0)
+    await user.type(purchase, '5.0101')
+    await user.click(modal.getByRole('button', { name: 'Preview' }))
+    expect(await modal.findByText(/Points to earn/)).toBeVisible()
+    expect(sent).toEqual([
+      {
+        customer_id: phaseTwoCustomer.id,
+        branch_id: east,
+        purchase_amount: '5.0101',
+        ...(mode === 'MANUAL' && { manual_points: 2 }),
+      },
+    ])
+    await user.click(modal.getByRole('button', { name: 'Back to preview' }))
+    expect(await modal.findByLabelText(/Purchase amount/)).toHaveValue('5.0101')
+  },
+)
+
+test('reward creation validates both languages, previews the price, saves once, and returns to the selected view', async () => {
+  const path = `/merchant/rewards/new?view=cards&branch=${east}&search=coffee`
+  const payloads: unknown[] = []
+  const { user, router } = open(path)
+  server.use(
+    http.post(`${base}/my/rewards`, async ({ request }) => {
+      payloads.push(await request.json())
+      return HttpResponse.json(phaseThreeReward, { status: 201 })
+    }),
+    http.get(`${base}/my/rewards`, () => HttpResponse.json(fixturePage([phaseThreeReward]))),
+    http.get(`${base}/analytics/merchant/loyalty`, () =>
+      HttpResponse.json({
+        ...phaseTwoLoyaltyReport,
+        reward_count: 1,
+        active_reward_count: 1,
+      }),
+    ),
+  )
+  await user.click(await screen.findByRole('button', { name: 'Save changes' }))
+  expect(await screen.findAllByText('Enter a reward name.')).toHaveLength(2)
+  expect(payloads).toHaveLength(0)
+  await user.type(screen.getByLabelText('Name in Arabic', { exact: false }), 'قهوة مجانية')
+  await user.type(screen.getByLabelText('Name in English', { exact: false }), 'Free coffee')
+  await user.type(screen.getByLabelText('Required points', { exact: false }), '9')
+  expect(within(screen.getByRole('article')).getByText('Free coffee')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(router.state.location.pathname).toBe('/merchant/rewards'))
+  expect(router.state.location.search).toContain('view=cards')
+  expect(router.state.location.search).toContain('search=coffee')
+  expect(payloads).toEqual([
+    expect.objectContaining({
+      reward_type: 'FREE_ITEM',
+      points_required: '9',
+      name_en: 'Free coffee',
+    }),
+  ])
+  expect(await screen.findByRole('heading', { name: 'Free coffee' })).toBeVisible()
+})
+
+test('card design previews unsaved text, blocks a tab change, and writes only the selected branch', async () => {
+  const { user, router } = open(`/merchant/card?branch=${east}`)
+  const endpoint = `${base}/my/branches/${east}/card-design`
+  const payloads: unknown[] = []
+  server.use(
+    http.get(endpoint, () => HttpResponse.json(phaseThreeDesign)),
+    http.put(endpoint, async ({ request }) => {
+      const form = await request.formData()
+      const changes = JSON.parse(String(form.get('data')))
+      payloads.push(changes)
+      return HttpResponse.json({
+        ...phaseThreeDesign,
+        ...changes,
+        card_title: changes.card_title_en,
+        customized: true,
+      })
+    }),
+  )
+  const title = await screen.findByLabelText('Card title in English')
+  await user.clear(title)
+  await user.type(title, 'East Card')
+  expect(screen.getAllByText('East Card')).toHaveLength(2)
+  expect(payloads).toHaveLength(0)
+  await user.click(screen.getByRole('link', { name: 'Google Wallet' }))
+  expect(await screen.findByRole('alertdialog')).toBeVisible()
+  await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
+  expect(router.state.location.search).not.toContain('tab=google')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByText(/Branch card design saved/)).toBeVisible()
+  expect(payloads).toEqual([
+    expect.objectContaining({ card_title_en: 'East Card', background_color: '#1E3A5F' }),
+  ])
+  expect(title).toHaveValue('East Card')
+})
+
+test('Google retry confirmation uses the job branch and refreshes the authoritative status', async () => {
+  const { user } = open(`/merchant/card?branch=${east}&tab=google`)
+  const job = '804771fe-6bf4-4c34-8a79-f4b5761a1006'
+  const attempts: string[] = []
+  server.use(
+    http.get(`${base}/my/wallet/summary`, () =>
+      HttpResponse.json({
+        available: true,
+        records: 0,
+        device_reports: 0,
+        pending: attempts.length,
+        completed: 0,
+        failed: 1,
+        google_save_links: 0,
+        approved_classes: 0,
+        classes: 1,
+      }),
+    ),
+    http.get(`${base}/my/wallet/records`, () => HttpResponse.json(fixturePage([]))),
+    http.get(`${base}/my/wallet/google/jobs`, () =>
+      HttpResponse.json(
+        fixturePage([
+          {
+            id: job,
+            branch_id: east,
+            branch_name: 'East branch',
+            kind: 'CLASS_SYNC',
+            status: 'FAILED',
+            updated_at: phaseThreeDesign.updated_at,
+            can_retry: !attempts.length,
+          },
+        ]),
+      ),
+    ),
+    http.post(`${base}/my/wallet/google/jobs/${job}/retry`, ({ request }) => {
+      attempts.push(new URL(request.url).searchParams.get('branch_id') ?? '')
+      return new HttpResponse(null, { status: 204 })
+    }),
+  )
+  expect(await screen.findByText(/must approve the assigned class/)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Google update jobs' }))
+  await user.click(await screen.findByRole('button', { name: 'Retry update' }))
+  expect(attempts).toHaveLength(0)
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Retry update' }),
+  )
+  expect(await screen.findByText('Wallet update queued.')).toBeVisible()
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry update' })).toBeNull())
+  expect(attempts).toEqual([east])
+})
+
+test('editing a legacy reward preserves untranslated text and submits only the cost change', async () => {
+  const reward = {
+    ...phaseThreeReward,
+    name_ar: null,
+    name_en: null,
+    description_ar: null,
+    description_en: null,
+  }
+  const endpoint = `${base}/my/rewards/${reward.id}`
+  const changes: unknown[] = []
+  const { user, router } = open(`/merchant/rewards/${reward.id}?branch=${east}`)
+  server.use(
+    http.get(endpoint, () => HttpResponse.json(reward)),
+    http.patch(endpoint, async ({ request }) => {
+      changes.push(await request.json())
+      return HttpResponse.json({ ...reward, points_required: 10 })
+    }),
+    http.get(`${base}/my/rewards`, () => HttpResponse.json(fixturePage([reward]))),
+    http.get(`${base}/analytics/merchant/loyalty`, () => HttpResponse.json(phaseTwoLoyaltyReport)),
+  )
+  const cost = await screen.findByLabelText(/Required points/)
+  await user.clear(cost)
+  await user.type(cost, '10')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(router.state.location.pathname).toBe('/merchant/rewards'))
+  expect(changes).toEqual([{ points_required: '10' }])
+})
+
+test('quantity mode examples use the cap and request confirmation before changing the rules', async () => {
+  const { user } = open('/merchant/loyalty?tab=earning')
+  const updated: unknown[] = []
+  const settings = { ...phaseTwoLoyalty, points_per_rule: 5, maximum_points_per_transaction: 12 }
+  server.use(
+    http.get(`${base}/my/loyalty/settings`, () => HttpResponse.json(settings)),
+    http.patch(`${base}/my/loyalty/settings`, async ({ request }) => {
+      updated.push(await request.json())
+      return HttpResponse.json({
+        ...settings,
+        earning_mode: 'QUANTITY_BASED',
+        version: settings.version + 1,
+      })
+    }),
+  )
+  await user.selectOptions(await screen.findByLabelText(/Earning method/), 'QUANTITY_BASED')
+  expect(screen.getByText(/3 qualifying units earn 12 points/)).toBeVisible()
+  expect(screen.queryByLabelText(/Purchase amount per rule/)).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(updated).toHaveLength(0)
+  const dialog = await screen.findByRole('alertdialog')
+  expect(within(dialog).getByText(/Customers keep their balances/)).toBeVisible()
+  await user.click(within(dialog).getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByText('Loyalty settings saved.')).toBeVisible()
+  expect(updated).toEqual([{ earning_mode: 'QUANTITY_BASED' }])
+})
+
+test('expired owners can open rewards and view wallet history while mutations stay unavailable', async () => {
+  const { user } = open(`/merchant/rewards?branch=${west}`, {
+    ...ownerEntitlement,
+    status: 'EXPIRED',
+  })
+  server.use(
+    http.get(`${base}/my/rewards`, () => HttpResponse.json(fixturePage([phaseThreeReward]))),
+    http.get(`${base}/analytics/merchant/loyalty`, () => HttpResponse.json(phaseTwoLoyaltyReport)),
+    http.get(`${base}/my/rewards/${phaseThreeReward.id}`, () =>
+      HttpResponse.json(phaseThreeReward),
+    ),
+  )
+  await user.click(await screen.findByRole('link', { name: 'View details' }))
+  expect(await screen.findByText(/An active subscription is required/)).toBeVisible()
+  expect(screen.getByLabelText(/Required points/)).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+})
+
+test('reward table filters stay on the server and status changes invalidate the catalog', async () => {
+  const { user, router } = open(`/merchant/rewards?branch=${east}`)
+  const params: URLSearchParams[] = []
+  const writes: unknown[] = []
+  server.use(
+    http.get(`${base}/my/rewards`, ({ request }) => {
+      params.push(new URL(request.url).searchParams)
+      return HttpResponse.json(fixturePage([{ ...phaseThreeReward, is_active: !writes.length }]))
+    }),
+    http.get(`${base}/analytics/merchant/loyalty`, () => HttpResponse.json(phaseTwoLoyaltyReport)),
+    http.patch(`${base}/my/rewards/${phaseThreeReward.id}`, async ({ request }) => {
+      writes.push(await request.json())
+      return HttpResponse.json({ ...phaseThreeReward, is_active: false })
+    }),
+  )
+  const search = await screen.findByRole('searchbox', { name: 'Search rewards' })
+  await user.type(search, 'coffee')
+  await user.selectOptions(screen.getByLabelText('Reward type'), 'FREE_ITEM')
+  await waitFor(() =>
+    expect(
+      params.some(
+        (value) =>
+          value.get('reward_type') === 'FREE_ITEM' &&
+          value.get('search') === 'coffee' &&
+          value.get('page_size') === '20',
+      ),
+    ).toBe(true),
+  )
+  await user.click(screen.getByRole('button', { name: 'Cards' }))
+  expect(router.state.location.search).toContain('search=coffee')
+  expect(router.state.location.search).toContain('type=FREE_ITEM')
+  await user.click(screen.getByRole('button', { name: 'Deactivate reward' }))
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Save changes' }),
+  )
+  expect(await screen.findByRole('button', { name: 'Activate reward' })).toBeVisible()
+  expect(writes).toEqual([{ is_active: false }])
+})
+
+test('reward analytics keeps catalog counts separate from filtered redemptions and ranks', async () => {
+  const calls: URLSearchParams[] = []
+  open(`/merchant/analytics?tab=rewards&branch=${east}&preset=TODAY`)
+  server.use(
+    http.get(`${base}/analytics/merchant/loyalty`, ({ request }) => {
+      calls.push(new URL(request.url).searchParams)
+      return HttpResponse.json({
+        ...phaseTwoLoyaltyReport,
+        reward_count: 3,
+        active_reward_count: 2,
+        rewards: fixturePage([{ reward_id: phaseThreeReward.id, name: 'Ranked coffee', count: 1 }]),
+      })
+    }),
+    http.get(`${base}/analytics/merchant/branches`, ({ request }) => {
+      calls.push(new URL(request.url).searchParams)
+      return HttpResponse.json(phaseTwoBranchReport)
+    }),
+  )
+  expect(await screen.findByText('Ranked coffee')).toBeVisible()
+  const panel = screen.getByRole('heading', { name: 'Reward activity' }).closest('section')
+  expect(panel).toHaveTextContent('Catalog rewards3')
+  expect(panel).toHaveTextContent('Active catalog rewards2')
+  expect(panel).toHaveTextContent('Redemptions1')
+  expect(
+    await screen.findByRole('heading', { name: 'Top five branches by redeemed points' }),
+  ).toBeVisible()
+  expect(calls).toHaveLength(2)
+  expect(
+    calls.every((params) => params.get('branch_id') === east && params.get('preset') === 'TODAY'),
+  ).toBe(true)
+  expect(calls.some((params) => params.get('include_reward_counts') === 'true')).toBe(true)
+})
+
+test('Google Wallet records distinguish save reports from class review and processed updates', async () => {
+  const calls: URLSearchParams[] = []
+  open(`/merchant/card?tab=google&branch=${east}&google_observation=REPORTED_SAVED`)
+  server.use(
+    http.get(`${base}/my/wallet/summary`, () =>
+      HttpResponse.json({
+        available: true,
+        records: 1,
+        device_reports: 1,
+        pending: 0,
+        completed: 1,
+        failed: 0,
+        google_save_links: 1,
+        approved_classes: 0,
+        classes: 1,
+      }),
+    ),
+    http.get(`${base}/my/wallet/records`, ({ request }) => {
+      calls.push(new URL(request.url).searchParams)
+      return HttpResponse.json(
+        fixturePage([
+          {
+            id: employeeId,
+            customer_id: phaseTwoCustomer.id,
+            customer_name: 'Reported cardholder',
+            branch_id: east,
+            branch_name: 'East branch',
+            observation: 'REPORTED_SAVED',
+            class_review: 'UNDER_REVIEW',
+            created_at: phaseThreeDesign.updated_at,
+            update_at: phaseThreeDesign.updated_at,
+            update_status: 'COMPLETED',
+          },
+        ]),
+      )
+    }),
+  )
+  expect(await screen.findByText('Reported cardholder')).toBeVisible()
+  expect(screen.getByText('Under review')).toBeVisible()
+  expect(screen.getByText('Processed', { exact: true })).toBeVisible()
+  expect(screen.getByText(/do not confirm that a specific device received an update/)).toBeVisible()
+  expect(screen.getByRole('link', { name: 'View details' })).toHaveAttribute(
+    'href',
+    `/merchant/customers/${phaseTwoCustomer.id}?branch=${east}`,
+  )
+  expect(calls[0]?.get('observation')).toBe('REPORTED_SAVED')
 })

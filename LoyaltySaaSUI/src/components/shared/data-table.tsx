@@ -8,6 +8,7 @@ import {
   type PaginationState,
 } from '@tanstack/react-table'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { AsyncContent } from './async-content'
@@ -42,6 +43,7 @@ export function DataTable<Row extends { id: string }>({
   label,
   sortColumn,
   sortDirection,
+  renderCard,
 }: {
   result?: PageResult<Row>
   columns: DataColumn<Row>[]
@@ -57,6 +59,7 @@ export function DataTable<Row extends { id: string }>({
   label: string
   sortColumn: string
   sortDirection: 'asc' | 'desc'
+  renderCard?: (row: Row) => ReactNode
 }) {
   const { t } = useTranslation()
   const desktop = useDesktopLayout()
@@ -103,7 +106,7 @@ export function DataTable<Row extends { id: string }>({
             description={emptyDescription}
             filtered={filtered}
           />
-        ) : desktop ? (
+        ) : desktop && !renderCard ? (
           <div
             className="overflow-x-auto rounded-md focus-visible:outline-offset-[-2px]"
             tabIndex={0}
@@ -153,20 +156,24 @@ export function DataTable<Row extends { id: string }>({
           <ul className="grid gap-3 md:grid-cols-2" aria-label={label}>
             {rows.map((row) => (
               <li key={row.id} className="min-w-0 rounded-xl border border-border p-3.5">
-                <dl className="grid gap-2.5">
-                  {row.getAllCells().map((cell) => (
-                    <div key={cell.id} className="min-w-0">
-                      <dt className="text-xs font-semibold text-muted-foreground">
-                        {typeof cell.column.columnDef.header === 'string'
-                          ? cell.column.columnDef.header
-                          : ''}
-                      </dt>
-                      <dd className="wrap-anywhere text-sm">
-                        <table.FlexRender cell={cell} />
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
+                {renderCard ? (
+                  renderCard(row.original)
+                ) : (
+                  <dl className="grid gap-2.5">
+                    {row.getAllCells().map((cell) => (
+                      <div key={cell.id} className="min-w-0">
+                        <dt className="text-xs font-semibold text-muted-foreground">
+                          {typeof cell.column.columnDef.header === 'string'
+                            ? cell.column.columnDef.header
+                            : ''}
+                        </dt>
+                        <dd className="wrap-anywhere text-sm">
+                          <table.FlexRender cell={cell} />
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
               </li>
             ))}
           </ul>

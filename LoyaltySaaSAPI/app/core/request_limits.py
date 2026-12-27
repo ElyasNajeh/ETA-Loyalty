@@ -11,7 +11,8 @@ _STANDARD_BODY_BYTES = 64 * 1024
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 _IMAGE_UPLOAD = re.compile(
     rf"{API_V1_PREFIX}/(?:(?:merchants/[0-9a-fA-F-]{{32,36}}|my/merchant)/logo"
-    r"|my/rewards/[0-9a-fA-F-]{32,36}/image|my/merchant/card-design/strip-image)/?",
+    r"|my/rewards/[0-9a-fA-F-]{32,36}/image|my/merchant/card-design/strip-image"
+    r"|my/branches/[0-9a-fA-F-]{32,36}/card-design)/?",
 )
 
 

@@ -17,6 +17,13 @@ export function AccountMenu() {
   const trigger = useRef<HTMLButtonElement>(null)
   const [confirm, setConfirm] = useState(false)
   const location = useLocation()
+  const owner = identity.role === 'MERCHANT_OWNER'
+  function settingsTab(tab: string, hash = '') {
+    const params = new URLSearchParams({ tab })
+    const branch = new URLSearchParams(location.search).get('branch')
+    if (branch) params.set('branch', branch)
+    return { pathname: '/merchant/settings', search: params.toString(), hash }
+  }
   useEffect(() => {
     popover.current?.hidePopover?.()
   }, [location.key])
@@ -52,17 +59,27 @@ export function AccountMenu() {
           <bdi className="block font-bold">{identity.full_name}</bdi>
           <span className="text-xs text-muted-foreground">{t(`auth.role.${identity.role}`)}</span>
         </div>
-        <Link className="workspace-popover-action" to={paths.account} onClick={close}>
+        <Link
+          className="workspace-popover-action"
+          to={owner ? settingsTab('account') : paths.account}
+          onClick={close}
+        >
           <UserRound size={17} aria-hidden="true" />
           {t('auth.account')}
         </Link>
-        <Link className="workspace-popover-action" to={paths.appearance} onClick={close}>
+        <Link
+          className="workspace-popover-action"
+          to={owner ? settingsTab('appearance') : paths.appearance}
+          onClick={close}
+        >
           <Palette size={17} aria-hidden="true" />
           {t('navigation.appearance')}
         </Link>
         <Link
           className="workspace-popover-action"
-          to={`${paths.account}#change-password`}
+          to={
+            owner ? settingsTab('account', '#change-password') : `${paths.account}#change-password`
+          }
           onClick={close}
         >
           <KeyRound size={17} aria-hidden="true" />

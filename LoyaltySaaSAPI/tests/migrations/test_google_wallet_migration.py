@@ -51,8 +51,8 @@ async def test_existing_apple_jobs_survive_google_migration_and_downgrade(databa
         "INSERT INTO wallet_update_jobs (id, merchant_id, google_class_id) VALUES (gen_random_uuid(), :other, :class)",
         "INSERT INTO wallet_update_jobs (id, merchant_id, pass_id, google_class_id) VALUES (gen_random_uuid(), :merchant, :pass, :class)",
         "INSERT INTO google_wallet_classes (id, merchant_id, class_id) VALUES (gen_random_uuid(), :other, '12.class-' || repeat('a', 32))",
-        """INSERT INTO google_wallet_objects (id, merchant_id, customer_id, object_id)
-           VALUES (gen_random_uuid(), :other, :customer, '12.object-' || repeat('a', 32))""",
+        """INSERT INTO google_wallet_objects (id, merchant_id, customer_id, object_id, class_ref)
+           VALUES (gen_random_uuid(), :other, :customer, '12.object-' || repeat('a', 32), :class)""",
     ):
         with pytest.raises(IntegrityError):
             async with engine.begin() as db:

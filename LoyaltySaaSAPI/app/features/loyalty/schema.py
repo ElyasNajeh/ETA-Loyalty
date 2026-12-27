@@ -10,9 +10,9 @@ from pydantic import (
 from app.features.loyalty.model import EarningMode, RoundingMode, TransactionType
 from app.features.rewards.schema import RewardSnapshot
 from app.shared.fields import (
-    MAX_BALANCE, ExactInteger, IntegerString, Money, PositiveMoney, StrictBool, StrictInput, multiline_text, parse_integer_string,
+    MAX_BALANCE, ExactInteger, IntegerString, Money, PositiveMoney, Search, StrictBool, StrictInput, multiline_text, parse_integer_string,
 )
-from app.shared.pagination import Page, PageSize, PaginatedResponse
+from app.shared.pagination import CalendarFilters, Page, PageSize, PaginatedResponse
 
 MAX_RULE_POINTS = 2**31 - 1
 
@@ -97,6 +97,7 @@ class PreviewInput(StrictInput):
     branch_id: UUID | None = None
     purchase_amount: Money | None = None
     manual_points: RulePoints | None = None
+    purchase_quantity: RulePoints | None = None
 
 
 class EarnInput(PreviewInput):
@@ -110,9 +111,10 @@ class PreviewResponse(BaseModel):
     customer: CustomerIdentity
     branch_id: UUID
     balance_before: ExactInteger
-    calculated_points: int
+    calculated_points: ExactInteger
     balance_after: ExactInteger
     purchase_amount: Decimal | None
+    purchase_quantity: int | None = None
     currency: str
     settings_version: int
 
@@ -140,6 +142,7 @@ class TransactionResponse(BaseModel):
     actor_user_id: UUID
     transaction_type: TransactionType
     purchase_amount: Decimal | None
+    purchase_quantity: int | None = None
     currency: str
     points_delta: ExactInteger
     balance_before: ExactInteger
@@ -152,13 +155,23 @@ class TransactionResponse(BaseModel):
     reward_id: UUID | None = None
     reward_snapshot: RewardSnapshot | None = None
     allocations: list[TransactionAllocation] = Field(default_factory=list)
+    customer_name: str | None = None
+    actor_name: str | None = None
+    branch_name: str | None = None
+    branch_name_ar: str | None = None
+    branch_name_en: str | None = None
 
 
-class TransactionFilters(StrictInput):
+class TransactionFilters(StrictInput, CalendarFilters):
     page: Page = 1
     page_size: PageSize = 20
     branch_id: UUID | None = None
     customer_id: UUID | None = None
+    customer_search: Search | None = None
+    actor_search: Search | None = None
+    search: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=36, pattern=r"^[a-fA-F0-9-]+$")] | None = None
+    include_labels: bool = False
+    include_summary: bool = False
     transaction_type: TransactionType | None = None
     created_from: AwareDatetime | None = None
     created_before: AwareDatetime | None = None
@@ -170,6 +183,16 @@ class TransactionFilters(StrictInput):
         if self.created_from and self.created_before and self.created_from >= self.created_before:
             raise ValueError("Use an increasing date range.")
         return self
+
+
+class TransactionSummary(BaseModel):
+    earned_points: ExactInteger
+    redeemed_points: ExactInteger
+    net_points: ExactInteger
+
+
+class TransactionsPage(PaginatedResponse[TransactionResponse]):
+    summary: TransactionSummary | None = None
 
 
 class PurchaseStatistics(BaseModel):

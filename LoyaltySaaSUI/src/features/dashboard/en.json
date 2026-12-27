@@ -73,7 +73,10 @@
     "TRIAL": "Trial",
     "LEGACY_UNALLOCATED": "Legacy / unallocated"
   },
-  "method": { "CASH": "Cash", "BANK_TRANSFER": "Bank transfer" },
+  "method": {
+    "CASH": "Cash",
+    "BANK_TRANSFER": "Bank transfer"
+  },
   "recentPayments": "Recent payments",
   "usage": "Platform usage",
   "pointsBalance": "Current total customer point balance ·",
@@ -118,6 +121,10 @@
     "visits": "Visits",
     "redemptions": "Redemptions",
     "earned_points": "Earned points",
-    "redeemed_points": "Redeemed points"
+    "redeemed_points": "Redeemed points",
+    "new_customers": "New customers",
+    "transactions_earn": "Earning transactions",
+    "transactions_redeem": "Redemptions",
+    "transactions_reversal": "Reversals"
   }
 }

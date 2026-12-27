@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useSearchParams } from 'react-router'
 import * as z from 'zod/mini'
@@ -10,10 +10,11 @@ import { TextField } from '@/components/shared/text-field'
 import { FormFailure } from '@/features/auth/form-controls'
 import { Button } from '@/components/ui/button'
 import { translatedField } from '@/features/merchants/data-format'
+import { RewardCard } from '@/features/merchant-workspace/reward-catalog'
 import { usePreferences } from '@/features/preferences/context'
 import { QuerySection } from '@/features/subscriptions/list-ui'
 import { apiRequest } from '@/lib/api/client'
-import { apiResourceUrl } from '@/lib/api/config'
+import { isApiPath, apiResourceUrl } from '@/lib/api/config'
 import { normalizeApiError, type ApiError } from '@/lib/api/errors'
 import type { components } from '@/lib/api/generated'
 import { businessTimeZone, formatInteger } from '@/lib/format'
@@ -160,14 +161,41 @@ function WalletAccess({ enrolled = false }: { enrolled?: boolean }) {
     <>
       {card ? (
         <>
-          <div className="grid justify-items-center gap-3 rounded-xl border border-border p-4 text-center">
+          <div
+            className="grid min-w-0 justify-items-center gap-3 rounded-xl border border-border p-4 text-center"
+            style={{
+              backgroundColor: card.appearance?.background_color,
+              color: card.appearance?.foreground_color,
+            }}
+          >
+            {card.appearance?.has_logo && (
+              <img
+                className="size-14 object-contain"
+                src={apiResourceUrl(`${customerApi}/wallet-session/design/logo`)}
+                alt=""
+              />
+            )}
+            {card.appearance?.has_strip && (
+              <img
+                className="aspect-[3/1] w-full rounded-md object-cover"
+                src={apiResourceUrl(`${customerApi}/wallet-session/design/strip`)}
+                alt=""
+              />
+            )}
             <h2 className="text-lg font-semibold" dir="auto">
-              {translatedField(
-                card.merchant_name,
-                card.merchant_name_ar,
-                card.merchant_name_en,
-                language,
-              )}
+              {card.appearance
+                ? translatedField(
+                    card.appearance.title,
+                    card.appearance.title_ar,
+                    card.appearance.title_en,
+                    language,
+                  )
+                : translatedField(
+                    card.merchant_name,
+                    card.merchant_name_ar,
+                    card.merchant_name_en,
+                    language,
+                  )}
             </h2>
             <p>{t('monitor.cardBalance', { points: formatInteger(card.points, language) })}</p>
             {/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(card.qr_code_data_uri) && (
@@ -175,6 +203,7 @@ function WalletAccess({ enrolled = false }: { enrolled?: boolean }) {
             )}
           </div>
           <WalletButtons merchant={card.merchant_slug} />
+          <PrivateRewards />
           {card.promotional_consent && (
             <ConsentWithdrawal
               onWithdrawn={() => {
@@ -219,6 +248,122 @@ function WalletAccess({ enrolled = false }: { enrolled?: boolean }) {
         </>
       )}
     </>
+  )
+}
+
+function PrivateRewards() {
+  const { t } = useTranslation()
+  const {
+    preferences: { language },
+  } = usePreferences()
+  const view = useId()
+  const [open, setOpen] = useState(false)
+  const [page, setPage] = useState(1)
+  const query = useQuery<components['schemas']['CustomerRewards'], ApiError>({
+    queryKey: ['private-wallet-rewards', view, page],
+    queryFn: ({ signal }) =>
+      apiRequest(`${customerApi}/wallet-session/rewards`, { signal, params: { page } }),
+    enabled: open,
+    gcTime: 0,
+    retry: false,
+  })
+  return (
+    <section className="grid gap-3 border-t border-border pt-3">
+      <Button
+        variant="outline"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="justify-self-start"
+      >
+        {t('monitor.rewards')}
+      </Button>
+      {open && (
+        <QuerySection query={query}>
+          {(data) => (
+            <>
+              <p className="text-sm">
+                {t('monitor.redeemablePoints', {
+                  points: formatInteger(data.redeemable_balance, language),
+                })}
+              </p>
+              {data.rewards.items.length ? (
+                <ul className="grid gap-3">
+                  {data.rewards.items.map((reward) => {
+                    const path = reward.image_url?.startsWith('/api/v1/public/merchants/')
+                      ? reward.image_url.slice('/api/v1'.length)
+                      : undefined
+                    const required = BigInt(reward.points_required)
+                    const balance = BigInt(data.redeemable_balance)
+                    const percent = Number(
+                      ((reward.eligible ? required : balance) * 100n) / required,
+                    )
+                    return (
+                      <li key={reward.id} className="grid gap-2">
+                        <RewardCard
+                          name={
+                            translatedField(
+                              reward.name,
+                              reward.name_ar,
+                              reward.name_en,
+                              language,
+                            ) ?? reward.name
+                          }
+                          description={translatedField(
+                            reward.description,
+                            reward.description_ar,
+                            reward.description_en,
+                            language,
+                          )}
+                          points={reward.points_required}
+                          language={language}
+                          image={path && isApiPath(path) ? apiResourceUrl(path) : undefined}
+                          status={
+                            <span>
+                              {t(
+                                reward.eligible
+                                  ? 'monitor.rewardEligible'
+                                  : 'monitor.rewardRemaining',
+                                {
+                                  points: formatInteger(reward.remaining_points, language),
+                                  count: Number(reward.remaining_points),
+                                },
+                              )}
+                            </span>
+                          }
+                        />
+                        <progress
+                          className="h-2 w-full accent-primary"
+                          max={100}
+                          value={percent}
+                          aria-label={t('monitor.rewardProgress', { reward: reward.name })}
+                        />
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : (
+                <p>{t('monitor.noRewards')}</p>
+              )}
+              {data.rewards.total_pages > 1 && (
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" onClick={() => setPage(page - 1)} disabled={page <= 1}>
+                    {t('monitor.previous')}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => setPage(page + 1)}
+                    disabled={page >= data.rewards.total_pages}
+                  >
+                    {t('monitor.next')}
+                  </Button>
+                </div>
+              )}
+              <p className="text-sm text-muted-foreground">{t('monitor.rewardAskStaff')}</p>
+            </>
+          )}
+        </QuerySection>
+      )}
+    </section>
   )
 }
 

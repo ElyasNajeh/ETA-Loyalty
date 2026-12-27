@@ -41,7 +41,8 @@ class PageFilters(BaseModel):
 
 
 class LoyaltyFilters(MerchantFilters, PageFilters):
-    pass
+    include_transaction_counts: bool = False
+    include_reward_counts: bool = False
 
 
 class RecentFilters(MerchantFilters):
@@ -369,6 +370,9 @@ class LoyaltyReport(Report):
     outstanding_points: ExactInteger
     rewards: PaginatedResponse[RewardRank]
     charts: list[Series]
+    transaction_counts: dict[TransactionType, int] | None = None
+    reward_count: int | None = None
+    active_reward_count: int | None = None
 
 
 class EmployeeOverview(Report):

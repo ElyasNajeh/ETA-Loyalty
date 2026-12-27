@@ -8,6 +8,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import String, case, cast, func, literal, null, or_, select, text, union_all
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.business_time import BUSINESS_ZONE
 from app.core.config import settings
@@ -136,7 +137,7 @@ def _records():
                literal("GOOGLE"), case((GoogleObject.has_users.is_(True), "REPORTED_SAVED"),
                                        (GoogleObject.has_users.is_(False), "NOT_REPORTED"), else_="UNKNOWN"),
                GoogleObject.issued_at.is_not(None), case((GoogleClass.review_status.in_(("DRAFT", "UNDER_REVIEW", "APPROVED", "REJECTED")),
-                                                         GoogleClass.review_status))).outerjoin(GoogleClass, GoogleClass.merchant_id == GoogleObject.merchant_id),
+                                                         GoogleClass.review_status))).outerjoin(GoogleClass, GoogleClass.id == GoogleObject.class_ref),
     ).subquery()
 
 
@@ -146,8 +147,9 @@ def _job_rows():
                   job.last_error, func.coalesce(job.pass_id, job.google_class_id, job.google_object_id).label("record_id"),
                   case((job.pass_id.is_not(None), "APPLE"), else_="GOOGLE").label("provider"),
                   case((job.pass_id.is_not(None), "PASS_UPDATE"), (job.google_class_id.is_not(None), "CLASS_SYNC"),
-                       else_="OBJECT_SYNC").label("kind"), Customer.registration_branch_id.label("branch_id")) \
+                       else_="OBJECT_SYNC").label("kind"), func.coalesce(Customer.registration_branch_id, GoogleClass.branch_id).label("branch_id")) \
         .outerjoin(WalletPass, WalletPass.id == job.pass_id).outerjoin(GoogleObject, GoogleObject.id == job.google_object_id) \
+        .outerjoin(GoogleClass, GoogleClass.id == job.google_class_id) \
         .outerjoin(Customer, (Customer.merchant_id == job.merchant_id) &
                    (Customer.id == func.coalesce(WalletPass.customer_id, GoogleObject.customer_id))).subquery()
 
@@ -240,20 +242,26 @@ async def retry(job_id: UUID, admin: PlatformAdmin, db: DB, redis: Annotated[Red
         if original is None:
             raise HTTPException(404, "Wallet job not found.")
         await lock_merchant(db, original.merchant_id, exclusive=True, active_only=False)
-        column = WalletJob.google_class_id if original.google_class_id is not None else WalletJob.google_object_id
-        target = getattr(original, column.key)
-        if not (settings.GOOGLE_WALLET_ENABLED and target and original.status == JobStatus.FAILED
-                and original.last_error in RETRYABLE_FAILURES):
-            raise APIError(409, "WALLET_RETRY_UNAVAILABLE", "This wallet job is not eligible for retry.")
-        latest = await db.scalar(select(WalletJob.id).where(column == target)
-                                 .order_by(WalletJob.created_at.desc(), WalletJob.id.desc()).limit(1))
-        if latest != job_id:
-            raise APIError(409, "WALLET_RETRY_SUPERSEDED", "A newer update already exists for this record.")
-        created = await db.scalar(insert(WalletJob).values({WalletJob.merchant_id: original.merchant_id, column: target})
-                                  .on_conflict_do_nothing(index_elements=[column],
-                                      index_where=text(f"{ACTIVE_JOBS} AND {column.key} IS NOT NULL"))
-                                  .returning(WalletJob.id))
-        if created is None:
-            raise APIError(409, "WALLET_RETRY_SUPERSEDED", "A newer update already exists for this record.")
-        record(db, actor_user_id=admin.profile.id, merchant_id=original.merchant_id, branch_id=None,
-               action="wallet.update_retry", entity_type="wallet_job", entity_id=created, details={"previous_job": str(job_id)})
+        await retry_google_job(db, original, admin.profile.id)
+
+
+async def retry_google_job(db: AsyncSession, original: WalletJob, actor: UUID, branch_id: UUID | None = None) -> None:
+    """Queue one replacement while the caller holds the exclusive merchant lock."""
+    job_id = original.id
+    column = WalletJob.google_class_id if original.google_class_id is not None else WalletJob.google_object_id
+    target = getattr(original, column.key)
+    if not (settings.GOOGLE_WALLET_ENABLED and target and original.status == JobStatus.FAILED
+            and original.last_error in RETRYABLE_FAILURES):
+        raise APIError(409, "WALLET_RETRY_UNAVAILABLE", "This wallet job is not eligible for retry.")
+    latest = await db.scalar(select(WalletJob.id).where(column == target)
+                             .order_by(WalletJob.created_at.desc(), WalletJob.id.desc()).limit(1))
+    if latest != job_id:
+        raise APIError(409, "WALLET_RETRY_SUPERSEDED", "A newer update already exists for this record.")
+    created = await db.scalar(insert(WalletJob).values({WalletJob.merchant_id: original.merchant_id, column: target})
+                              .on_conflict_do_nothing(index_elements=[column],
+                                  index_where=text(f"{ACTIVE_JOBS} AND {column.key} IS NOT NULL"))
+                              .returning(WalletJob.id))
+    if created is None:
+        raise APIError(409, "WALLET_RETRY_SUPERSEDED", "A newer update already exists for this record.")
+    record(db, actor_user_id=actor, merchant_id=original.merchant_id, branch_id=branch_id,
+           action="wallet.update_retry", entity_type="wallet_job", entity_id=created, details={"previous_job": str(job_id)})

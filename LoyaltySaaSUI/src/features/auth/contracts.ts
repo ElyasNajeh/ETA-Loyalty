@@ -55,13 +55,23 @@ export function safeDestination(value: unknown, role: Role) {
         '/merchant/employees/new',
         '/merchant/subscription',
         '/merchant/settings',
+        '/merchant/customers',
+        '/merchant/loyalty',
+        '/merchant/transactions',
+        '/merchant/analytics',
+        '/merchant/rewards',
+        '/merchant/rewards/new',
+        '/merchant/card',
       ].includes(value)
     )
       return value
     if (
       value.startsWith('/merchant/') &&
       parts.length === 4 &&
-      (section === 'employees' || section === 'branches') &&
+      (section === 'employees' ||
+        section === 'branches' ||
+        section === 'customers' ||
+        section === 'rewards') &&
       validEntityId(detail)
     )
       return value

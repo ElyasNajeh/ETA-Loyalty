@@ -7,6 +7,12 @@ import {
   ownerBranches,
   ownerDashboard,
   ownerEntitlement,
+  phaseTwoCustomer,
+  phaseTwoCustomerReport,
+  phaseTwoDetail,
+  phaseTwoLoyaltyReport,
+  phaseThreeDesign,
+  phaseThreeReward,
   west,
 } from '../fixtures/merchant-workspace'
 import { test } from '../fixtures/mocked-api'
@@ -19,10 +25,8 @@ async function workspace(
   const identity = fixtureIdentity('MERCHANT_OWNER')
   await page.addInitScript(
     ({ id, language, theme }) => {
-      localStorage.setItem(
-        `loyaltysaas.preferences.v1.account.${id}`,
-        JSON.stringify({ language, theme }),
-      )
+      const key = `loyaltysaas.preferences.v1.account.${id}`
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ language, theme }))
     },
     { id: identity.id, language, theme },
   )
@@ -79,7 +83,7 @@ test('branch selection scopes reports and persists into branch navigation', asyn
   await page.getByLabel('Reporting period').selectOption('THIS_YEAR')
   expect(new URL((await request).url()).searchParams.get('branch_id')).toBe(east)
   const nav = page.getByRole('navigation', { name: 'Workspace navigation' })
-  await expect(nav.getByRole('link', { name: 'Analytics', exact: true })).toHaveCount(0)
+  await expect(nav.getByRole('link', { name: 'Analytics', exact: true })).toBeVisible()
   await nav.getByRole('link', { name: 'Branches', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/merchant/branches\\?branch=${east}`))
   await expect(page.getByText('East Road')).toBeVisible()
@@ -123,3 +127,155 @@ for (const [width, language, theme] of [
     }
   })
 }
+
+test('customer details, registration QR and settings fit in both directions', async ({ page }) => {
+  await workspace(page, 'ar', 'dark')
+  await page.route('**/api/v1/my/customers?*', (route) =>
+    route.fulfill({ json: fixturePage([phaseTwoCustomer]) }),
+  )
+  await page.route(`**/api/v1/my/customers/${phaseTwoCustomer.id}?*`, (route) =>
+    route.fulfill({ json: phaseTwoDetail }),
+  )
+  await page.route('**/api/v1/analytics/merchant/customers?*', (route) =>
+    route.fulfill({ json: phaseTwoCustomerReport }),
+  )
+  await page.route('**/api/v1/analytics/merchant/loyalty?*', (route) =>
+    route.fulfill({ json: phaseTwoLoyaltyReport }),
+  )
+  await page.route(`**/api/v1/my/branches/${east}/registration`, (route) =>
+    route.fulfill({
+      json: {
+        url: `https://example.test/enroll/${'a'.repeat(32)}`,
+        qr_code_data_uri:
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+VphcAAAAASUVORK5CYII=',
+      },
+    }),
+  )
+  await page.setViewportSize({ width: 320, height: 750 })
+  await page.goto(`/merchant/customers?branch=${east}&search=Loyalty`)
+  await expect(page.getByText('Loyalty Member', { exact: true })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  const violations = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+    .analyze()
+  expect(violations.violations).toEqual([])
+  await page.getByRole('button', { name: 'رمز التسجيل' }).click()
+  const qr = page.getByRole('dialog')
+  await expect(qr.getByRole('img', { name: 'رمز التسجيل' })).toBeVisible()
+  await expect(qr.locator('[lang="ar"]')).toBeVisible()
+  await expect(qr.locator('[lang="en"]')).toBeVisible()
+  await qr.getByRole('button', { name: 'إغلاق' }).click()
+  await page.getByRole('link', { name: 'عرض العميل' }).click()
+  await page.getByRole('link', { name: 'النقاط والأرصدة' }).click()
+  await expect(page.getByText('الأرصدة حسب فرع الكسب')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Loyalty Member' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await page.setViewportSize({ width: 1024, height: 900 })
+  await page.getByRole('button', { name: 'English' }).click()
+  await expect(page.locator('html')).toHaveAttribute('dir', 'ltr')
+  await page.getByRole('link', { name: 'Back to customers' }).click()
+  await expect(page).toHaveURL(/search=Loyalty/)
+  await page.goto('/merchant/account/appearance')
+  await expect(page).toHaveURL(/\/merchant\/settings\?tab=appearance$/)
+  await expect(
+    page.getByRole('main').getByRole('navigation', { name: 'Settings' }).getByRole('link'),
+  ).toHaveCount(3)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1024)
+})
+
+for (const [width, language, theme] of [
+  [320, 'ar', 'dark'],
+  [1440, 'en', 'light'],
+] as const) {
+  test(`rewards and card editing are accessible at ${width}px in ${language}`, async ({ page }) => {
+    await workspace(page, language, theme)
+    await page.setViewportSize({ width, height: 880 })
+    await page.route(
+      (url) => url.pathname === '/api/v1/my/rewards',
+      (route) => route.fulfill({ json: fixturePage([phaseThreeReward]) }),
+    )
+    await page.route(
+      (url) => url.pathname === '/api/v1/analytics/merchant/loyalty',
+      (route) =>
+        route.fulfill({
+          json: { ...phaseTwoLoyaltyReport, reward_count: 1, active_reward_count: 1 },
+        }),
+    )
+    await page.route(`**/api/v1/my/branches/${east}/card-design`, (route) =>
+      route.fulfill({ json: phaseThreeDesign }),
+    )
+    await page.goto(`/merchant/rewards?branch=${east}`)
+    await expect(
+      page.getByText(language === 'ar' ? 'قهوة مجانية' : 'Free coffee', { exact: true }),
+    ).toBeVisible()
+    await page
+      .getByRole('button', { name: language === 'ar' ? 'بطاقات' : 'Cards', exact: true })
+      .click()
+    await expect(page.getByRole('article')).toBeVisible()
+    await expect(page).toHaveURL(/view=cards/)
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width)
+    await page.goto(`/merchant/card?branch=${east}`)
+    await expect(
+      page.getByLabel(language === 'ar' ? 'عنوان البطاقة بالعربية' : 'Card title in Arabic'),
+    ).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    await expect(page.locator('html')).toHaveAttribute('dir', language === 'ar' ? 'rtl' : 'ltr')
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width)
+    const result = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+      .analyze()
+    expect(result.violations).toEqual([])
+  })
+}
+
+test('private browser card shows reward progress and does not offer self-redemption', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({ status: 401, json: problem('AUTHENTICATION_REQUIRED') }),
+  )
+  await page.route('**/api/v1/auth/refresh', (route) =>
+    route.fulfill({ status: 401, json: problem('AUTHENTICATION_REQUIRED') }),
+  )
+  await page.route('**/api/v1/public/customers/wallet-session', (route) =>
+    route.fulfill({
+      json: {
+        merchant_slug: 'fixture-shop',
+        merchant_name: 'Fixture Shop',
+        points: '8',
+        qr_code_data_uri: '',
+        promotional_consent: false,
+        appearance: {
+          title: 'Coffee Club',
+          background_color: '#1E3A5F',
+          foreground_color: '#FFFFFF',
+        },
+      },
+    }),
+  )
+  await page.route('**/api/v1/public/wallet/capabilities', (route) =>
+    route.fulfill({ json: { apple_available: false, google_available: false } }),
+  )
+  await page.route(
+    (url) => url.pathname === '/api/v1/public/customers/wallet-session/rewards',
+    (route) =>
+      route.fulfill({
+        json: {
+          redeemable_balance: 8,
+          rewards: fixturePage([{ ...phaseThreeReward, eligible: false, remaining_points: 1 }]),
+        },
+      }),
+  )
+  await page.goto('/wallet')
+  await page.getByRole('button', { name: 'English' }).click()
+  await page.getByRole('button', { name: /continue to your card/i }).click()
+  await expect(page.getByRole('heading', { name: 'Coffee Club' })).toBeVisible()
+  await page.getByRole('button', { name: 'Available rewards', exact: true }).click()
+  await expect(page.getByText('1 more point needed')).toBeVisible()
+  await expect(page.getByRole('button', { name: /redeem/i })).toHaveCount(0)
+})

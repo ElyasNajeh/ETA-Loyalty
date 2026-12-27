@@ -85,6 +85,26 @@ export const routes: RouteObject[] = [
                               lazy: () => import('@/features/merchant-workspace/dashboard'),
                             },
                             {
+                              path: 'rewards',
+                              handle: 'ownerRewards',
+                              lazy: () => import('@/features/merchant-workspace/rewards-page'),
+                            },
+                            {
+                              path: 'rewards/new',
+                              handle: 'ownerRewards',
+                              lazy: () => import('@/features/merchant-workspace/reward-editor'),
+                            },
+                            {
+                              path: 'rewards/:rewardId',
+                              handle: 'ownerRewards',
+                              lazy: () => import('@/features/merchant-workspace/reward-editor'),
+                            },
+                            {
+                              path: 'card',
+                              handle: 'ownerCard',
+                              lazy: () => import('@/features/merchant-workspace/card-page'),
+                            },
+                            {
                               path: 'branches',
                               handle: 'ownerBranches',
                               lazy: () => import('@/features/merchant-workspace/branches'),
@@ -121,6 +141,31 @@ export const routes: RouteObject[] = [
                               lazy: () => import('@/features/merchant-workspace/subscription'),
                             },
                             {
+                              path: 'customers',
+                              handle: 'ownerCustomers',
+                              lazy: () => import('@/features/merchant-workspace/customers'),
+                            },
+                            {
+                              path: 'customers/:customerId',
+                              handle: 'ownerCustomers',
+                              lazy: () => import('@/features/merchant-workspace/customer-details'),
+                            },
+                            {
+                              path: 'transactions',
+                              handle: 'ownerTransactions',
+                              lazy: () => import('@/features/merchant-workspace/transactions'),
+                            },
+                            {
+                              path: 'loyalty',
+                              handle: 'ownerLoyalty',
+                              lazy: () => import('@/features/merchant-workspace/loyalty-settings'),
+                            },
+                            {
+                              path: 'analytics',
+                              handle: 'ownerAnalytics',
+                              lazy: () => import('@/features/merchant-workspace/analytics'),
+                            },
+                            {
                               path: 'settings',
                               handle: 'settings',
                               lazy: () => import('@/features/merchant-workspace/settings'),
@@ -134,12 +179,22 @@ export const routes: RouteObject[] = [
                       {
                         index: true,
                         handle: 'account',
-                        lazy: () => import('@/features/auth/account-page'),
+                        lazy: () =>
+                          role === 'MERCHANT_OWNER'
+                            ? import('@/features/merchant-workspace/settings').then(
+                                ({ SettingsRedirect }) => ({ Component: SettingsRedirect }),
+                              )
+                            : import('@/features/auth/account-page'),
                       },
                       {
                         path: 'appearance',
                         handle: 'appearance',
-                        lazy: () => import('@/features/preferences/appearance-page'),
+                        lazy: () =>
+                          role === 'MERCHANT_OWNER'
+                            ? import('@/features/merchant-workspace/settings').then(
+                                ({ SettingsRedirect }) => ({ Component: SettingsRedirect }),
+                              )
+                            : import('@/features/preferences/appearance-page'),
                       },
                     ],
                   },

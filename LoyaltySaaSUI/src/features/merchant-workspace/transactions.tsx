@@ -1,0 +1,303 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { ArrowDownLeft, ArrowUpRight, Coins, ReceiptText } from 'lucide-react'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+import type { DataColumn } from '@/components/shared/data-table'
+import { ListSelect, SearchInput } from '@/components/shared/list-controls'
+import { Button } from '@/components/ui/button'
+import { WorkspaceDialog } from './workspace-dialog'
+import { StatGrid } from '@/features/dashboard/sections'
+import { BillingTable, DateFilter } from '@/features/subscriptions/list-ui'
+import { choice, queryPage, readDates } from '@/features/subscriptions/list-state'
+import { useListControls } from '@/hooks/use-list-controls'
+import type { ApiError } from '@/lib/api/errors'
+import { formatCurrency, formatDate, formatInteger } from '@/lib/format'
+import { branchName, useOwnerApi, useOwnerBranch, type Schema } from './api'
+import { ContextActions } from './operation-actions'
+import { InvalidBranch } from './presentation'
+
+type Transaction = Schema['TransactionResponse']
+const sorts = ['created_at', 'points_delta'] as const
+const kinds = ['EARN', 'REDEEM', 'REVERSAL'] as const
+
+export function Component() {
+  const { t } = useTranslation()
+  const branch = useOwnerBranch()
+  if (branch.invalid) return <InvalidBranch />
+  return (
+    <div className="grid min-w-0 gap-4">
+      <h1 className="text-2xl font-bold">{t('workspace.ownerTransactions')}</h1>
+      <ContextActions actions={['scan', 'earn', 'redeem']} />
+      <TransactionHistory key={branch.branchId ?? 'all'} />
+    </div>
+  )
+}
+
+export function TransactionHistory({ customerId }: { customerId?: string }) {
+  const { t } = useTranslation()
+  const api = useOwnerApi()
+  const branch = useOwnerBranch()
+  const state = useListControls(sorts, 'created_at')
+  const dates = readDates(state.params)
+  const kind = choice(state.params, 'type', kinds)
+  const customer = (state.params.get('customer') ?? '').trim().slice(0, 255)
+  const actor = (state.params.get('actor') ?? '').trim().slice(0, 255)
+  const invalidReference = !!state.search && !/^[a-f0-9-]{1,36}$/i.test(state.search)
+  const params = {
+    ...queryPage(state),
+    sort_by: state.sort,
+    ...dates,
+    customer_id: customerId,
+    branch_id: branch.branchId,
+    transaction_type: kind,
+    customer_search: customerId ? undefined : customer || undefined,
+    actor_search: actor || undefined,
+    include_labels: true,
+    include_summary: !customerId,
+  }
+  const query = useQuery<Schema['TransactionsPage'], ApiError>({
+    queryKey: [...api.key, 'transactions', params],
+    enabled: !invalidReference,
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) => api.request('/my/loyalty/transactions', { signal, params }),
+  })
+  const [selected, setSelected] = useState<Transaction>()
+  const count = (value: number | string) => formatInteger(value, api.language)
+  const columns: DataColumn<Transaction>[] = [
+    {
+      accessorKey: 'id',
+      header: t('owner.reference'),
+      cell: ({ row }) => <bdi title={row.original.id}>{row.original.id.slice(0, 8)}</bdi>,
+    },
+    ...(!customerId
+      ? [
+          {
+            accessorKey: 'customer_name',
+            header: t('owner.customer'),
+            cell: ({ row }) => (
+              <Link
+                className="text-link underline"
+                to={branch.link(`/merchant/customers/${row.original.customer_id}`)}
+              >
+                <bdi>{row.original.customer_name}</bdi>
+              </Link>
+            ),
+          } satisfies DataColumn<Transaction>,
+        ]
+      : []),
+    {
+      accessorKey: 'transaction_type',
+      header: t('owner.transactionType'),
+      cell: ({ row }) => t(`owner.transaction.${row.original.transaction_type}`),
+    },
+    {
+      accessorKey: 'points_delta',
+      header: t('owner.movement'),
+      cell: ({ row }) => {
+        const delta = BigInt(row.original.points_delta)
+        return (
+          <bdi className={delta > 0n ? 'font-semibold text-link' : 'font-semibold'}>
+            {delta > 0n ? '+' : ''}
+            {count(delta.toString())}
+          </bdi>
+        )
+      },
+    },
+    {
+      accessorKey: 'branch_name',
+      header: t('owner.branch'),
+      cell: ({ row }) => (
+        <bdi>
+          {row.original.branch_name
+            ? branchName({ ...row.original, branch_name: row.original.branch_name }, api.language)
+            : '—'}
+        </bdi>
+      ),
+    },
+    {
+      accessorKey: 'actor_name',
+      header: t('owner.actor'),
+      cell: ({ row }) => <bdi>{row.original.actor_name ?? '—'}</bdi>,
+    },
+    {
+      accessorKey: 'created_at',
+      header: t('owner.registeredAt'),
+      cell: ({ row }) => formatDate(row.original.created_at, api.language, true),
+    },
+    {
+      id: 'details',
+      header: t('owner.actions'),
+      cell: ({ row }) => (
+        <Button variant="outline" onClick={() => setSelected(row.original)}>
+          {t('owner.details')}
+        </Button>
+      ),
+    },
+  ]
+  const summary = query.data?.summary
+  return (
+    <section className="workspace-panel grid min-w-0 gap-4">
+      {summary && query.data && !invalidReference && (
+        <StatGrid
+          stats={[
+            {
+              label: t('owner.totalTransactions'),
+              value: count(query.data.total),
+              icon: ReceiptText,
+            },
+            { label: t('owner.earned'), value: count(summary.earned_points), icon: ArrowUpRight },
+            {
+              label: t('owner.redeemed'),
+              value: count(summary.redeemed_points),
+              icon: ArrowDownLeft,
+            },
+            { label: t('owner.netMovement'), value: count(summary.net_points), icon: Coins },
+          ]}
+        />
+      )}
+      {summary && (
+        <p className="text-sm text-muted-foreground">{t('owner.transactionMetricScope')}</p>
+      )}
+      <div className="flex flex-wrap items-end gap-3">
+        <SearchInput
+          label={t('owner.referenceSearch')}
+          value={state.search}
+          onChange={(value) => state.setCriterion('search', value, true)}
+        />
+        {!customerId && (
+          <SearchInput
+            label={t('owner.customerNameSearch')}
+            value={customer}
+            onChange={(value) => state.setCriterion('customer', value, true)}
+          />
+        )}
+        <SearchInput
+          label={t('owner.actorSearch')}
+          value={actor}
+          onChange={(value) => state.setCriterion('actor', value, true)}
+        />
+        <ListSelect
+          label={t('owner.transactionType')}
+          value={kind ?? ''}
+          options={[
+            ['', t('owner.allTypes')],
+            ...kinds.map((item): [string, string] => [item, t(`owner.transaction.${item}`)]),
+          ]}
+          onChange={(value) => state.setCriterion('type', value)}
+        />
+        <ListSelect
+          label={t('manage.sortBy')}
+          value={state.sort}
+          options={sorts.map((sort) => [sort, t(`owner.sort.${sort}`)])}
+          onChange={(value) => state.setCriterion('sort_by', value)}
+        />
+        <ListSelect
+          label={t('billing.direction')}
+          value={state.direction}
+          options={[
+            ['asc', t('billing.asc')],
+            ['desc', t('billing.desc')],
+          ]}
+          onChange={(value) => state.setCriterion('sort_direction', value)}
+        />
+        <DateFilter controls={state} />
+        <Button
+          variant="ghost"
+          onClick={() =>
+            state.setCriteria(
+              Object.fromEntries(
+                [
+                  'search',
+                  'actor',
+                  'customer',
+                  'type',
+                  'sort_by',
+                  'sort_direction',
+                  'date_from',
+                  'date_to',
+                ].map((name) => [name, '']),
+              ),
+            )
+          }
+        >
+          {t('owner.clearFilters')}
+        </Button>
+      </div>
+      {invalidReference ? (
+        <p role="alert">{t('owner.invalidReference')}</p>
+      ) : (
+        <BillingTable
+          query={query}
+          columns={columns}
+          state={state}
+          label={t('workspace.ownerTransactions')}
+          filtered={
+            state.filtered ||
+            Boolean(kind || dates.date_from || actor || customer || branch.branchId)
+          }
+        />
+      )}
+      {selected && (
+        <WorkspaceDialog close={() => setSelected(undefined)} title={t('owner.details')}>
+          <p className="mb-3">{t(`owner.transaction.${selected.transaction_type}`)}</p>
+          <dl className="grid gap-2 text-sm">
+            <div>
+              <dt>{t('owner.reference')}</dt>
+              <dd className="font-mono wrap-anywhere">
+                <bdi>{selected.id}</bdi>
+              </dd>
+            </div>
+            <div>
+              <dt>{t('owner.balanceBefore')}</dt>
+              <dd>{count(selected.balance_before)}</dd>
+            </div>
+            <div>
+              <dt>{t('owner.transactionBalanceAfter')}</dt>
+              <dd>{count(selected.balance_after)}</dd>
+            </div>
+            {selected.purchase_quantity != null && (
+              <div>
+                <dt className="text-muted-foreground">{t('owner.purchaseQuantity')}</dt>
+                <dd>{formatInteger(selected.purchase_quantity, api.language)}</dd>
+              </div>
+            )}
+            {selected.purchase_amount != null && (
+              <div>
+                <dt>{t('owner.transactionPurchase')}</dt>
+                <dd>{formatCurrency(selected.purchase_amount, selected.currency, api.language)}</dd>
+              </div>
+            )}
+            {selected.reward_snapshot && (
+              <div>
+                <dt>{t('owner.reward')}</dt>
+                <dd>
+                  <bdi>{selected.reward_snapshot.name}</bdi>
+                </dd>
+              </div>
+            )}
+            {selected.reversal_reason && (
+              <div>
+                <dt>{t('owner.reversalReason')}</dt>
+                <dd className="wrap-anywhere" dir="auto">
+                  {selected.reversal_reason}
+                </dd>
+              </div>
+            )}
+            {selected.reversed_transaction_id && (
+              <div>
+                <dt>{t('owner.originalReference')}</dt>
+                <dd className="wrap-anywhere">
+                  <bdi>{selected.reversed_transaction_id}</bdi>
+                </dd>
+              </div>
+            )}
+          </dl>
+          <Button className="mt-4" variant="ghost" onClick={() => setSelected(undefined)}>
+            {t('actions.close')}
+          </Button>
+        </WorkspaceDialog>
+      )}
+    </section>
+  )
+}

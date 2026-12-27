@@ -11,7 +11,9 @@ _ROUNDING = {
 }
 
 
-def calculate_points(settings: LoyaltySettings, amount: Decimal | None, manual_points: int | None) -> int:
+def calculate_points(
+    settings: LoyaltySettings, amount: Decimal | None, manual_points: int | None, purchase_quantity: int | None = None,
+) -> int:
     mode = settings.earning_mode
     if amount is None and (mode == EarningMode.PURCHASE_BASED or settings.minimum_purchase_amount > 0):
         raise HTTPException(422, "Purchase amount is required for this loyalty program.")
@@ -19,10 +21,14 @@ def calculate_points(settings: LoyaltySettings, amount: Decimal | None, manual_p
         raise HTTPException(422, "Manual points are required for this loyalty program.")
     if mode != EarningMode.MANUAL and manual_points is not None:
         raise HTTPException(422, "This loyalty program calculates points automatically.")
+    if (mode == EarningMode.QUANTITY_BASED) != (purchase_quantity is not None):
+        raise HTTPException(422, "Purchased units are required only for quantity-based earning.")
     if amount is not None and amount < settings.minimum_purchase_amount:
         return 0
 
     points = manual_points if manual_points is not None else settings.points_per_rule
+    if purchase_quantity is not None:
+        points *= purchase_quantity
     if mode == EarningMode.PURCHASE_BASED and amount is not None:
         # This precision covers the scaled NUMERIC inputs and keeps results adjacent to a tie distinct.
         with localcontext() as context:

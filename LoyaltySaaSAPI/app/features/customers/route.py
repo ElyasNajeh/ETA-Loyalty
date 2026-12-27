@@ -13,10 +13,12 @@ from app.features.authorization.dependency import require_roles
 from app.features.authorization.registry import CUSTOMERS_VIEW, LOYALTY_EARN, LOYALTY_TRANSACTIONS_VIEW, REWARDS_REDEEM, RoleName
 from app.features.authorization.staff import staff_scope
 from app.features.customers import consent, enrollment, recovery, service
+from app.features.wallet.branch_design import effective_design
 from app.features.customers.proof import PROOF_COOKIE, set_customer_proof, wallet_profile
 from app.features.customers.rate_limit import public_limit
 from app.features.customers.schema import (
-    CustomerCount, CustomerDetail, CustomerFilters, CustomerPatch, CustomerResponse, CustomerWalletSession, EnrollmentAccepted,
+    CustomerCardAppearance, CustomerCount, CustomerDetail, CustomerFilters, CustomerListRow, CustomerPatch,
+    CustomerResponse, CustomerWalletSession, EnrollmentAccepted,
     EnrollmentInput, EnrollmentPage, ManualRegistration, RecoveryConsume, RecoveryIssue, RecoveryLink, RegistrationCode,
     RegistrationLink,
 )
@@ -39,15 +41,18 @@ registration_router = APIRouter(
 @staff_router.get("")
 async def list_customers(
     filters: Annotated[CustomerFilters, Query()], actor: ActiveUser, db: DB,
-) -> PaginatedResponse[CustomerResponse]:
+) -> PaginatedResponse[CustomerListRow]:
     staff = staff_scope(actor, CUSTOMERS_VIEW)
-    return await service.list_customers(db, staff.merchant_id, filters)
+    return await service.list_customers(
+        db, staff.merchant_id, filters, include_balance=actor.profile.role == RoleName.MERCHANT_OWNER,
+    )
 
 
 @staff_router.get("/{customer_id}")
 async def get_customer(
     customer_id: UUID, actor: ActiveUser, db: DB, history_page: Page = 1, history_page_size: PageSize = 20,
     redemption_branch_id: UUID | None = None, redemption_page: Page = 1, redemption_page_size: PageSize = 20,
+    include_history: bool = True,
 ) -> CustomerDetail:
     staff = staff_scope(actor, CUSTOMERS_VIEW)
     owner = actor.profile.role == RoleName.MERCHANT_OWNER
@@ -56,6 +61,7 @@ async def get_customer(
         include_loyalty=owner or LOYALTY_TRANSACTIONS_VIEW in actor.profile.permissions,
         reveal_code=owner or bool({LOYALTY_EARN, REWARDS_REDEEM}.intersection(actor.profile.permissions)),
         redemption_branch_id=redemption_branch_id, redemption_page=redemption_page, redemption_page_size=redemption_page_size,
+        include_history=include_history,
     )
 
 
@@ -83,7 +89,7 @@ async def issue_recovery_link(customer_id: UUID, data: RecoveryIssue, actor: Act
 @support_router.get("")
 async def support_list(
     merchant_id: UUID, filters: Annotated[CustomerFilters, Query()], admin: SupportAdmin, db: DB,
-) -> PaginatedResponse[CustomerResponse]:
+) -> PaginatedResponse[CustomerListRow]:
     return await service.support_list(db, admin, merchant_id, filters)
 
 
@@ -154,12 +160,21 @@ async def customer_wallet_session(db: DB, response: Response,
     if result is None:
         raise HTTPException(401, "A valid customer proof is required.")
     merchant, customer, promotional_consent = result
-    response.headers["Cache-Control"] = "no-store"
+    response.headers["Cache-Control"] = "private, no-store"
+    async with db.begin():
+        default, custom = await effective_design(db, merchant.id, customer.registration_branch_id)
+        design = custom or default
+        appearance = CustomerCardAppearance(
+            title=design.card_title, title_ar=design.card_title_ar, title_en=design.card_title_en,
+            background_color=design.background_color, foreground_color=design.foreground_color,
+            has_logo=bool((custom.logo_path if custom else None) or merchant.logo),
+            has_strip=bool((custom.strip_image_path if custom else None) or default.strip_image_path),
+        )
     return CustomerWalletSession(
         merchant_slug=merchant.slug, merchant_name=merchant.name, merchant_name_ar=merchant.name_ar,
         merchant_name_en=merchant.name_en, points=str(customer.points_balance),
         qr_code_data_uri=await to_thread.run_sync(enrollment.qr_data_uri, customer.loyalty_code),
-        promotional_consent=promotional_consent,
+        promotional_consent=promotional_consent, appearance=appearance,
     )
 
 

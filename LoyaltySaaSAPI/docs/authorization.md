@@ -61,7 +61,7 @@ Application paths in the table are relative to `/api/v1`. Health and Apple Walle
 | `PUT /my/employees/{user_id}/permissions` | Owner | — | Own merchant | Live owner / operational coverage | `IdentityResponse` |
 | `PUT /my/employees/{user_id}/password` | Owner | — | Own merchant | Live owner / operational coverage | `Status and headers` |
 | `PUT /my/employees/{user_id}/status` | Owner | — | Own merchant | Live owner / operational coverage | `UserResponse` |
-| `GET /my/customers` | Owner / Employee | `customers.view` | Own merchant | Live account / employee coverage | `PaginatedResponse[CustomerResponse]` |
+| `GET /my/customers` | Owner / Employee | `customers.view` | Own merchant | Live account / employee coverage. Only the owner can read or sort by the total points balance in this list. | `PaginatedResponse[CustomerListRow]` |
 | `GET /my/customers/{customer_id}` | Owner / Employee | `customers.view` | Own merchant | Live account / employee coverage | `CustomerDetail` |
 | `POST /my/customers` | Owner / Employee | `customers.create` | Own merchant / employee branch | Live account / employee coverage | `CustomerResponse` |
 | `PATCH /my/customers/{customer_id}` | Owner / Employee | `customers.update` | Own merchant | Live account / employee coverage | `CustomerResponse` |
@@ -82,7 +82,7 @@ Application paths in the table are relative to `/api/v1`. Health and Apple Walle
 | `POST /my/loyalty/customer-lookup` | Owner / Employee | `loyalty.earn` | Own merchant | Live account / employee coverage | `CustomerIdentity` |
 | `POST /my/loyalty/earn/preview` | Owner / Employee | `loyalty.earn` | Own merchant / employee branch | Live account / employee coverage | `PreviewResponse` |
 | `POST /my/loyalty/transactions` | Owner / Employee | `loyalty.earn` | Own merchant / employee branch | Live account / employee coverage | `TransactionResponse` |
-| `GET /my/loyalty/transactions` | Owner / Employee | `loyalty.transactions.view` | Own merchant / employee branch | Live account / employee coverage | `PaginatedResponse[TransactionResponse]` |
+| `GET /my/loyalty/transactions` | Owner / Employee | `loyalty.transactions.view` | Own merchant / employee branch | Live account / employee coverage. Owner-only customer and staff name filters and labels. | `TransactionsPage` |
 | `GET /my/loyalty/transactions/{transaction_id}` | Owner / Employee | `loyalty.transactions.view` | Own merchant / employee branch | Live account / employee coverage | `TransactionResponse` |
 | `POST /my/loyalty/transactions/{transaction_id}/reversals` | Owner / Employee | `loyalty.reverse` | Own merchant / employee branch | Live account / employee coverage | `TransactionResponse` |
 | `GET /merchants/{merchant_id}/loyalty/settings` | Admin | — | Named merchant / nested IDs | Live administrator | `SettingsResponse` |
@@ -112,6 +112,14 @@ Application paths in the table are relative to `/api/v1`. Health and Apple Walle
 | `DELETE /my/merchant/card-design/strip-image` | Owner | — | Own merchant | Live owner / operational coverage | `Status and headers` |
 | `GET /merchants/{merchant_id}/card-design` | Admin | — | Named merchant / nested IDs | Live administrator | `DesignResponse` |
 | `GET /merchants/{merchant_id}/card-design/strip-image` | Admin | — | Named merchant / nested IDs | Live administrator | `PNG` |
+| `GET /my/branches/{branch_id}/card-design` | Owner | — | Own branch | Active merchant, live owner | `BranchDesignResponse` |
+| `PUT /my/branches/{branch_id}/card-design` | Owner | — | Own branch | Active branch and current branch coverage | `BranchDesignResponse` |
+| `GET /my/branches/{branch_id}/card-design/images/{kind}` | Owner | — | Own branch | Active merchant, live owner | `PNG` |
+| `GET /my/wallet/summary`, `GET /my/wallet/records` | Owner | — | Own merchant / optional branch | Active merchant, live owner | Scoped summary or paginated records |
+| `GET /my/wallet/google/jobs` | Owner | — | Own merchant / optional branch | Active merchant, live owner | `PaginatedResponse[MerchantGoogleJob]` |
+| `POST /my/wallet/google/jobs/{job_id}/retry` | Owner | — | Own job in the named branch | Active covered branch, eligible latest failed job, trusted origin and rate limit | `204` |
+| `GET /public/customers/wallet-session/rewards` | Customer proof | — | Proof customer and merchant | Active customer, merchant and covered registration branch | `CustomerRewards` |
+| `GET /public/customers/wallet-session/design/{kind}` | Customer proof | — | Proof customer's registration branch | Active customer, merchant and covered registration branch | `PNG` |
 | `GET /my/customers/{customer_id}/wallet` | Owner / Employee | `customers.view` | Own merchant | Live account / employee coverage | `WalletStatus` |
 | `GET /merchants/{merchant_id}/customers/{customer_id}/wallet` | Admin | — | Named merchant / nested IDs | Live administrator | `WalletStatus` |
 | `POST /public/customers/apple-wallet/{slug}` | Customer proof | — | Customer + merchant proof + coverage | Flow eligibility | `Signed pass / protocol status` |

@@ -2,11 +2,21 @@ import { useTranslation } from 'react-i18next'
 import { useBeforeUnload, useBlocker } from 'react-router'
 import { ConfirmDialog } from '@/components/ui/alert-dialog'
 
-export function UnsavedChanges({ dirty, pending = false }: { dirty: boolean; pending?: boolean }) {
+export function UnsavedChanges({
+  dirty,
+  pending = false,
+  watchSearch = false,
+}: {
+  dirty: boolean
+  pending?: boolean
+  watchSearch?: boolean
+}) {
   const { t } = useTranslation()
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
-      dirty && currentLocation.pathname !== nextLocation.pathname,
+      dirty &&
+      (currentLocation.pathname !== nextLocation.pathname ||
+        (watchSearch && currentLocation.search !== nextLocation.search)),
   )
   useBeforeUnload((event) => {
     if (dirty) event.preventDefault()

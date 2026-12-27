@@ -259,6 +259,12 @@
     "noRewards": "لا توجد مكافآت متاحة.",
     "pointsRequired": "النقاط المطلوبة: {{points}}",
     "previous": "السابق",
-    "next": "التالي"
+    "next": "التالي",
+    "rewardName": "مكافأة",
+    "redeemablePoints": "النقاط المتاحة للاستبدال: {{points}}",
+    "rewardEligible": "رصيد النقاط يكفي للاستبدال",
+    "rewardRemaining": "تحتاج إلى {{points}} نقطة إضافية",
+    "rewardAskStaff": "اطلب من موظفي التاجر استبدال المكافأة.",
+    "rewardProgress": "التقدم نحو مكافأة {{reward}}"
   }
 }

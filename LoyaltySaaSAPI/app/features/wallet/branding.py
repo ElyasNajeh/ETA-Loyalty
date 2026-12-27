@@ -3,7 +3,7 @@ from uuid import UUID, uuid4
 
 from anyio import CancelScope, to_thread
 from fastapi import HTTPException, UploadFile
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -140,23 +140,29 @@ async def wallet_status(
         return WalletStatus(
             pass_created_at=lookup[0] if lookup else None, device_registration_reported=lookup[1] if lookup else False,
             active=customer.is_active and merchant.is_active and bool(await db.scalar(select(covered(merchant.id)))),
-            google=await _google_status(db, merchant.id, customer.id),
+            google=await _google_status(db, merchant.id, customer.id, customer.registration_branch_id),
         )
 
 
-async def _google_status(db: AsyncSession, merchant_id: UUID, customer_id: UUID) -> GoogleWalletStatus:
+async def _google_status(db: AsyncSession, merchant_id: UUID, customer_id: UUID, branch_id: UUID) -> GoogleWalletStatus:
     last_job = (
         select(WalletJob.status).where(WalletJob.google_object_id == GoogleObject.id)
         .order_by(WalletJob.created_at.desc(), WalletJob.id.desc()).limit(1).scalar_subquery()
     )
+    assigned = select(GoogleObject.class_ref).where(
+        GoogleObject.merchant_id == merchant_id, GoogleObject.customer_id == customer_id,
+    ).correlate(None).scalar_subquery()
+    preferred = select(GoogleClass.id).where(
+        GoogleClass.merchant_id == merchant_id, or_(GoogleClass.branch_id == branch_id, GoogleClass.branch_id.is_(None)),
+    ).order_by(GoogleClass.branch_id.desc().nulls_last()).limit(1).correlate(None).scalar_subquery()
     row = (await db.execute(
         select(
             GoogleClass.created_at.label("class_created"), GoogleClass.review_status,
             GoogleObject.created_at.label("object_created"), GoogleObject.synced_tag, GoogleObject.update_tag,
             GoogleObject.issued_at, GoogleObject.has_users, last_job.label("last_job"),
         ).select_from(GoogleClass).outerjoin(
-            GoogleObject, (GoogleObject.merchant_id == GoogleClass.merchant_id) & (GoogleObject.customer_id == customer_id),
-        ).where(GoogleClass.merchant_id == merchant_id)
+            GoogleObject, (GoogleObject.class_ref == GoogleClass.id) & (GoogleObject.customer_id == customer_id),
+        ).where(GoogleClass.merchant_id == merchant_id, GoogleClass.id == func.coalesce(assigned, preferred))
     )).one_or_none()
     sync = "not_created"
     if row and row.object_created:
