@@ -2,6 +2,8 @@ import { Coins, Gift, QrCode, ScanLine, UserRoundPlus } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AsyncContent } from '@/components/shared/async-content'
+import { useIdentity } from '@/features/auth/context'
+import { staffCan } from './staff-access'
 import { Button } from '@/components/ui/button'
 import { branchOperational, useBranchSubscription, useOwnerBranch, type Schema } from './api'
 
@@ -20,13 +22,20 @@ export function ContextActions({
   customer?: Schema['CustomerIdentity']
   rewardId?: string
 }) {
-  const { branchId } = useOwnerBranch()
+  const identity = useIdentity()
+  const { branchId, invalid } = useOwnerBranch()
   const coverage = useBranchSubscription(branchId)
   return (
     <OperationActions
       key={branchId ?? 'all'}
       branchId={branchId}
-      operational={Boolean(coverage.data && branchOperational(coverage.data))}
+      operational={
+        !invalid &&
+        Boolean(
+          branchId &&
+          (identity.role === 'EMPLOYEE' || (coverage.data && branchOperational(coverage.data))),
+        )
+      }
       actions={actions}
       customer={customer}
       rewardId={rewardId}
@@ -48,8 +57,15 @@ export function OperationActions({
   rewardId?: string
 }) {
   const { t } = useTranslation()
+  const identity = useIdentity()
+  const allowed = actions.filter((item) =>
+    item === 'scan'
+      ? staffCan(identity, 'earn') || staffCan(identity, 'redeem')
+      : staffCan(identity, item === 'qr' ? 'register' : item),
+  )
   const [action, setAction] = useState<Action>()
   const close = () => setAction(undefined)
+  if (!allowed.length) return null
   return (
     <div className="grid gap-2">
       {!operational && (
@@ -58,7 +74,7 @@ export function OperationActions({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        {actions.map((item) => {
+        {allowed.map((item) => {
           const Icon = icons[item]
           return (
             <Button
@@ -73,7 +89,7 @@ export function OperationActions({
           )
         })}
       </div>
-      {branchId && operational && action && (
+      {branchId && operational && action && allowed.includes(action) && (
         <Suspense fallback={<AsyncContent state="loading" />}>
           {action === 'qr' ? (
             <RegistrationQr branchId={branchId} close={close} />

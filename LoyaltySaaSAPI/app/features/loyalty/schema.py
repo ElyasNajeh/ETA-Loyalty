@@ -4,20 +4,37 @@ from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import (
-    AfterValidator, AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, model_validator,
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
 )
 
 from app.features.loyalty.model import EarningMode, RoundingMode, TransactionType
 from app.features.rewards.schema import RewardSnapshot
 from app.shared.fields import (
-    MAX_BALANCE, ExactInteger, IntegerString, Money, PositiveMoney, Search, StrictBool, StrictInput, multiline_text, parse_integer_string,
+    MAX_BALANCE,
+    ExactInteger,
+    IntegerString,
+    Money,
+    PositiveMoney,
+    Search,
+    StrictBool,
+    StrictInput,
+    multiline_text,
+    parse_integer_string,
 )
 from app.shared.pagination import CalendarFilters, Page, PageSize, PaginatedResponse
 
 MAX_RULE_POINTS = 2**31 - 1
 
 # SIX ISO 4217 List One, published 2026-09-17. XTS and XXX designate testing and no currency.
-_CURRENCIES = frozenset("""
+_CURRENCIES = frozenset(
+    """
 AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BHD BIF BMD BND BOB BOV BRL BSD BTN BWP BYN BZD
 CAD CDF CHE CHF CHW CLF CLP CNY COP COU CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP
 GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF
@@ -26,7 +43,8 @@ MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB 
 SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD USN UYI
 UYU UYW UZS VED VES VND VUV WST XAD XAF XAG XAU XBA XBB XBC XBD XCD XCG XDR XOF XPD XPF XPT XSU
 XUA YER ZAR ZMW ZWG
-""".split())
+""".split()
+)
 
 
 def validate_currency(code: str) -> str:
@@ -35,12 +53,17 @@ def validate_currency(code: str) -> str:
     return code
 
 
-Currency = Annotated[str, StringConstraints(min_length=3, max_length=3, pattern=r"^[A-Z]{3}$"),
-                     AfterValidator(validate_currency)]
+Currency = Annotated[
+    str,
+    StringConstraints(min_length=3, max_length=3, pattern=r"^[A-Z]{3}$"),
+    AfterValidator(validate_currency),
+]
 
 
 RulePoints = Annotated[int, Field(strict=True, gt=0, le=MAX_RULE_POINTS)]
-LoyaltyCode = Annotated[str, StringConstraints(min_length=32, max_length=32, pattern=r"^[0-9a-f]{32}$")]
+LoyaltyCode = Annotated[
+    str, StringConstraints(min_length=32, max_length=32, pattern=r"^[0-9a-f]{32}$")
+]
 
 
 class SettingsPatch(StrictInput):
@@ -102,8 +125,13 @@ class PreviewInput(StrictInput):
 
 class EarnInput(PreviewInput):
     settings_version: Annotated[int, Field(strict=True, gt=0, le=MAX_RULE_POINTS)]
-    expected_balance_before: Annotated[int, Field(strict=True, ge=0, le=MAX_BALANCE),
-                                       BeforeValidator(parse_integer_string, json_schema_input_type=int | IntegerString)]
+    expected_balance_before: Annotated[
+        int,
+        Field(strict=True, ge=0, le=MAX_BALANCE),
+        BeforeValidator(
+            parse_integer_string, json_schema_input_type=int | IntegerString
+        ),
+    ]
     idempotency_key: UUID
 
 
@@ -121,8 +149,11 @@ class PreviewResponse(BaseModel):
 
 class ReversalInput(StrictInput):
     branch_id: UUID | None = None
-    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500),
-                      AfterValidator(multiline_text)]
+    reason: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=500),
+        AfterValidator(multiline_text),
+    ]
     idempotency_key: UUID
     benefit_reversed_confirmed: StrictBool | None = None
 
@@ -169,7 +200,18 @@ class TransactionFilters(StrictInput, CalendarFilters):
     customer_id: UUID | None = None
     customer_search: Search | None = None
     actor_search: Search | None = None
-    search: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=36, pattern=r"^[a-fA-F0-9-]+$")] | None = None
+    search: (
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True,
+                min_length=1,
+                max_length=36,
+                pattern=r"^[a-fA-F0-9-]+$",
+            ),
+        ]
+        | None
+    ) = None
     include_labels: bool = False
     include_summary: bool = False
     transaction_type: TransactionType | None = None
@@ -180,7 +222,11 @@ class TransactionFilters(StrictInput, CalendarFilters):
 
     @model_validator(mode="after")
     def validate_date_range(self) -> Self:
-        if self.created_from and self.created_before and self.created_from >= self.created_before:
+        if (
+            self.created_from
+            and self.created_before
+            and self.created_from >= self.created_before
+        ):
             raise ValueError("Use an increasing date range.")
         return self
 

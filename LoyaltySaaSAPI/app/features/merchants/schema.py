@@ -2,29 +2,61 @@ from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    StringConstraints,
+    model_validator,
+)
 
 from app.features.branches.schema import BranchCreate, BranchResponse
-from app.features.subscriptions.schema import InitialSubscription, PaymentView, PeriodView
+from app.features.subscriptions.schema import (
+    InitialSubscription,
+    PaymentView,
+    PeriodView,
+)
 from app.features.users.schema import Email, MerchantOwnerCreate, UserResponse
 from app.shared.bilingual import Language, blank_as_none, validate_optional_pairs
-from app.shared.fields import Name, Phone, StrictInput, multiline_text, no_control_characters
+from app.shared.fields import (
+    Name,
+    Phone,
+    StrictInput,
+    multiline_text,
+    no_control_characters,
+)
 from app.shared.pagination import ListFilters
 
-BusinessType = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120),
-                         AfterValidator(no_control_characters)]
-Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000), AfterValidator(multiline_text)]
+BusinessType = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=120),
+    AfterValidator(no_control_characters),
+]
+Description = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, max_length=4000),
+    AfterValidator(multiline_text),
+]
 OptionalDescription = Annotated[Description | None, BeforeValidator(blank_as_none)]
 
 
 def validate_slug(value: str) -> str:
-    if not value or any(not part or not part.isascii() or not part.isalnum() for part in value.split("-")):
-        raise ValueError("Use lowercase letters, digits, and separating hyphens for the slug.")
+    if not value or any(
+        not part or not part.isascii() or not part.isalnum()
+        for part in value.split("-")
+    ):
+        raise ValueError(
+            "Use lowercase letters, digits, and separating hyphens for the slug."
+        )
     return value
 
 
-Slug = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=120),
-                 AfterValidator(validate_slug)]
+Slug = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, to_lower=True, max_length=120),
+    AfterValidator(validate_slug),
+]
 
 
 class MerchantDetails(StrictInput):
@@ -62,8 +94,12 @@ class MerchantOwnerPatch(StrictInput):
 
     @model_validator(mode="after")
     def required_fields(self) -> Self:
-        if not self.model_fields_set or ("slug" in self.model_fields_set and getattr(self, "slug", None) is None):
-            raise ValueError("Provide changes and keep required merchant fields non-null.")
+        if not self.model_fields_set or (
+            "slug" in self.model_fields_set and getattr(self, "slug", None) is None
+        ):
+            raise ValueError(
+                "Provide changes and keep required merchant fields non-null."
+            )
         return self
 
 

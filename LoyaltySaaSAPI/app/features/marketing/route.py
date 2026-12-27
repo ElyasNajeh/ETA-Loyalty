@@ -2,147 +2,362 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from redis.asyncio import Redis
+
+from app.core.redis import get_redis, limit_request
+from app.features.branches.service import branch_for_merchant
+from sqlalchemy import or_, select
+from app.features.audit.model import AuditLog
+from app.features.customers.model import Customer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.database import DB
 from app.features.audit.service import record
 from app.features.auth.cookies import require_trusted_origin
-from app.features.authorization.dependency import MerchantOwner, PlatformAdmin, merchant_scope
+from app.features.authorization.dependency import (
+    MerchantOwner,
+    PlatformAdmin,
+    merchant_scope,
+)
 from app.features.auth.dependency import UserSession
 from app.features.authorization.registry import RoleName
 from app.features.authorization.staff import lock_owner_merchant, lock_role_session
 from app.features.authorization.tenant import lock_merchant
 from app.features.marketing import service
-from app.features.marketing.model import CampaignRecipient
+from app.features.marketing.model import Campaign, CampaignRecipient
 from app.features.merchants.model import Merchant
 from app.features.marketing.schema import (
-    AudiencePreview, CampaignDetail, CampaignEdit, CampaignFilters, CampaignInput, CampaignView, MarketingPolicy,
-    PolicyPatch, RecipientView, SubmitCampaign,
+    AudienceInput,
+    AudiencePreview,
+    CampaignDetail,
+    CampaignEdit,
+    CampaignFilters,
+    CampaignInput,
+    CampaignView,
+    MarketingPolicy,
+    CampaignEvent,
+    NotificationFilters,
+    NotificationRow,
+    PolicyPatch,
+    RecipientView,
+    SubmitCampaign,
 )
 from app.shared.pagination import Page, PageSize, PaginatedResponse, paginate
 
 WRITE = [Depends(require_trusted_origin)]
 owner_router = APIRouter(prefix="/my/marketing", tags=["Wallet marketing"])
-support_router = APIRouter(prefix="/merchants/{merchant_id}/marketing", tags=["Wallet marketing support"])
+support_router = APIRouter(
+    prefix="/merchants/{merchant_id}/marketing", tags=["Wallet marketing support"]
+)
 Filters = Annotated[CampaignFilters, Query()]
 
 
 @owner_router.get("/policy")
 async def own_policy(owner: MerchantOwner, db: DB) -> MarketingPolicy:
     async with db.begin():
-        merchant = await lock_owner_merchant(db, merchant_scope(owner), owner.claims, operational=False)
+        merchant = await lock_owner_merchant(
+            db, merchant_scope(owner), owner.claims, operational=False
+        )
         return await service.policy(db, merchant)
 
 
 @owner_router.get("/campaigns")
-async def own_history(owner: MerchantOwner, db: DB, filters: Filters) -> PaginatedResponse[CampaignView]:
+async def own_history(
+    owner: MerchantOwner, db: DB, filters: Filters
+) -> PaginatedResponse[CampaignView]:
     async with db.begin():
-        merchant = await lock_owner_merchant(db, merchant_scope(owner), owner.claims, operational=False)
+        merchant = await lock_owner_merchant(
+            db, merchant_scope(owner), owner.claims, operational=False
+        )
+        if filters.branch_id is not None:
+            await branch_for_merchant(db, merchant.id, filters.branch_id)
         return await service.history(db, merchant.id, filters)
 
 
+@owner_router.post("/audience/preview", dependencies=WRITE)
+async def audience_preview(
+    data: AudienceInput,
+    owner: MerchantOwner,
+    db: DB,
+    redis: Annotated[Redis, Depends(get_redis)],
+) -> AudiencePreview:
+    await limit_request(redis, "marketing-audience-preview", str(owner.profile.id), 30)
+    async with db.begin():
+        merchant = await lock_owner_merchant(db, merchant_scope(owner), owner.claims)
+        return await service.preview_filters(db, data, merchant)
+
+
+@owner_router.get("/notifications")
+async def notification_history(
+    filters: Annotated[NotificationFilters, Query()], owner: MerchantOwner, db: DB
+) -> PaginatedResponse[NotificationRow]:
+    async with db.begin():
+        merchant = await lock_owner_merchant(
+            db, merchant_scope(owner), owner.claims, operational=False
+        )
+        if filters.branch_id is not None:
+            await branch_for_merchant(db, merchant.id, filters.branch_id)
+        recipient = CampaignRecipient
+        query = (
+            select(
+                recipient.campaign_id,
+                recipient.customer_id,
+                Campaign.name,
+                Campaign.title,
+                Campaign.title_ar,
+                Campaign.title_en,
+                Customer.registration_branch_id.label("branch_id"),
+                recipient.google_status.label("status"),
+                recipient.attempt_count,
+                recipient.accepted_at,
+                recipient.updated_at,
+            )
+            .select_from(recipient)
+            .join(
+                Campaign,
+                (Campaign.id == recipient.campaign_id)
+                & (Campaign.merchant_id == recipient.merchant_id),
+            )
+            .join(
+                Customer,
+                (Customer.id == recipient.customer_id)
+                & (Customer.merchant_id == recipient.merchant_id),
+            )
+            .where(
+                recipient.merchant_id == merchant.id,
+                recipient.google_status.is_not(None),
+                *filters.date_predicates(recipient.updated_at),
+            )
+        )
+        if filters.branch_id is not None:
+            query = query.where(Customer.registration_branch_id == filters.branch_id)
+        if filters.status is not None:
+            query = query.where(recipient.google_status == filters.status)
+        if filters.campaign_id is not None:
+            query = query.where(recipient.campaign_id == filters.campaign_id)
+        if filters.customer_id is not None:
+            query = query.where(recipient.customer_id == filters.customer_id)
+        if filters.search:
+            query = query.where(
+                or_(
+                    Campaign.name.icontains(filters.search, autoescape=True),
+                    Campaign.title.icontains(filters.search, autoescape=True),
+                    Campaign.title_ar.icontains(filters.search, autoescape=True),
+                )
+            )
+        stamp = (
+            recipient.updated_at.asc()
+            if filters.sort_direction == "asc"
+            else recipient.updated_at.desc()
+        )
+        return await paginate(
+            db,
+            query.order_by(stamp, recipient.campaign_id, recipient.customer_id),
+            NotificationRow,
+            page=filters.page,
+            page_size=filters.page_size,
+            use_mappings=True,
+        )
+
+
+@owner_router.get("/campaigns/{campaign_id}/events")
+async def campaign_events(
+    campaign_id: UUID,
+    owner: MerchantOwner,
+    db: DB,
+    page: Page = 1,
+    page_size: PageSize = 20,
+) -> PaginatedResponse[CampaignEvent]:
+    async with db.begin():
+        merchant = await lock_owner_merchant(
+            db, merchant_scope(owner), owner.claims, operational=False
+        )
+        await service.scoped_campaign(db, merchant.id, campaign_id)
+        query = (
+            select(AuditLog.id, AuditLog.action, AuditLog.created_at)
+            .where(
+                AuditLog.merchant_id == merchant.id,
+                AuditLog.entity_type == "marketing_campaign",
+                AuditLog.entity_id == campaign_id,
+                ~AuditLog.action.startswith("marketing.support_"),
+            )
+            .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+        )
+        return await paginate(
+            db, query, CampaignEvent, page=page, page_size=page_size, use_mappings=True
+        )
+
+
 @owner_router.post("/campaigns", status_code=201, dependencies=WRITE)
-async def create_campaign(data: CampaignInput, owner: MerchantOwner, db: DB) -> CampaignDetail:
+async def create_campaign(
+    data: CampaignInput, owner: MerchantOwner, db: DB
+) -> CampaignDetail:
     async with db.begin():
         merchant = await lock_owner_merchant(db, merchant_scope(owner), owner.claims)
         return await service.create(db, merchant.id, owner.profile.id, data)
 
 
 @owner_router.get("/campaigns/{campaign_id}")
-async def own_campaign(campaign_id: UUID, owner: MerchantOwner, db: DB) -> CampaignDetail:
+async def own_campaign(
+    campaign_id: UUID, owner: MerchantOwner, db: DB
+) -> CampaignDetail:
     async with db.begin():
-        merchant = await lock_owner_merchant(db, merchant_scope(owner), owner.claims, operational=False)
-        return await service.detail(db, await service.scoped_campaign(db, merchant.id, campaign_id))
+        merchant = await lock_owner_merchant(
+            db, merchant_scope(owner), owner.claims, operational=False
+        )
+        return await service.detail(
+            db, await service.scoped_campaign(db, merchant.id, campaign_id)
+        )
 
 
 @owner_router.put("/campaigns/{campaign_id}", dependencies=WRITE)
-async def edit_campaign(campaign_id: UUID, data: CampaignEdit, owner: MerchantOwner, db: DB) -> CampaignDetail:
+async def edit_campaign(
+    campaign_id: UUID, data: CampaignEdit, owner: MerchantOwner, db: DB
+) -> CampaignDetail:
     async with db.begin():
         merchant = await lock_owner_merchant(db, merchant_scope(owner), owner.claims)
-        campaign = await service.scoped_campaign(db, merchant.id, campaign_id, lock=True)
+        campaign = await service.scoped_campaign(
+            db, merchant.id, campaign_id, lock=True
+        )
         return await service.edit(db, campaign, owner.profile.id, data)
 
 
 @owner_router.get("/campaigns/{campaign_id}/preview")
-async def campaign_preview(campaign_id: UUID, owner: MerchantOwner, db: DB) -> AudiencePreview:
+async def campaign_preview(
+    campaign_id: UUID, owner: MerchantOwner, db: DB
+) -> AudiencePreview:
     """Estimate current targeting without scheduling work or reserving allowance."""
     async with db.begin():
-        merchant = await lock_owner_merchant(db, merchant_scope(owner), owner.claims, operational=False)
+        merchant = await lock_owner_merchant(
+            db, merchant_scope(owner), owner.claims, operational=False
+        )
         campaign = await service.scoped_campaign(db, merchant.id, campaign_id)
         return await service.preview(db, campaign, merchant)
 
 
-@owner_router.post("/campaigns/{campaign_id}/submit", status_code=202, dependencies=WRITE)
-async def submit_campaign(campaign_id: UUID, data: SubmitCampaign, owner: MerchantOwner, db: DB) -> CampaignView:
+@owner_router.post(
+    "/campaigns/{campaign_id}/submit", status_code=202, dependencies=WRITE
+)
+async def submit_campaign(
+    campaign_id: UUID, data: SubmitCampaign, owner: MerchantOwner, db: DB
+) -> CampaignView:
     """Queue asynchronous execution. Omit scheduled_at to request immediate execution."""
     async with db.begin():
-        merchant = await lock_owner_merchant(db, merchant_scope(owner), owner.claims, exclusive=True)
-        campaign = await service.scoped_campaign(db, merchant.id, campaign_id, lock=True)
+        merchant = await lock_owner_merchant(
+            db, merchant_scope(owner), owner.claims, exclusive=True
+        )
+        campaign = await service.scoped_campaign(
+            db, merchant.id, campaign_id, lock=True
+        )
         return await service.submit(db, campaign, merchant, owner.profile.id, data)
 
 
 @owner_router.post("/campaigns/{campaign_id}/cancel", dependencies=WRITE)
-async def cancel_campaign(campaign_id: UUID, owner: MerchantOwner, db: DB) -> CampaignView:
+async def cancel_campaign(
+    campaign_id: UUID, owner: MerchantOwner, db: DB
+) -> CampaignView:
     async with db.begin():
         merchant = await lock_owner_merchant(db, merchant_scope(owner), owner.claims)
-        campaign = await service.scoped_campaign(db, merchant.id, campaign_id, lock=True)
+        campaign = await service.scoped_campaign(
+            db, merchant.id, campaign_id, lock=True
+        )
         return await service.cancel(db, campaign, owner.profile.id)
 
 
 async def _recipients(
-    db: AsyncSession, merchant_id: UUID, campaign_id: UUID, page: int, size: int,
+    db: AsyncSession,
+    merchant_id: UUID,
+    campaign_id: UUID,
+    page: int,
+    size: int,
 ) -> PaginatedResponse[RecipientView]:
-    query = select(CampaignRecipient).where(
-        CampaignRecipient.merchant_id == merchant_id, CampaignRecipient.campaign_id == campaign_id,
-    ).order_by(CampaignRecipient.customer_id)
+    query = (
+        select(CampaignRecipient)
+        .where(
+            CampaignRecipient.merchant_id == merchant_id,
+            CampaignRecipient.campaign_id == campaign_id,
+        )
+        .order_by(CampaignRecipient.customer_id)
+    )
     return await paginate(db, query, RecipientView, page=page, page_size=size)
 
 
 @owner_router.get("/campaigns/{campaign_id}/recipients")
 async def own_recipients(
-    campaign_id: UUID, owner: MerchantOwner, db: DB, page: Page = 1, page_size: PageSize = 20,
+    campaign_id: UUID,
+    owner: MerchantOwner,
+    db: DB,
+    page: Page = 1,
+    page_size: PageSize = 20,
 ) -> PaginatedResponse[RecipientView]:
     async with db.begin():
-        merchant = await lock_owner_merchant(db, merchant_scope(owner), owner.claims, operational=False)
+        merchant = await lock_owner_merchant(
+            db, merchant_scope(owner), owner.claims, operational=False
+        )
         await service.scoped_campaign(db, merchant.id, campaign_id)
         return await _recipients(db, merchant.id, campaign_id, page, page_size)
 
 
-async def _support(db: AsyncSession, merchant_id: UUID, admin: UserSession, *, write: bool = False) -> Merchant:
+async def _support(
+    db: AsyncSession, merchant_id: UUID, admin: UserSession, *, write: bool = False
+) -> Merchant:
     await lock_role_session(db, admin.claims, RoleName.SUPER_ADMIN)
     return await lock_merchant(db, merchant_id, exclusive=write, active_only=False)
 
 
 @support_router.get("/policy")
-async def support_policy(merchant_id: UUID, admin: PlatformAdmin, db: DB) -> MarketingPolicy:
+async def support_policy(
+    merchant_id: UUID, admin: PlatformAdmin, db: DB
+) -> MarketingPolicy:
     async with db.begin():
         merchant = await _support(db, merchant_id, admin)
         result = await service.policy(db, merchant)
-        record(db, actor_user_id=admin.profile.id, merchant_id=merchant_id, branch_id=None,
-               action="marketing.support_policy", entity_type="merchant", entity_id=merchant_id, details={})
+        record(
+            db,
+            actor_user_id=admin.profile.id,
+            merchant_id=merchant_id,
+            branch_id=None,
+            action="marketing.support_policy",
+            entity_type="merchant",
+            entity_id=merchant_id,
+            details={},
+        )
         return result
 
 
 @support_router.patch("/policy", dependencies=WRITE)
-async def update_policy(merchant_id: UUID, data: PolicyPatch, admin: PlatformAdmin, db: DB) -> MarketingPolicy:
+async def update_policy(
+    merchant_id: UUID, data: PolicyPatch, admin: PlatformAdmin, db: DB
+) -> MarketingPolicy:
     async with db.begin():
         merchant = await _support(db, merchant_id, admin, write=True)
         return await service.change_policy(db, merchant, admin.profile.id, data)
 
 
 @support_router.get("/campaigns")
-async def support_history(merchant_id: UUID, admin: PlatformAdmin, db: DB, filters: Filters) -> PaginatedResponse[CampaignView]:
+async def support_history(
+    merchant_id: UUID, admin: PlatformAdmin, db: DB, filters: Filters
+) -> PaginatedResponse[CampaignView]:
     async with db.begin():
         await _support(db, merchant_id, admin)
         page = await service.history(db, merchant_id, filters)
-        record(db, actor_user_id=admin.profile.id, merchant_id=merchant_id, branch_id=None,
-               action="marketing.support_history", entity_type="merchant", entity_id=merchant_id, details={})
+        record(
+            db,
+            actor_user_id=admin.profile.id,
+            merchant_id=merchant_id,
+            branch_id=None,
+            action="marketing.support_history",
+            entity_type="merchant",
+            entity_id=merchant_id,
+            details={},
+        )
         return page
 
 
 @support_router.get("/campaigns/{campaign_id}")
-async def support_campaign(merchant_id: UUID, campaign_id: UUID, admin: PlatformAdmin, db: DB) -> CampaignDetail:
+async def support_campaign(
+    merchant_id: UUID, campaign_id: UUID, admin: PlatformAdmin, db: DB
+) -> CampaignDetail:
     async with db.begin():
         await _support(db, merchant_id, admin)
         campaign = await service.scoped_campaign(db, merchant_id, campaign_id)
@@ -152,7 +367,12 @@ async def support_campaign(merchant_id: UUID, campaign_id: UUID, admin: Platform
 
 @support_router.get("/campaigns/{campaign_id}/recipients")
 async def support_recipients(
-    merchant_id: UUID, campaign_id: UUID, admin: PlatformAdmin, db: DB, page: Page = 1, page_size: PageSize = 20,
+    merchant_id: UUID,
+    campaign_id: UUID,
+    admin: PlatformAdmin,
+    db: DB,
+    page: Page = 1,
+    page_size: PageSize = 20,
 ) -> PaginatedResponse[RecipientView]:
     async with db.begin():
         await _support(db, merchant_id, admin)

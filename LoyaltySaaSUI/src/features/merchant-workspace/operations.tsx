@@ -7,6 +7,9 @@ import { AsyncContent } from '@/components/shared/async-content'
 import { LoadingButton } from '@/components/shared/loading-button'
 import { TextField } from '@/components/shared/text-field'
 import { Button } from '@/components/ui/button'
+import { useIdentity } from '@/features/auth/context'
+import type { PageResult } from '@/components/shared/data-table'
+import { staffCan } from './staff-access'
 import { FormFailure } from '@/features/auth/form-controls'
 import { accountFields } from '@/features/auth/profile-schema'
 import { dateValue } from '@/features/dashboard/period'
@@ -35,13 +38,14 @@ const registration = z.object({
   date_of_birth: z.string().check(
     z.refine(
       (value) =>
-        Number.isFinite(dateValue(value)) &&
-        value >= '0001-01-01' &&
-        value <=
-          new Intl.DateTimeFormat('sv-SE', {
-            timeZone: businessTimeZone,
-            dateStyle: 'short',
-          }).format(new Date()),
+        !value ||
+        (Number.isFinite(dateValue(value)) &&
+          value >= '0001-01-01' &&
+          value <=
+            new Intl.DateTimeFormat('sv-SE', {
+              timeZone: businessTimeZone,
+              dateStyle: 'short',
+            }).format(new Date())),
       'monitor.birthDateInvalid',
     ),
   ),
@@ -62,6 +66,9 @@ export default function Operations({
 }) {
   const { t } = useTranslation()
   const api = useOwnerApi()
+  const identity = useIdentity()
+  const earn = staffCan(identity, 'earn')
+  const redeem = staffCan(identity, 'redeem')
   const cache = useQueryClient()
   const title = useId()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -129,7 +136,13 @@ export default function Operations({
             success={success}
           />
         ) : !customer ? (
-          <Lookup request={api.request} run={run} pending={pending} onCustomer={setCustomer} />
+          <Lookup
+            redeemOnly={!earn}
+            request={api.request}
+            run={run}
+            pending={pending}
+            onCustomer={setCustomer}
+          />
         ) : (
           <>
             <p className="font-semibold">
@@ -137,13 +150,15 @@ export default function Operations({
             </p>
             {mode === 'scan' && (
               <div className="flex flex-wrap gap-2">
-                <Button onClick={() => setMode('earn')}>{t('owner.action.earn')}</Button>
-                <Button variant="outline" onClick={() => setMode('redeem')}>
-                  {t('owner.action.redeem')}
-                </Button>
+                {earn && <Button onClick={() => setMode('earn')}>{t('owner.action.earn')}</Button>}
+                {redeem && (
+                  <Button variant="outline" onClick={() => setMode('redeem')}>
+                    {t('owner.action.redeem')}
+                  </Button>
+                )}
               </div>
             )}
-            {mode === 'earn' && (
+            {mode === 'earn' && earn && (
               <Earn
                 customer={customer}
                 branchId={branchId}
@@ -153,7 +168,7 @@ export default function Operations({
                 success={success}
               />
             )}
-            {mode === 'redeem' && (
+            {mode === 'redeem' && redeem && (
               <Redeem
                 rewardId={rewardId}
                 customer={customer}
@@ -181,13 +196,15 @@ export default function Operations({
   )
 }
 
-function Lookup({
+export function Lookup({
   request,
+  redeemOnly = false,
   run,
   pending,
   onCustomer,
 }: {
   request: Request
+  redeemOnly?: boolean
   run: Run
   pending: boolean
   onCustomer: (customer: Customer) => void
@@ -209,12 +226,19 @@ function Lookup({
       noValidate
       onSubmit={form.handleSubmit(({ loyalty_code }) =>
         run(async () => {
-          onCustomer(
-            await request<Customer>('/my/loyalty/customer-lookup', {
-              method: 'POST',
-              data: { loyalty_code: loyalty_code.trim().toLowerCase() },
-            }),
-          )
+          const data = { loyalty_code: loyalty_code.trim().toLowerCase() }
+          if (!redeemOnly) {
+            onCustomer(
+              await request<Customer>('/my/loyalty/customer-lookup', { method: 'POST', data }),
+            )
+            return
+          }
+          const result = await request<PageResult<Customer>>('/my/rewards/customer-lookup', {
+            method: 'POST',
+            data: { ...data, page_size: 1 },
+          })
+          if (!result.items[0]) throw new ApiError('http', 'api.notFound', { status: 404 })
+          onCustomer(result.items[0])
         }),
       )}
     >
@@ -266,7 +290,11 @@ function Register({
           try {
             await request('/my/customers', {
               method: 'POST',
-              data: { ...data, registration_branch_id: branchId },
+              data: {
+                ...data,
+                date_of_birth: data.date_of_birth || undefined,
+                registration_branch_id: branchId,
+              },
             })
           } catch (failure) {
             if (
@@ -299,7 +327,6 @@ function Register({
       />
       <TextField
         field={form.register('date_of_birth')}
-        required
         type="date"
         dir="ltr"
         label={t('monitor.birthDate')}

@@ -26,7 +26,8 @@ pytestmark = pytest.mark.asyncio
 async def client():
     async with app.router.lifespan_context(app):
         async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://localhost",
+            transport=ASGITransport(app=app),
+            base_url="http://localhost",
             headers={"Origin": settings.cors_origins[0]},
         ) as api:
             yield api
@@ -48,30 +49,49 @@ async def test_routes_request_ids_and_error_contract(client):
     assert schemes["AccessCookie"]["name"] == "access_token"
     assert schemes["RefreshCookie"]["name"] == "refresh_token"
     assert spec["paths"]["/api/v1/auth/me"]["get"]["security"] == [{"AccessCookie": []}]
-    assert spec["paths"]["/api/v1/auth/refresh"]["post"]["security"] == [{"RefreshCookie": []}]
+    assert spec["paths"]["/api/v1/auth/refresh"]["post"]["security"] == [
+        {"RefreshCookie": []}
+    ]
     assert {} in spec["paths"]["/api/v1/auth/logout"]["post"]["security"]
 
 
 async def test_redacts_sensitive_validation_inputs(client):
-    response = await client.post("/api/v1/auth/login", json={
-        "username": "valid", "password": ["sensitive-input"], "sensitive-field-name": "sensitive-value",
-    })
+    response = await client.post(
+        "/api/v1/auth/login",
+        json={
+            "username": "valid",
+            "password": ["sensitive-input"],
+            "sensitive-field-name": "sensitive-value",
+        },
+    )
     assert response.status_code == 422
     assert "sensitive" not in response.text
-    assert all(set(error) == {"loc", "msg", "type"} for error in response.json()["detail"])
+    assert all(
+        set(error) == {"loc", "msg", "type"} for error in response.json()["detail"]
+    )
 
 
 async def test_redacts_invalid_working_hours_keys_from_all_error_locations(client):
     app.dependency_overrides[get_active_user] = lambda: SimpleNamespace(
         profile=SimpleNamespace(role=RoleName.SUPER_ADMIN),
     )
-    response = await client.post("/api/v1/merchants/2265e5e2-4508-4a18-a39e-8b8e8deeb761/branches", json={
-        "name_ar": "اسم تجريبي", "name_en": "Test branch", "address_ar": "شارع الاختبار", "address_en": "Test address",
-        "working_hours": {"private-calendar-key": [{"opens": "invalid", "closes": "18:00"}]},
-    })
+    response = await client.post(
+        "/api/v1/merchants/2265e5e2-4508-4a18-a39e-8b8e8deeb761/branches",
+        json={
+            "name_ar": "اسم تجريبي",
+            "name_en": "Test branch",
+            "address_ar": "شارع الاختبار",
+            "address_en": "Test address",
+            "working_hours": {
+                "private-calendar-key": [{"opens": "invalid", "closes": "18:00"}]
+            },
+        },
+    )
     assert response.status_code == 422
     assert "private-calendar-key" not in response.text
-    assert all(error["loc"] == ["body", "working_hours"] for error in response.json()["detail"])
+    assert all(
+        error["loc"] == ["body", "working_hours"] for error in response.json()["detail"]
+    )
 
 
 async def test_unexpected_errors_are_sanitized(client):
@@ -82,8 +102,10 @@ async def test_unexpected_errors_are_sanitized(client):
     response = await client.get("/health/ready")
     assert response.status_code == 500
     assert response.json() == {
-        "detail": "An unexpected error occurred.", "message": "An unexpected error occurred.",
-        "code": "INTERNAL_SERVER_ERROR", "request_id": response.headers["x-request-id"],
+        "detail": "An unexpected error occurred.",
+        "message": "An unexpected error occurred.",
+        "code": "INTERNAL_SERVER_ERROR",
+        "request_id": response.headers["x-request-id"],
     }
     assert "X-Request-ID" in response.headers
 
@@ -97,10 +119,12 @@ async def test_lifespan_sanitizes_background_failures_and_restores_handler(monke
     previous = loop.get_exception_handler()
     async with app.router.lifespan_context(app):
         assert loop.get_exception_handler() is log_async_failure
-        loop.call_exception_handler({
-            "message": "private-background-message",
-            "exception": OSError("private-connection-detail"),
-        })
+        loop.call_exception_handler(
+            {
+                "message": "private-background-message",
+                "exception": OSError("private-connection-detail"),
+            }
+        )
     assert loop.get_exception_handler() is previous
     assert "async_operation_failed" in output.getvalue()
     assert "private-" not in output.getvalue()
@@ -110,7 +134,13 @@ async def test_validation_and_body_limit(client):
     app.dependency_overrides[get_active_user] = lambda: SimpleNamespace(
         profile=SimpleNamespace(role=RoleName.SUPER_ADMIN),
     )
-    for query in ("page=0", "page_size=101", "sort_by=password_hash", "unknown=value", "search=%00"):
+    for query in (
+        "page=0",
+        "page_size=101",
+        "sort_by=password_hash",
+        "unknown=value",
+        "search=%00",
+    ):
         assert (await client.get(f"/api/v1/merchant-owners?{query}")).status_code == 422
     response = await client.post("/api/v1/auth/login", content=b"x" * 65537)
     assert response.status_code == 413
@@ -121,7 +151,9 @@ async def test_validation_and_body_limit(client):
         yield b" " * 32768 + b"]"
 
     response = await client.post(
-        "/api/v1/auth/login", content=oversized_body(), headers={"Content-Type": "application/json"},
+        "/api/v1/auth/login",
+        content=oversized_body(),
+        headers={"Content-Type": "application/json"},
     )
     assert response.status_code == 413
 
@@ -130,11 +162,15 @@ async def test_login_returns_503_when_redis_cannot_enforce_limits(client):
     redis = AsyncMock()
     redis.eval.side_effect = RedisConnectionError("private-redis-detail")
     app.dependency_overrides[get_redis] = lambda: redis
-    response = await client.post("/api/v1/auth/login", json={"username": "member", "password": "valid format"})
+    response = await client.post(
+        "/api/v1/auth/login", json={"username": "member", "password": "valid format"}
+    )
     assert response.status_code == 503
     assert response.json() == {
-        "detail": "Login is temporarily unavailable.", "message": "Login is temporarily unavailable.",
-        "code": "SERVICE_UNAVAILABLE", "request_id": response.headers["x-request-id"],
+        "detail": "Login is temporarily unavailable.",
+        "message": "Login is temporarily unavailable.",
+        "code": "SERVICE_UNAVAILABLE",
+        "request_id": response.headers["x-request-id"],
     }
 
 
@@ -144,7 +180,9 @@ async def test_readiness_failures(client, failure):
     db.begin = MagicMock()
     redis = AsyncMock()
     if failure == "db":
-        db.execute.side_effect = OperationalError(None, None, OSError("private-connection-detail"))
+        db.execute.side_effect = OperationalError(
+            None, None, OSError("private-connection-detail")
+        )
     elif failure == "redis":
         redis.ping.side_effect = RedisConnectionError("private-connection-detail")
     app.dependency_overrides[get_db] = lambda: db

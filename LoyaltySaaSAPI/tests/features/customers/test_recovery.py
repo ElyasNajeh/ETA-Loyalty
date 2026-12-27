@@ -20,15 +20,23 @@ CONSUME = "/api/v1/public/customers/recovery/consume"
 
 
 async def register(client, branch_id, phone="0599123456"):
-    response = await client.post(STAFF, json={
-        "full_name": "Recovery Customer", "date_of_birth": "1990-02-28", "phone": phone, "registration_branch_id": str(branch_id),
-    })
+    response = await client.post(
+        STAFF,
+        json={
+            "full_name": "Recovery Customer",
+            "date_of_birth": "1990-02-28",
+            "phone": phone,
+            "registration_branch_id": str(branch_id),
+        },
+    )
     assert response.status_code == 201, response.text
     return f"{STAFF}/{response.json()['id']}", UUID(response.json()["id"])
 
 
 async def issue(client, customer_path):
-    response = await client.post(f"{customer_path}/recovery-links", json={"identity_verified": True})
+    response = await client.post(
+        f"{customer_path}/recovery-links", json={"identity_verified": True}
+    )
     assert response.status_code == 201, response.text
     assert response.headers["cache-control"] == "no-store"
     url = response.json()["recovery_url"]
@@ -36,7 +44,9 @@ async def issue(client, customer_path):
     return url.split("#token=")[1]
 
 
-async def test_recovery_reissue_expiration_concurrent_use_and_replay(browser, factory, make_tenant, make_user, login):
+async def test_recovery_reissue_expiration_concurrent_use_and_replay(
+    browser, factory, make_tenant, make_user, login
+):
     tenant, other = await make_tenant(), await make_tenant()
     merchant, branches = tenant
     foreign, _ = other
@@ -46,34 +56,81 @@ async def test_recovery_reissue_expiration_concurrent_use_and_replay(browser, fa
         path, customer_id = await register(staff, branches[0].id)
         expired = await issue(staff, path)
         async with factory.begin() as db:
-            await db.execute(update(CustomerRecoveryToken).where(CustomerRecoveryToken.token_hash == hash_token(expired)).values(
-                created_at=func.now() - timedelta(hours=2), expires_at=func.now() - timedelta(hours=1),
-            ))
+            await db.execute(
+                update(CustomerRecoveryToken)
+                .where(CustomerRecoveryToken.token_hash == hash_token(expired))
+                .values(
+                    created_at=func.now() - timedelta(hours=2),
+                    expires_at=func.now() - timedelta(hours=1),
+                )
+            )
         assert (await first.post(CONSUME, json={"token": expired})).status_code == 401
         replaced = await issue(staff, path)
         valid = await issue(staff, path)
         assert (await first.post(CONSUME, json={"token": replaced})).status_code == 401
-        assert (await first.post(CONSUME, json={"token": valid, "merchant_id": str(foreign.id)})).status_code == 422
-        outcomes = await asyncio.gather(*[device.post(CONSUME, json={"token": valid}) for device in (first, second)])
+        assert (
+            await first.post(
+                CONSUME, json={"token": valid, "merchant_id": str(foreign.id)}
+            )
+        ).status_code == 422
+        outcomes = await asyncio.gather(
+            *[device.post(CONSUME, json={"token": valid}) for device in (first, second)]
+        )
         assert sorted(response.status_code for response in outcomes) == [204, 401]
         success = next(response for response in outcomes if response.status_code == 204)
         assert success.content == b"" and "HttpOnly" in success.headers["set-cookie"]
         assert (await second.post(CONSUME, json={"token": valid})).status_code == 401
         async with factory() as db:
-            assert await resolve_customer_proof(db, success.cookies[PROOF_COOKIE], merchant.id) == customer_id
-            assert await resolve_customer_proof(db, success.cookies[PROOF_COOKIE], foreign.id) is None
-            events = list(await db.scalars(select(AuditLog).where(AuditLog.entity_id == customer_id)))
-            stored = list(await db.scalars(select(CustomerRecoveryToken).where(CustomerRecoveryToken.customer_id == customer_id)))
-        assert {row.token_hash for row in stored} == {hash_token(token) for token in (expired, replaced, valid)}
+            assert (
+                await resolve_customer_proof(
+                    db, success.cookies[PROOF_COOKIE], merchant.id
+                )
+                == customer_id
+            )
+            assert (
+                await resolve_customer_proof(
+                    db, success.cookies[PROOF_COOKIE], foreign.id
+                )
+                is None
+            )
+            events = list(
+                await db.scalars(
+                    select(AuditLog).where(AuditLog.entity_id == customer_id)
+                )
+            )
+            stored = list(
+                await db.scalars(
+                    select(CustomerRecoveryToken).where(
+                        CustomerRecoveryToken.customer_id == customer_id
+                    )
+                )
+            )
+        assert {row.token_hash for row in stored} == {
+            hash_token(token) for token in (expired, replaced, valid)
+        }
         assert sum(row.used_at is not None for row in stored) == 1
         assert sum(row.revoked_at is not None for row in stored) == 2
-        consumed = next(event for event in events if event.action == "customer.recovery_consumed")
-        assert consumed.actor_user_id is None and consumed.details["issued_by"] == str(owner.id)
-        assert any(event.action == "customer.recovery_revoked" and event.actor_user_id == owner.id for event in events)
-        assert not any(token in str(event.details) for token in (expired, replaced, valid) for event in events)
+        consumed = next(
+            event for event in events if event.action == "customer.recovery_consumed"
+        )
+        assert consumed.actor_user_id is None and consumed.details["issued_by"] == str(
+            owner.id
+        )
+        assert any(
+            event.action == "customer.recovery_revoked"
+            and event.actor_user_id == owner.id
+            for event in events
+        )
+        assert not any(
+            token in str(event.details)
+            for token in (expired, replaced, valid)
+            for event in events
+        )
 
 
-async def test_phone_change_and_deactivation_revoke_tokens_with_protected_audit(browser, factory, make_tenant, make_user, login):
+async def test_phone_change_and_deactivation_revoke_tokens_with_protected_audit(
+    browser, factory, make_tenant, make_user, login
+):
     tenant = await make_tenant()
     merchant, branches = tenant
     owner = await make_user("owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
@@ -82,32 +139,58 @@ async def test_phone_change_and_deactivation_revoke_tokens_with_protected_audit(
         path, customer_id = await register(staff, branches[0].id)
         await register(staff, branches[1].id, "+12025550143")
         original_token = await issue(staff, path)
-        assert (await staff.patch(path, json={"phone": "+1 202-555-0143"})).status_code == 409
+        assert (
+            await staff.patch(path, json={"phone": "+1 202-555-0143"})
+        ).status_code == 409
         changed = await staff.patch(path, json={"phone": "0598 123 456"})
         assert changed.status_code == 200
-        assert changed.json()["id"] == str(customer_id) and changed.json()["registration_branch_id"] == str(branches[0].id)
-        assert (await public.post(CONSUME, json={"token": original_token})).status_code == 401
+        assert changed.json()["id"] == str(customer_id) and changed.json()[
+            "registration_branch_id"
+        ] == str(branches[0].id)
+        assert (
+            await public.post(CONSUME, json={"token": original_token})
+        ).status_code == 401
         before_deactivation = await issue(staff, path)
-        assert (await staff.put(f"{path}/status", json={"is_active": False})).json()["is_active"] is False
-        assert (await staff.post(f"{path}/recovery-links", json={"identity_verified": True})).status_code == 404
+        assert (await staff.put(f"{path}/status", json={"is_active": False})).json()[
+            "is_active"
+        ] is False
+        assert (
+            await staff.post(f"{path}/recovery-links", json={"identity_verified": True})
+        ).status_code == 404
         assert (await staff.get(path)).status_code == 200
-        assert (await staff.put(f"{path}/status", json={"is_active": True})).json()["is_active"] is True
-        assert (await public.post(CONSUME, json={"token": before_deactivation})).status_code == 401
-        assert (await public.post(CONSUME, json={"token": await issue(staff, path)})).status_code == 204
+        assert (await staff.put(f"{path}/status", json={"is_active": True})).json()[
+            "is_active"
+        ] is True
+        assert (
+            await public.post(CONSUME, json={"token": before_deactivation})
+        ).status_code == 401
+        assert (
+            await public.post(CONSUME, json={"token": await issue(staff, path)})
+        ).status_code == 204
     async with factory() as db:
-        event = await db.scalar(select(AuditLog).where(AuditLog.action == "customer.phone_changed"))
+        event = await db.scalar(
+            select(AuditLog).where(AuditLog.action == "customer.phone_changed")
+        )
         assert event.details == {}
-        assert event.actor_user_id == owner.id and event.merchant_id == merchant.id and event.entity_id == customer_id
+        assert (
+            event.actor_user_id == owner.id
+            and event.merchant_id == merchant.id
+            and event.entity_id == customer_id
+        )
         assert event.created_at.tzinfo is not None
     for operation in (
-        "UPDATE audit_logs SET action = 'tampered'", "DELETE FROM audit_logs", "TRUNCATE audit_logs",
+        "UPDATE audit_logs SET action = 'tampered'",
+        "DELETE FROM audit_logs",
+        "TRUNCATE audit_logs",
     ):
         with pytest.raises(IntegrityError, match="Audit events are append-only"):
             async with factory.begin() as db:
                 await db.execute(text(operation))
 
 
-async def test_phone_change_audit_failure_rolls_back_revocation_and_phone(browser, factory, make_tenant, make_user, login, monkeypatch):
+async def test_phone_change_audit_failure_rolls_back_revocation_and_phone(
+    browser, factory, make_tenant, make_user, login, monkeypatch
+):
     tenant = await make_tenant()
     _, branches = tenant
     await make_user("owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
@@ -129,12 +212,20 @@ async def test_phone_change_audit_failure_rolls_back_revocation_and_phone(browse
     async with factory() as db:
         customer = await db.get(Customer, customer_id)
         assert customer.phone == "+970599123456"
-        row = await db.scalar(select(CustomerRecoveryToken).where(CustomerRecoveryToken.token_hash == hash_token(token)))
+        row = await db.scalar(
+            select(CustomerRecoveryToken).where(
+                CustomerRecoveryToken.token_hash == hash_token(token)
+            )
+        )
         assert row.revoked_at is None
-        assert not await db.scalar(select(AuditLog.id).where(AuditLog.action == "customer.phone_changed"))
+        assert not await db.scalar(
+            select(AuditLog.id).where(AuditLog.action == "customer.phone_changed")
+        )
 
 
-async def test_deactivation_winning_customer_lock_blocks_redemption(browser, make_tenant, make_user, login, monkeypatch):
+async def test_deactivation_winning_customer_lock_blocks_redemption(
+    browser, make_tenant, make_user, login, monkeypatch
+):
     tenant = await make_tenant()
     _, branches = tenant
     await make_user("owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
@@ -157,10 +248,14 @@ async def test_deactivation_winning_customer_lock_blocks_redemption(browser, mak
         monkeypatch.setattr(service, "revoke_recovery_tokens", pause_status)
         monkeypatch.setattr(recovery, "scoped_customer", observe_redeem)
         async with asyncio.TaskGroup() as tasks:
-            disabled = tasks.create_task(owner.put(f"{path}/status", json={"is_active": False}))
+            disabled = tasks.create_task(
+                owner.put(f"{path}/status", json={"is_active": False})
+            )
             try:
                 await asyncio.wait_for(changing.wait(), timeout=5)
-                redeem = tasks.create_task(customer.post(CONSUME, json={"token": token}))
+                redeem = tasks.create_task(
+                    customer.post(CONSUME, json={"token": token})
+                )
                 await asyncio.wait_for(redeeming.wait(), timeout=5)
                 assert not redeem.done()
             finally:
@@ -169,7 +264,9 @@ async def test_deactivation_winning_customer_lock_blocks_redemption(browser, mak
         assert redeem.result().status_code == 401
 
 
-async def test_recovery_rate_limit_and_inactive_merchant(browser, make_tenant, make_user, login, monkeypatch):
+async def test_recovery_rate_limit_and_inactive_merchant(
+    browser, make_tenant, make_user, login, monkeypatch
+):
     tenant = await make_tenant()
     merchant, branches = tenant
     await make_user("owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
@@ -180,9 +277,15 @@ async def test_recovery_rate_limit_and_inactive_merchant(browser, make_tenant, m
         assert (await login(admin, "platform")).status_code == 200
         path, _ = await register(owner, branches[0].id)
         token = await issue(owner, path)
-        assert (await admin.put(f"/api/v1/merchants/{merchant.id}/status", json={"is_active": False})).status_code == 200
+        assert (
+            await admin.put(
+                f"/api/v1/merchants/{merchant.id}/status", json={"is_active": False}
+            )
+        ).status_code == 200
         assert (await public.post(CONSUME, json={"token": token})).status_code == 401
         assert (await owner.get(path)).status_code == 401
         guessed = await public.post(CONSUME, json={"token": token_urlsafe(32)})
         assert guessed.status_code == 401
-        assert (await public.post(CONSUME, json={"token": token_urlsafe(32)})).status_code == 429
+        assert (
+            await public.post(CONSUME, json={"token": token_urlsafe(32)})
+        ).status_code == 429

@@ -18,17 +18,23 @@ async def test_worker_recovers_from_claim_database_failure(factory, monkeypatch)
         nonlocal attempts
         attempts += 1
         if attempts == 1:
-            raise OperationalError("synthetic statement", {}, RuntimeError("synthetic connection error"))
+            raise OperationalError(
+                "synthetic statement", {}, RuntimeError("synthetic connection error")
+            )
         result = await claim(db, google=google)
         stop.set()
         return result
 
     def unexpected_provider_request(request):
-        pytest.fail(f"The empty queue attempted a provider request at {request.url.host}.")
+        pytest.fail(
+            f"The empty queue attempted a provider request at {request.url.host}."
+        )
 
     monkeypatch.setattr(worker, "SessionLocal", factory)
     monkeypatch.setattr(worker, "_claim_jobs", transient_failure)
-    async with httpx.AsyncClient(transport=httpx.MockTransport(unexpected_provider_request)) as client:
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(unexpected_provider_request)
+    ) as client:
         async with asyncio.timeout(8):
             await worker.run_worker(client, stop)
     assert attempts == 2

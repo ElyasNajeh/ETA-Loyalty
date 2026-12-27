@@ -12,7 +12,11 @@ from app.features.auth import rate_limit
 async def test_redis_limits_and_expiration(redis, monkeypatch, dimension):
     assert await redis.ping()
     for axis in ("IP", "ACCOUNT"):
-        monkeypatch.setattr(settings, f"LOGIN_{axis}_MAX_ATTEMPTS", 1 if axis.lower() == dimension else 10)
+        monkeypatch.setattr(
+            settings,
+            f"LOGIN_{axis}_MAX_ATTEMPTS",
+            1 if axis.lower() == dimension else 10,
+        )
         monkeypatch.setattr(settings, f"LOGIN_{axis}_BLOCK_SECONDS", 1)
     from fastapi import HTTPException
 

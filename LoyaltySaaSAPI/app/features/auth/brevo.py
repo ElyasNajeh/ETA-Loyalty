@@ -25,9 +25,11 @@ _COPY = {
 
 
 def configured() -> bool:
-    return bool(settings.BREVO_API_KEY and settings.BREVO_SENDER_EMAIL and (
-        settings.BREVO_LOGO_URL or settings.APP_ENV != "production"
-    ))
+    return bool(
+        settings.BREVO_API_KEY
+        and settings.BREVO_SENDER_EMAIL
+        and (settings.BREVO_LOGO_URL or settings.APP_ENV != "production")
+    )
 
 
 def verification_message(email: str, code: str, language: Literal["ar", "en"]) -> dict:
@@ -36,7 +38,8 @@ def verification_message(email: str, code: str, language: Literal["ar", "en"]) -
     logo = (
         f'<img src="{escape(settings.BREVO_LOGO_URL, quote=True)}" alt="ETA Technology" '
         'width="64" height="64" style="display:block;border:0;border-radius:12px;margin:0 0 14px">'
-        if settings.BREVO_LOGO_URL else ""
+        if settings.BREVO_LOGO_URL
+        else ""
     )
     code = escape(code)
     html = f'''<!doctype html><html lang="{language}" dir="{direction}"><head>
@@ -56,21 +59,33 @@ font-family:monospace;font-size:30px;font-weight:bold;letter-spacing:.2em;border
 <tr><td align="center" dir="ltr" style="border-top:1px solid #dce4ee;padding:16px;color:#475569;font-size:13px">
 ETA Technology · LoyaltySaaS</td></tr></table></td></tr></table></body></html>'''
     return {
-        "sender": {"email": settings.BREVO_SENDER_EMAIL, "name": settings.BREVO_SENDER_NAME},
-        "to": [{"email": email}], "subject": heading, "htmlContent": html,
+        "sender": {
+            "email": settings.BREVO_SENDER_EMAIL,
+            "name": settings.BREVO_SENDER_NAME,
+        },
+        "to": [{"email": email}],
+        "subject": heading,
+        "htmlContent": html,
         "textContent": f"ETA Technology\n\n{heading}\n\n{instructions}\n\n{code}\n\n{security}\n{ignore}\n\nETA Technology · LoyaltySaaS",
     }
 
 
-async def send_code(client: httpx.AsyncClient, email: str, code: str, language: Literal["ar", "en"]) -> Delivery:
+async def send_code(
+    client: httpx.AsyncClient, email: str, code: str, language: Literal["ar", "en"]
+) -> Delivery:
     key = settings.BREVO_API_KEY
     if not key or not configured():
         return "rejected"
     try:
-        async with timeout(7), client.stream(
-            "POST", BREVO_EMAIL_URL, headers={"api-key": key.get_secret_value()},
-            json=verification_message(email, code, language),
-        ) as response:
+        async with (
+            timeout(7),
+            client.stream(
+                "POST",
+                BREVO_EMAIL_URL,
+                headers={"api-key": key.get_secret_value()},
+                json=verification_message(email, code, language),
+            ) as response,
+        ):
             if response.status_code == 201:
                 return "accepted"
             return "uncertain" if response.status_code >= 500 else "rejected"

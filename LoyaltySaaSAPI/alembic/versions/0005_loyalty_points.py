@@ -17,7 +17,9 @@ def upgrade() -> None:
             ADD CONSTRAINT uq_customers_merchant_id_id UNIQUE (merchant_id, id),
             ADD COLUMN loyalty_code VARCHAR(32)
     """)
-    op.execute("UPDATE customers SET loyalty_code = replace(gen_random_uuid()::text, '-', '')")
+    op.execute(
+        "UPDATE customers SET loyalty_code = replace(gen_random_uuid()::text, '-', '')"
+    )
     op.execute("""
         ALTER TABLE customers ALTER COLUMN loyalty_code SET NOT NULL,
             ALTER COLUMN loyalty_code SET DEFAULT replace(gen_random_uuid()::text, '-', ''),
@@ -38,7 +40,9 @@ def upgrade() -> None:
         CREATE TRIGGER customers_keep_loyalty_code BEFORE UPDATE OF loyalty_code ON customers
         FOR EACH ROW EXECUTE FUNCTION loyalty_keep_customer_code()
     """)
-    op.execute("CREATE TYPE loyalty_earning_mode AS ENUM ('PURCHASE_BASED', 'VISIT_BASED', 'MANUAL')")
+    op.execute(
+        "CREATE TYPE loyalty_earning_mode AS ENUM ('PURCHASE_BASED', 'VISIT_BASED', 'MANUAL')"
+    )
     op.execute("CREATE TYPE loyalty_rounding_mode AS ENUM ('FLOOR', 'ROUND', 'CEIL')")
     op.execute("CREATE TYPE loyalty_transaction_type AS ENUM ('EARN', 'REVERSAL')")
     op.execute("""
@@ -118,10 +122,21 @@ def upgrade() -> None:
             )
         )
     """)
-    op.create_index("ix_loyalty_transactions_merchant_created", "loyalty_transactions", ["merchant_id", "created_at", "id"])
-    for name, column in (("customer", "customer_id"), ("branch", "branch_id"), ("type", "transaction_type")):
-        op.create_index(f"ix_loyalty_transactions_{name}_created", "loyalty_transactions",
-                        ["merchant_id", column, "created_at", "id"])
+    op.create_index(
+        "ix_loyalty_transactions_merchant_created",
+        "loyalty_transactions",
+        ["merchant_id", "created_at", "id"],
+    )
+    for name, column in (
+        ("customer", "customer_id"),
+        ("branch", "branch_id"),
+        ("type", "transaction_type"),
+    ):
+        op.create_index(
+            f"ix_loyalty_transactions_{name}_created",
+            "loyalty_transactions",
+            ["merchant_id", column, "created_at", "id"],
+        )
     op.execute("""
         CREATE FUNCTION loyalty_validate_reversal() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
@@ -155,7 +170,11 @@ def upgrade() -> None:
         FOR EACH STATEMENT EXECUTE FUNCTION loyalty_keep_transaction()
     """)
     op.drop_constraint("ck_permissions_code", "permissions", type_="check")
-    op.create_check_constraint("ck_permissions_code", "permissions", "code ~ '^[a-z][a-z0-9_]*([.][a-z][a-z0-9_]*)+$'")
+    op.create_check_constraint(
+        "ck_permissions_code",
+        "permissions",
+        "code ~ '^[a-z][a-z0-9_]*([.][a-z][a-z0-9_]*)+$'",
+    )
     op.execute("""
         INSERT INTO permissions (id, code, name, description) VALUES
         ('e2107784-d14c-47f6-9dc9-6cf921955706', 'loyalty.earn', 'Earn loyalty points',
@@ -169,7 +188,9 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     # Prevent concurrent writes between the data check and removal of schema objects.
-    op.execute("LOCK TABLE merchants, customers, loyalty_settings, loyalty_transactions IN ACCESS EXCLUSIVE MODE")
+    op.execute(
+        "LOCK TABLE merchants, customers, loyalty_settings, loyalty_transactions IN ACCESS EXCLUSIVE MODE"
+    )
     op.execute("""
         DO $$
         BEGIN
@@ -182,16 +203,24 @@ def downgrade() -> None:
         END;
         $$
     """)
-    op.execute("DELETE FROM permissions WHERE code IN ('loyalty.earn', 'loyalty.reverse', 'loyalty.transactions.view')")
+    op.execute(
+        "DELETE FROM permissions WHERE code IN ('loyalty.earn', 'loyalty.reverse', 'loyalty.transactions.view')"
+    )
     op.drop_constraint("ck_permissions_code", "permissions", type_="check")
-    op.create_check_constraint("ck_permissions_code", "permissions", "code ~ '^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$'")
+    op.create_check_constraint(
+        "ck_permissions_code",
+        "permissions",
+        "code ~ '^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$'",
+    )
     op.drop_table("loyalty_transactions")
     op.execute("DROP FUNCTION loyalty_keep_transaction()")
     op.execute("DROP FUNCTION loyalty_validate_reversal()")
     op.execute("DROP TRIGGER merchants_provision_loyalty ON merchants")
     op.execute("DROP FUNCTION loyalty_provision_settings()")
     op.drop_table("loyalty_settings")
-    op.execute("DROP TYPE loyalty_transaction_type, loyalty_rounding_mode, loyalty_earning_mode")
+    op.execute(
+        "DROP TYPE loyalty_transaction_type, loyalty_rounding_mode, loyalty_earning_mode"
+    )
     op.execute("DROP TRIGGER customers_keep_loyalty_code ON customers")
     op.execute("DROP FUNCTION loyalty_keep_customer_code()")
     op.drop_constraint("uq_customers_merchant_id_id", "customers", type_="unique")

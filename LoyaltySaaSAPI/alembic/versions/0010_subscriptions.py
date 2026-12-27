@@ -19,7 +19,11 @@ def _branch_queue_function(*, with_coverage: bool) -> None:
                 WHERE s.merchant_id = loc.merchant_id AND b.branch_id = loc.id
                 AND tstzrange(s.starts_at, s.expires_at, '[)') @> statement_timestamp())
     """
-    eligibility = "IF NOT " + coverage.replace("loc.", "changed.") + " THEN RETURN NULL; END IF;" if with_coverage else ""
+    eligibility = (
+        "IF NOT " + coverage.replace("loc.", "changed.") + " THEN RETURN NULL; END IF;"
+        if with_coverage
+        else ""
+    )
     rank_filter = "AND " + coverage if with_coverage else ""
     op.execute(f"""
         CREATE OR REPLACE FUNCTION wallet_branch_locations_changed() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -64,8 +68,12 @@ def _branch_queue_function(*, with_coverage: bool) -> None:
 def upgrade() -> None:
     op.execute("CREATE EXTENSION IF NOT EXISTS btree_gist")
     op.execute("CREATE TYPE subscription_plan AS ENUM ('TRIAL','SEMI_ANNUAL','ANNUAL')")
-    op.execute("CREATE TYPE subscription_payment_type AS ENUM ('NEW_SUBSCRIPTION','RENEWAL','BRANCH_UPGRADE')")
-    op.execute("CREATE TYPE subscription_payment_method AS ENUM ('CASH','BANK_TRANSFER')")
+    op.execute(
+        "CREATE TYPE subscription_payment_type AS ENUM ('NEW_SUBSCRIPTION','RENEWAL','BRANCH_UPGRADE')"
+    )
+    op.execute(
+        "CREATE TYPE subscription_payment_method AS ENUM ('CASH','BANK_TRANSFER')"
+    )
     _execute_batch("""
         CREATE TABLE subscription_settings (
             id integer PRIMARY KEY,
@@ -237,9 +245,13 @@ def upgrade() -> None:
     """)
     _branch_queue_function(with_coverage=True)
     # Refresh old passes and remove Google locations when existing merchants become inactive.
-    op.execute("SELECT wallet_queue_updates(merchant_id, NULL, true) FROM (SELECT DISTINCT merchant_id FROM apple_wallet_passes) existing")
-    op.execute("SELECT wallet_queue_google(merchant_id, NULL, true, false) FROM "
-               "(SELECT DISTINCT merchant_id FROM branches WHERE is_active AND proximity_enabled) configured")
+    op.execute(
+        "SELECT wallet_queue_updates(merchant_id, NULL, true) FROM (SELECT DISTINCT merchant_id FROM apple_wallet_passes) existing"
+    )
+    op.execute(
+        "SELECT wallet_queue_google(merchant_id, NULL, true, false) FROM "
+        "(SELECT DISTINCT merchant_id FROM branches WHERE is_active AND proximity_enabled) configured"
+    )
 
 
 def downgrade() -> None:

@@ -18,12 +18,17 @@ async def test_customer_report_queue_is_bounded_per_tenant_and_releases_cancella
             arrived.append(position)
 
     async with admission.reserve(first_tenant):
-        pending = [asyncio.create_task(wait_for_slot(first_tenant, position)) for position in range(3)]
+        pending = [
+            asyncio.create_task(wait_for_slot(first_tenant, position))
+            for position in range(3)
+        ]
         await asyncio.sleep(0)
         with pytest.raises(HTTPException) as busy:
             async with admission.reserve(first_tenant):
                 pytest.fail("The tenant exceeded its queue limit.")
-        assert busy.value.status_code == 503 and busy.value.headers == {"Retry-After": "1"}
+        assert busy.value.status_code == 503 and busy.value.headers == {
+            "Retry-After": "1"
+        }
         pending[1].cancel()
         with pytest.raises(asyncio.CancelledError):
             await pending[1]

@@ -22,7 +22,8 @@ class Outcome:
 def _known_message(resource: dict, message_id: str) -> bool:
     messages = resource.get("messages")
     return isinstance(messages, list) and any(
-        isinstance(message, dict) and message.get("id") == message_id for message in messages
+        isinstance(message, dict) and message.get("id") == message_id
+        for message in messages
     )
 
 
@@ -46,15 +47,26 @@ def _retryable(error: GoogleError) -> Outcome:
 
 
 async def send_message(
-    client: GoogleWallet, *, class_id: str, object_id: str, campaign_id: UUID,
-    title: str, body: str, link: str | None, allow_send: Callable[[], Awaitable[bool]], reconcile_only: bool = False,
-    title_ar: str | None = None, body_ar: str | None = None,
+    client: GoogleWallet,
+    *,
+    class_id: str,
+    object_id: str,
+    campaign_id: UUID,
+    title: str,
+    body: str,
+    link: str | None,
+    allow_send: Callable[[], Awaitable[bool]],
+    reconcile_only: bool = False,
+    title_ar: str | None = None,
+    body_ar: str | None = None,
 ) -> Outcome:
     message_id = f"campaign-{campaign_id.hex}"
     path = f"loyaltyObject/{object_id}"
     prefix = re.escape(settings.GOOGLE_WALLET_ISSUER_ID or "")
-    if not (re.fullmatch(prefix + r"[.]object-[0-9a-f]{32}", object_id)
-            and re.fullmatch(prefix + r"[.]class-[0-9a-f]{32}", class_id)):
+    if not (
+        re.fullmatch(prefix + r"[.]object-[0-9a-f]{32}", object_id)
+        and re.fullmatch(prefix + r"[.]class-[0-9a-f]{32}", class_id)
+    ):
         return Outcome(RecipientStatus.FAILED, "GOOGLE_ISSUER_MISMATCH")
     try:
         current = await client.request("GET", path)
@@ -70,9 +82,17 @@ async def send_message(
         return Outcome(RecipientStatus.ACCEPTED)
     if reconcile_only:
         return Outcome(RecipientStatus.FAILED, "GOOGLE_OUTCOME_UNKNOWN")
-    if current.get("hasUsers") is not True or str(current.get("state")).upper() != "ACTIVE":
+    if (
+        current.get("hasUsers") is not True
+        or str(current.get("state")).upper() != "ACTIVE"
+    ):
         return Outcome(RecipientStatus.SKIPPED, "GOOGLE_PASS_NOT_SAVED_OR_ACTIVE")
-    if not _pass_links("\n".join(text for text in (title, body, title_ar, body_ar) if text is not None), link):
+    if not _pass_links(
+        "\n".join(
+            text for text in (title, body, title_ar, body_ar) if text is not None
+        ),
+        link,
+    ):
         return Outcome(RecipientStatus.SKIPPED, "GOOGLE_LINK_NOT_PASS_RELATED")
     if isinstance(current.get("messages"), list) and len(current["messages"]) >= 10:
         return Outcome(RecipientStatus.SKIPPED, "GOOGLE_MESSAGE_CAPACITY")
@@ -80,13 +100,22 @@ async def send_message(
         return Outcome(RecipientStatus.SKIPPED, "GOOGLE_MARKETING_INELIGIBLE")
     offer = f'\n\n<a href="{escape(link)}">View offer</a>' if link else ""
     body = escape(body, quote=False) + offer
-    message = {"id": message_id, "header": title, "body": body, "messageType": "TEXT_AND_NOTIFY"}
+    message = {
+        "id": message_id,
+        "header": title,
+        "body": body,
+        "messageType": "TEXT_AND_NOTIFY",
+    }
     if title_ar is not None:
         message["localizedHeader"] = localized_string(title, title_ar)
     if body_ar is not None:
-        message["localizedBody"] = localized_string(body, escape(body_ar, quote=False) + offer)
+        message["localizedBody"] = localized_string(
+            body, escape(body_ar, quote=False) + offer
+        )
     try:
-        response = await client.request("POST", f"{path}/addMessage", {"message": message})
+        response = await client.request(
+            "POST", f"{path}/addMessage", {"message": message}
+        )
     except GoogleError as exc:
         if exc.status == 429:
             return _retryable(exc)
@@ -97,12 +126,22 @@ async def send_message(
         try:
             observed = await client.request("GET", path)
         except GoogleError:
-            return Outcome(RecipientStatus.PROCESSING, "GOOGLE_RECONCILIATION_PENDING", 30)
-        if observed.get("id") == object_id and observed.get("classId") == class_id and _known_message(observed, message_id):
+            return Outcome(
+                RecipientStatus.PROCESSING, "GOOGLE_RECONCILIATION_PENDING", 30
+            )
+        if (
+            observed.get("id") == object_id
+            and observed.get("classId") == class_id
+            and _known_message(observed, message_id)
+        ):
             return Outcome(RecipientStatus.ACCEPTED)
         return Outcome(RecipientStatus.PROCESSING, "GOOGLE_RECONCILIATION_PENDING", 30)
     resource = response.get("resource")
-    if (not isinstance(resource, dict) or resource.get("id") != object_id or resource.get("classId") != class_id
-            or not _known_message(resource, message_id)):
+    if (
+        not isinstance(resource, dict)
+        or resource.get("id") != object_id
+        or resource.get("classId") != class_id
+        or not _known_message(resource, message_id)
+    ):
         return Outcome(RecipientStatus.PROCESSING, "GOOGLE_RECONCILIATION_PENDING", 30)
     return Outcome(RecipientStatus.ACCEPTED)

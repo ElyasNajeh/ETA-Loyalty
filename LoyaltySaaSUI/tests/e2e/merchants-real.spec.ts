@@ -181,7 +181,7 @@ test('real management creates atomically, edits data, uploads a logo, and revoke
   }
 })
 
-test('real self-profile requires the password and subsequent sign-in uses the updated username', async ({
+test('real employee profile requires the password and preserves username and branch', async ({
   page,
   browser,
   baseURL,
@@ -220,7 +220,7 @@ test('real self-profile requires the password and subsequent sign-in uses the up
   await page.getByRole('button', { name: 'Edit account information' }).click()
   const account = page.getByRole('region', { name: 'Account information' })
   await account.getByLabel('Full name').fill('Updated QA Employee')
-  await account.getByLabel('Username').fill(name)
+  await expect(account.getByLabel('Username')).toHaveAttribute('readonly', '')
   await account.getByLabel('Current password').fill('wrong fixture password')
   await account.getByRole('button', { name: 'Save changes' }).click()
   await expect(account.getByRole('alert')).toHaveText('The current password is incorrect.')
@@ -233,13 +233,80 @@ test('real self-profile requires the password and subsequent sign-in uses the up
     merchant_id: original.merchant_id,
     branch_id: original.branch_id,
     email: original.email,
-    username: name,
+    username: initialName,
   })
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
   await expect(page).toHaveURL(/\/login$/)
-  await page.getByLabel('Username').fill(name)
+  await page.getByLabel('Username').fill(initialName)
   await page.locator('input[name="password"]').fill(fixturePassword)
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page).toHaveURL(/\/employee\/account$/)
+  await expect(page).toHaveURL(/\/employee\/settings$/)
   await expect(account.getByText('Updated QA Employee')).toBeVisible()
+})
+
+test('real merchant birthday drafts and employee permission boundaries through the production proxy', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const origin = baseURL ?? 'http://localhost:5173'
+  await signIn(page, 'authfixture-active-owner')
+  const branchResponse = await page.request.get('/api/v1/my/branches')
+  expect(branchResponse.status()).toBe(200)
+  const branch = (await branchResponse.json()).items[0]
+  const birthday = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Hebron',
+    dateStyle: 'short',
+  })
+    .format(new Date())
+    .replace(/^\d{4}/, '2000')
+  const phoneSuffix = (Date.now() % 1000).toString().padStart(3, '0')
+  const customer = await page.request.post('/api/v1/my/customers', {
+    headers: { Origin: origin },
+    data: {
+      full_name: 'QA birthday customer',
+      phone: `+12025558${phoneSuffix}`,
+      date_of_birth: birthday,
+      registration_branch_id: branch.id,
+    },
+  })
+  expect(customer.status()).toBe(201)
+  const draft = await page.request.post('/api/v1/my/marketing/campaigns', {
+    headers: { Origin: origin },
+    data: {
+      name: 'QA birthday draft',
+      title_ar: 'عرض تجريبي',
+      title_en: 'Birthday offer',
+      message_ar: 'رسالة تجريبية',
+      message_en: 'Birthday offer for program members',
+      target_type: 'ALL_CUSTOMERS',
+      audience_filters: { birthday: 'THIS_MONTH', branch_ids: [branch.id] },
+    },
+  })
+  expect(draft.status()).toBe(201)
+  const { id } = await draft.json()
+  const audience = await page.request.get(`/api/v1/my/marketing/campaigns/${id}/preview`)
+  expect(audience.status()).toBe(200)
+  expect((await audience.json()).targeted_customers).toBeGreaterThanOrEqual(1)
+  await page.goto(`/merchant/marketing/${id}?tab=audience`)
+  await expect(page.getByRole('heading', { name: 'QA birthday draft' })).toBeVisible()
+  await expect(page.getByRole('main').getByText('Birthday this month')).toBeVisible()
+  await expect(page.getByRole('main').getByText('Fixture branch', { exact: true })).toBeVisible()
+  const context = await browser.newContext({
+    baseURL: origin,
+    ignoreHTTPSErrors: origin.startsWith('https:'),
+  })
+  try {
+    const employee = await context.newPage()
+    await signIn(employee, 'authfixture-active-employee')
+    await expect(
+      employee.getByRole('main').getByText('Fixture branch', { exact: true }),
+    ).toBeVisible()
+    await employee.goto('/employee/service')
+    await expect(employee.getByRole('heading', { name: 'Access denied' })).toBeVisible()
+    expect((await employee.request.get('/api/v1/my/marketing/campaigns')).status()).toBe(403)
+    expect((await employee.request.get('/api/v1/my/loyalty/settings')).status()).toBe(403)
+  } finally {
+    await context.close()
+  }
 })

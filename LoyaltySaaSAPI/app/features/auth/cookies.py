@@ -15,10 +15,17 @@ def require_trusted_origin(request: Request) -> None:
         raise HTTPException(403, "Untrusted request origin.")
 
 
-def set_session_cookie(response: Response, name: str, token: str, expires_at: datetime) -> None:
+def set_session_cookie(
+    response: Response, name: str, token: str, expires_at: datetime
+) -> None:
     response.set_cookie(
-        name, token, httponly=True, secure=settings.COOKIE_SECURE, samesite=settings.COOKIE_SAMESITE,
-        path=COOKIE_PATHS[name], expires=expires_at,
+        name,
+        token,
+        httponly=True,
+        secure=settings.COOKIE_SECURE,
+        samesite=settings.COOKIE_SAMESITE,
+        path=COOKIE_PATHS[name],
+        expires=expires_at,
         max_age=max(0, int((expires_at - datetime.now(timezone.utc)).total_seconds())),
     )
 
@@ -27,6 +34,10 @@ def clear_session_cookies() -> Response:
     response = Response(status_code=204)
     for name, path in COOKIE_PATHS.items():
         response.delete_cookie(
-            name, path=path, httponly=True, secure=settings.COOKIE_SECURE, samesite=settings.COOKIE_SAMESITE,
+            name,
+            path=path,
+            httponly=True,
+            secure=settings.COOKIE_SECURE,
+            samesite=settings.COOKIE_SAMESITE,
         )
     return response

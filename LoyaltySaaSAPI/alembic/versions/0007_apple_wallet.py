@@ -9,9 +9,15 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.execute("CREATE INDEX ix_rewards_public_created ON rewards (merchant_id, created_at, id) WHERE is_active")
-    op.execute("CREATE INDEX ix_rewards_public_image ON rewards (merchant_id, image_path) WHERE is_active AND image_path IS NOT NULL")
-    op.execute("ALTER TABLE merchants ADD COLUMN customer_proof_version bigint NOT NULL DEFAULT 0")
+    op.execute(
+        "CREATE INDEX ix_rewards_public_created ON rewards (merchant_id, created_at, id) WHERE is_active"
+    )
+    op.execute(
+        "CREATE INDEX ix_rewards_public_image ON rewards (merchant_id, image_path) WHERE is_active AND image_path IS NOT NULL"
+    )
+    op.execute(
+        "ALTER TABLE merchants ADD COLUMN customer_proof_version bigint NOT NULL DEFAULT 0"
+    )
     op.execute("CREATE SEQUENCE wallet_update_tag_seq AS bigint CACHE 1")
     op.execute("""
         CREATE FUNCTION wallet_next_update_tag() RETURNS bigint LANGUAGE plpgsql AS $$
@@ -45,7 +51,9 @@ def upgrade() -> None:
                             'Loyalty') || ' Card';
         $$
     """)
-    op.execute("INSERT INTO card_designs (merchant_id, card_title) SELECT id, left(wallet_default_title(name), 80) FROM merchants")
+    op.execute(
+        "INSERT INTO card_designs (merchant_id, card_title) SELECT id, left(wallet_default_title(name), 80) FROM merchants"
+    )
     op.execute("""
         CREATE TABLE apple_wallet_passes (
             id uuid PRIMARY KEY,
@@ -86,8 +94,12 @@ def upgrade() -> None:
             PRIMARY KEY (device_id, pass_id)
         )
     """)
-    op.execute("CREATE INDEX ix_wallet_registrations_pass ON apple_wallet_registrations (pass_id, device_id)")
-    op.execute("CREATE TYPE wallet_job_status AS ENUM ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED')")
+    op.execute(
+        "CREATE INDEX ix_wallet_registrations_pass ON apple_wallet_registrations (pass_id, device_id)"
+    )
+    op.execute(
+        "CREATE TYPE wallet_job_status AS ENUM ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED')"
+    )
     op.execute("""
         CREATE TABLE wallet_update_jobs (
             id uuid PRIMARY KEY,
@@ -116,7 +128,9 @@ def upgrade() -> None:
         CREATE INDEX ix_wallet_jobs_due ON wallet_update_jobs (next_attempt_at, id)
         WHERE status IN ('PENDING', 'PROCESSING')
     """)
-    op.execute("CREATE INDEX ix_wallet_jobs_pass ON wallet_update_jobs (pass_id, merchant_id)")
+    op.execute(
+        "CREATE INDEX ix_wallet_jobs_pass ON wallet_update_jobs (pass_id, merchant_id)"
+    )
     op.execute("""
         CREATE INDEX ix_wallet_jobs_retention ON wallet_update_jobs (updated_at, id)
         WHERE status IN ('COMPLETED', 'FAILED')
@@ -248,9 +262,15 @@ def downgrade() -> None:
     op.execute("DROP TRIGGER wallet_customer_change ON customers")
     op.execute("DROP TRIGGER wallet_revoke_merchant_proofs ON merchants")
     op.execute("DROP TRIGGER wallet_default_design ON merchants")
-    op.execute("DROP FUNCTION wallet_visible_change(), wallet_revoke_merchant_proofs(), wallet_initialize_design()")
-    op.execute("DROP FUNCTION wallet_default_title(text), wallet_queue_updates(uuid, uuid, boolean)")
-    op.execute("DROP TABLE wallet_update_jobs, apple_wallet_registrations, apple_wallet_devices, apple_wallet_passes, card_designs")
+    op.execute(
+        "DROP FUNCTION wallet_visible_change(), wallet_revoke_merchant_proofs(), wallet_initialize_design()"
+    )
+    op.execute(
+        "DROP FUNCTION wallet_default_title(text), wallet_queue_updates(uuid, uuid, boolean)"
+    )
+    op.execute(
+        "DROP TABLE wallet_update_jobs, apple_wallet_registrations, apple_wallet_devices, apple_wallet_passes, card_designs"
+    )
     op.execute("DROP TYPE wallet_job_status")
     op.execute("DROP FUNCTION wallet_next_update_tag()")
     op.execute("DROP SEQUENCE wallet_update_tag_seq")

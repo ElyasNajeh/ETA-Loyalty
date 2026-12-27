@@ -25,7 +25,8 @@ import { WorkspaceTabs } from './workspace-tabs'
 
 const Trend = lazy(() => import('@/features/dashboard/charts'))
 const RewardAnalytics = lazy(() => import('./reward-analytics'))
-const analyticsTabs = ['overview', 'rewards'] as const
+const MarketingAnalytics = lazy(() => import('@/features/marketing-owner/analytics'))
+const analyticsTabs = ['overview', 'rewards', 'marketing'] as const
 const periods = ['TODAY', 'LAST_7_DAYS', 'LAST_30_DAYS', 'THIS_YEAR', 'CUSTOM_RANGE'] as const
 const branchSorts = ['registrations', 'visits', 'earned_points', 'redeemed_points'] as const
 
@@ -53,18 +54,30 @@ export function Component() {
         items={analyticsTabs}
         initial="overview"
         label="workspace.ownerAnalytics"
-        tabLabel={(tab) => t(tab === 'rewards' ? 'workspace.ownerRewards' : 'owner.overview')}
+        tabLabel={(tab) =>
+          t(
+            tab === 'marketing'
+              ? 'workspace.marketing'
+              : tab === 'rewards'
+                ? 'workspace.ownerRewards'
+                : 'owner.overview',
+          )
+        }
       >
         {(tab) =>
           tab === 'overview' ? (
             <AnalyticsReports key={branch.branchId ?? 'all'} period={period} />
           ) : (
             <Suspense fallback={<AsyncContent state="loading" />}>
-              <RewardAnalytics
-                key={branch.branchId ?? 'all'}
-                period={period}
-                branchId={branch.branchId}
-              />
+              {tab === 'marketing' ? (
+                <MarketingAnalytics period={period} branchId={branch.branchId} />
+              ) : (
+                <RewardAnalytics
+                  key={branch.branchId ?? 'all'}
+                  period={period}
+                  branchId={branch.branchId}
+                />
+              )}
             </Suspense>
           )
         }

@@ -315,6 +315,184 @@
         "title": "AssignablePermission",
         "type": "object"
       },
+      "AudienceFilters": {
+        "additionalProperties": false,
+        "properties": {
+          "activity_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity From"
+          },
+          "birthday": {
+            "anyOf": [
+              {
+                "enum": [
+                  "TODAY",
+                  "THIS_WEEK",
+                  "THIS_MONTH",
+                  "UPCOMING"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Birthday"
+          },
+          "branch_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Branch Ids",
+            "type": "array"
+          },
+          "eligible_reward_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eligible Reward Id"
+          },
+          "inactive_since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inactive Since"
+          },
+          "minimum_points": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "pattern": "^(0|[1-9][0-9]{0,18})$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Points"
+          },
+          "minimum_visits": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Visits"
+          },
+          "registered_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registered From"
+          },
+          "registered_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registered To"
+          },
+          "upcoming_days": {
+            "anyOf": [
+              {
+                "maximum": 366.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upcoming Days"
+          }
+        },
+        "title": "AudienceFilters",
+        "type": "object"
+      },
+      "AudienceInput": {
+        "additionalProperties": false,
+        "properties": {
+          "audience_filters": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudienceFilters"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "selected_customer_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Selected Customer Ids",
+            "type": "array"
+          },
+          "target_branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Branch Id"
+          },
+          "target_type": {
+            "$ref": "#/components/schemas/TargetType"
+          }
+        },
+        "required": [
+          "target_type"
+        ],
+        "title": "AudienceInput",
+        "type": "object"
+      },
       "AudiencePreview": {
         "properties": {
           "apple_registered_customers": {
@@ -1822,6 +2000,16 @@
           "apple": {
             "$ref": "#/components/schemas/WalletOperationCounts"
           },
+          "audience_filters": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudienceFilters"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "completed_at": {
             "anyOf": [
               {
@@ -1900,6 +2088,17 @@
             ],
             "title": "Message En"
           },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "scheduled_at": {
             "anyOf": [
               {
@@ -1946,6 +2145,16 @@
               }
             ],
             "title": "Target Branch Id"
+          },
+          "target_branches": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/WorkspaceDisplayName"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Target Branches",
+            "type": "object"
           },
           "target_type": {
             "$ref": "#/components/schemas/TargetType"
@@ -2013,6 +2222,16 @@
       "CampaignEdit": {
         "additionalProperties": false,
         "properties": {
+          "audience_filters": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudienceFilters"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "link": {
             "anyOf": [
               {
@@ -2036,6 +2255,19 @@
             "minLength": 1,
             "title": "Message En",
             "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
           },
           "scheduled_at": {
             "anyOf": [
@@ -2087,13 +2319,38 @@
           }
         },
         "required": [
+          "target_type",
           "title_ar",
           "title_en",
           "message_ar",
-          "message_en",
-          "target_type"
+          "message_en"
         ],
         "title": "CampaignEdit",
+        "type": "object"
+      },
+      "CampaignEvent": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "created_at"
+        ],
+        "title": "CampaignEvent",
         "type": "object"
       },
       "CampaignInfo": {
@@ -2334,6 +2591,16 @@
       "CampaignInput": {
         "additionalProperties": false,
         "properties": {
+          "audience_filters": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudienceFilters"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "link": {
             "anyOf": [
               {
@@ -2357,6 +2624,19 @@
             "minLength": 1,
             "title": "Message En",
             "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
           },
           "selected_customer_ids": {
             "items": {
@@ -2396,11 +2676,11 @@
           }
         },
         "required": [
+          "target_type",
           "title_ar",
           "title_en",
           "message_ar",
-          "message_en",
-          "target_type"
+          "message_en"
         ],
         "title": "CampaignInput",
         "type": "object"
@@ -2697,6 +2977,16 @@
           "apple": {
             "$ref": "#/components/schemas/WalletOperationCounts"
           },
+          "audience_filters": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudienceFilters"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "completed_at": {
             "anyOf": [
               {
@@ -2775,6 +3065,17 @@
             ],
             "title": "Message En"
           },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "scheduled_at": {
             "anyOf": [
               {
@@ -2813,6 +3114,16 @@
               }
             ],
             "title": "Target Branch Id"
+          },
+          "target_branches": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/WorkspaceDisplayName"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Target Branches",
+            "type": "object"
           },
           "target_type": {
             "$ref": "#/components/schemas/TargetType"
@@ -5413,9 +5724,16 @@
             "type": "string"
           },
           "date_of_birth": {
-            "format": "date",
-            "title": "Date Of Birth",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Of Birth"
           },
           "full_name": {
             "maxLength": 200,
@@ -5437,8 +5755,7 @@
         },
         "required": [
           "full_name",
-          "phone",
-          "date_of_birth"
+          "phone"
         ],
         "title": "EnrollmentInput",
         "type": "object"
@@ -6340,9 +6657,16 @@
         "additionalProperties": false,
         "properties": {
           "date_of_birth": {
-            "format": "date",
-            "title": "Date Of Birth",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Of Birth"
           },
           "full_name": {
             "maxLength": 200,
@@ -6371,14 +6695,78 @@
         },
         "required": [
           "full_name",
-          "phone",
-          "date_of_birth"
+          "phone"
         ],
         "title": "ManualRegistration",
         "type": "object"
       },
+      "MarketingGroup": {
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Ar"
+          },
+          "name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name En"
+          },
+          "recipients": {
+            "title": "Recipients",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "name_ar",
+          "name_en",
+          "recipients",
+          "accepted",
+          "failed"
+        ],
+        "title": "MarketingGroup",
+        "type": "object"
+      },
       "MarketingOverview": {
         "properties": {
+          "activity": {
+            "items": {
+              "$ref": "#/components/schemas/Series"
+            },
+            "title": "Activity",
+            "type": "array"
+          },
           "apple": {
             "$ref": "#/components/schemas/ProviderResults"
           },
@@ -6393,6 +6781,20 @@
               }
             ],
             "title": "Branch Id"
+          },
+          "branches": {
+            "items": {
+              "$ref": "#/components/schemas/MarketingGroup"
+            },
+            "title": "Branches",
+            "type": "array"
+          },
+          "campaigns": {
+            "items": {
+              "$ref": "#/components/schemas/MarketingGroup"
+            },
+            "title": "Campaigns",
+            "type": "array"
           },
           "distinct_targeted_customers": {
             "title": "Distinct Targeted Customers",
@@ -6461,6 +6863,11 @@
       },
       "MarketingPolicy": {
         "properties": {
+          "apple_balance_notifications": {
+            "default": false,
+            "title": "Apple Balance Notifications",
+            "type": "boolean"
+          },
           "apple_marketing_supported": {
             "const": false,
             "default": false,
@@ -6470,6 +6877,11 @@
           "business_timezone": {
             "title": "Business Timezone",
             "type": "string"
+          },
+          "google_balance_notifications": {
+            "default": false,
+            "title": "Google Balance Notifications",
+            "type": "boolean"
           },
           "google_delivery_blocker": {
             "anyOf": [
@@ -8174,6 +8586,101 @@
         "title": "NewMerchantTrial",
         "type": "object"
       },
+      "NotificationRow": {
+        "properties": {
+          "accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "attempt_count": {
+            "title": "Attempt Count",
+            "type": "integer"
+          },
+          "branch_id": {
+            "format": "uuid",
+            "title": "Branch Id",
+            "type": "string"
+          },
+          "campaign_id": {
+            "format": "uuid",
+            "title": "Campaign Id",
+            "type": "string"
+          },
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecipientStatus"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "title_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Ar"
+          },
+          "title_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title En"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "campaign_id",
+          "customer_id",
+          "branch_id",
+          "name",
+          "title",
+          "title_ar",
+          "title_en",
+          "status",
+          "attempt_count",
+          "accepted_at",
+          "updated_at"
+        ],
+        "title": "NotificationRow",
+        "type": "object"
+      },
       "OpeningInterval": {
         "additionalProperties": false,
         "properties": {
@@ -8433,6 +8940,42 @@
           "total_pages"
         ],
         "title": "PaginatedResponse[BranchSubscriptionRow]",
+        "type": "object"
+      },
+      "PaginatedResponse_CampaignEvent_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CampaignEvent"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "total_pages"
+        ],
+        "title": "PaginatedResponse[CampaignEvent]",
         "type": "object"
       },
       "PaginatedResponse_CampaignRecord_": {
@@ -8937,6 +9480,42 @@
           "total_pages"
         ],
         "title": "PaginatedResponse[MerchantWalletRecord]",
+        "type": "object"
+      },
+      "PaginatedResponse_NotificationRow_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "total_pages"
+        ],
+        "title": "PaginatedResponse[NotificationRow]",
         "type": "object"
       },
       "PaginatedResponse_OwnerBranchSubscription_": {
@@ -18865,6 +19444,33 @@
               ],
               "title": "Status"
             }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_breakdown",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Breakdown",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -23161,6 +23767,40 @@
           },
           {
             "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
             "name": "search",
             "required": false,
             "schema": {
@@ -23237,6 +23877,23 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch Id"
             }
           },
           {
@@ -29170,10 +29827,130 @@
         ]
       }
     },
+    "/api/v1/my/marketing/audience/preview": {
+      "post": {
+        "operationId": "audience_preview_api_v1_my_marketing_audience_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AudienceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudiencePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Audience Preview",
+        "tags": [
+          "Wallet marketing"
+        ]
+      }
+    },
     "/api/v1/my/marketing/campaigns": {
       "get": {
         "operationId": "own_history_api_v1_my_marketing_campaigns_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
           {
             "in": "query",
             "name": "search",
@@ -29252,6 +30029,23 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch Id"
             }
           },
           {
@@ -29690,6 +30484,108 @@
         ]
       }
     },
+    "/api/v1/my/marketing/campaigns/{campaign_id}/events": {
+      "get": {
+        "operationId": "campaign_events_api_v1_my_marketing_campaigns__campaign_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "exclusiveMinimum": 0,
+              "maximum": 100,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_CampaignEvent_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Campaign Events",
+        "tags": [
+          "Wallet marketing"
+        ]
+      }
+    },
     "/api/v1/my/marketing/campaigns/{campaign_id}/preview": {
       "get": {
         "description": "Estimate current targeting without scheduling work or reserving allowance.",
@@ -29965,6 +30861,239 @@
           }
         ],
         "summary": "Submit Campaign",
+        "tags": [
+          "Wallet marketing"
+        ]
+      }
+    },
+    "/api/v1/my/marketing/notifications": {
+      "get": {
+        "operationId": "notification_history_api_v1_my_marketing_notifications_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "is_active",
+            "required": false,
+            "schema": {
+              "title": "Is Active",
+              "type": "null"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "exclusiveMinimum": 0,
+              "maximum": 100,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort_direction",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Sort Direction",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "campaign_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "customer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RecipientStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_NotificationRow_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Notification History",
         "tags": [
           "Wallet marketing"
         ]

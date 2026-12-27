@@ -1,7 +1,18 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, func, text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import INET
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -12,9 +23,18 @@ from app.features.users.model import User
 class AuthSession(Base):
     __tablename__ = "auth_sessions"
     __table_args__ = (
-        UniqueConstraint("refresh_token_hash", name="uq_auth_sessions_refresh_token_hash"),
-        CheckConstraint("refresh_generation >= 0", name="ck_auth_sessions_refresh_generation"),
-        Index("ix_auth_sessions_active_user", "user_id", "expires_at", postgresql_where=text("revoked_at IS NULL")),
+        UniqueConstraint(
+            "refresh_token_hash", name="uq_auth_sessions_refresh_token_hash"
+        ),
+        CheckConstraint(
+            "refresh_generation >= 0", name="ck_auth_sessions_refresh_generation"
+        ),
+        Index(
+            "ix_auth_sessions_active_user",
+            "user_id",
+            "expires_at",
+            postgresql_where=text("revoked_at IS NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -29,7 +49,9 @@ class AuthSession(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_used_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
     ip_address: Mapped[str | None] = mapped_column(INET)
     user_agent: Mapped[str | None] = mapped_column(Text)
 
@@ -43,8 +65,12 @@ class EmailChangeChallenge(Base):
         CheckConstraint("expires_at > created_at", name="ck_email_change_lifetime"),
     )
 
-    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    session_id: Mapped[UUID] = mapped_column(ForeignKey("auth_sessions.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    session_id: Mapped[UUID] = mapped_column(
+        ForeignKey("auth_sessions.id", ondelete="CASCADE"), index=True
+    )
     challenge_id: Mapped[UUID]
     email: Mapped[str] = mapped_column(String(255))
     code_hash: Mapped[str] = mapped_column(String(64))

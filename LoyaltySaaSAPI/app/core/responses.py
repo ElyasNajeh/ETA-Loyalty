@@ -43,11 +43,18 @@ class ProtectAPIResponses:
                 log_event(logging.ERROR, "request_failed", error=type(exc).__name__)
                 if status_code is not None:
                     raise
-                response = error_response(Request(scope), HTTPException(500, "An unexpected error occurred."))
+                response = error_response(
+                    Request(scope), HTTPException(500, "An unexpected error occurred.")
+                )
                 await response(scope, receive, send_headers)
         finally:
             if status_code is not None:
-                log_event(logging.WARNING if status_code in {401, 403, 429} else logging.INFO,
-                          "request_completed", method=scope["method"], route=getattr(scope.get("route"), "path", None),
-                          status=status_code, duration_ms=round((perf_counter() - started) * 1000, 2))
+                log_event(
+                    logging.WARNING if status_code in {401, 403, 429} else logging.INFO,
+                    "request_completed",
+                    method=scope["method"],
+                    route=getattr(scope.get("route"), "path", None),
+                    status=status_code,
+                    duration_ms=round((perf_counter() - started) * 1000, 2),
+                )
             request_id.reset(token)

@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { Outlet, useOutletContext } from 'react-router'
 import arDashboard from '@/features/dashboard/ar.json'
 import enDashboard from '@/features/dashboard/en.json'
+import arMarketing from '@/features/marketing-owner/ar.json'
+import enMarketing from '@/features/marketing-owner/en.json'
 import arManage from '@/features/merchants/ar.json'
 import enManage from '@/features/merchants/en.json'
 import arBilling from '@/features/subscriptions/ar.json'
@@ -27,13 +29,25 @@ export function Component() {
     i18n.addResourceBundle(
       'ar',
       'translation',
-      { dashboard: arDashboard, manage: arManage, billing: arBilling, owner: ar },
+      {
+        dashboard: arDashboard,
+        manage: arManage,
+        billing: arBilling,
+        owner: ar,
+        marketingOwner: arMarketing,
+      },
       true,
     )
     i18n.addResourceBundle(
       'en',
       'translation',
-      { dashboard: enDashboard, manage: enManage, billing: enBilling, owner: en },
+      {
+        dashboard: enDashboard,
+        manage: enManage,
+        billing: enBilling,
+        owner: en,
+        marketingOwner: enMarketing,
+      },
       true,
     )
   }, [i18n, ready])

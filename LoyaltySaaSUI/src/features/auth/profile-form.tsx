@@ -171,6 +171,7 @@ export function ProfileForm({ onDraft }: { onDraft: (dirty: boolean) => void }) 
                     }
                   : binding
               }
+              readOnly={identity.role === 'EMPLOYEE' && field === 'username'}
               required
               error={errors[field]?.message}
               autoComplete={autoComplete}

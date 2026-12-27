@@ -3,10 +3,26 @@ from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, TypeAdapter, computed_field, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    TypeAdapter,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 from app.features.customers.phone import normalize_phone
-from app.features.subscriptions.model import PaymentMethod, PaymentType, Plan, SubscriptionStatus
+from app.features.subscriptions.model import (
+    PaymentMethod,
+    PaymentType,
+    Plan,
+    SubscriptionStatus,
+)
 from app.shared.fields import StrictInput, multiline_text
 from app.shared.pagination import ListFilters, Page, PageSize, PaginatedResponse
 
@@ -23,8 +39,15 @@ def _amount(value: object, maximum: Decimal = MAX_MONEY) -> Decimal:
         result = Decimal(value)
     except InvalidOperation:
         raise ValueError("Use a valid USD amount.") from None
-    if not result.is_finite() or result > maximum or result < 0 or result != result.quantize(CENT):
-        raise ValueError("Use a nonnegative USD amount with at most two decimal places.")
+    if (
+        not result.is_finite()
+        or result > maximum
+        or result < 0
+        or result != result.quantize(CENT)
+    ):
+        raise ValueError(
+            "Use a nonnegative USD amount with at most two decimal places."
+        )
     return result.quantize(CENT)
 
 
@@ -34,8 +57,13 @@ Days = Annotated[int, Field(strict=True, ge=1, le=365)]
 BranchLimit = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
 PaidPlan = Literal[Plan.SEMI_ANNUAL, Plan.ANNUAL]
 Purchase = Literal[PaymentType.NEW_SUBSCRIPTION, PaymentType.RENEWAL]
-Notes = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000),
-                  BeforeValidator(lambda value: multiline_text(value) if isinstance(value, str) else value)]
+Notes = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=1000),
+    BeforeValidator(
+        lambda value: multiline_text(value) if isinstance(value, str) else value
+    ),
+]
 _TIMESTAMP = TypeAdapter(AwareDatetime)
 
 
@@ -144,7 +172,9 @@ class NewMerchantPaid(NewMerchantPrice):
     payment: PaymentConfirmation
 
 
-InitialSubscription = Annotated[NewMerchantTrial | NewMerchantPaid, Field(discriminator="kind")]
+InitialSubscription = Annotated[
+    NewMerchantTrial | NewMerchantPaid, Field(discriminator="kind")
+]
 
 
 class FutureCoverage(BaseModel):
@@ -270,7 +300,11 @@ class PaymentView(BaseModel):
     @computed_field
     @property
     def discount(self) -> Decimal:
-        return max(Decimal(0), self.original_amount - self.amount) if self.original_amount is not None else Decimal(0)
+        return (
+            max(Decimal(0), self.original_amount - self.amount)
+            if self.original_amount is not None
+            else Decimal(0)
+        )
 
 
 class ConfirmedPurchase(BaseModel):
@@ -279,7 +313,10 @@ class ConfirmedPurchase(BaseModel):
 
 
 MAX_BATCH_BRANCHES = 20
-BatchAmount = Annotated[Decimal, BeforeValidator(lambda value: _amount(value, MAX_MONEY * MAX_BATCH_BRANCHES))]
+BatchAmount = Annotated[
+    Decimal,
+    BeforeValidator(lambda value: _amount(value, MAX_MONEY * MAX_BATCH_BRANCHES)),
+]
 
 
 class BatchBranch(NewMerchantPrice):
@@ -287,7 +324,9 @@ class BatchBranch(NewMerchantPrice):
 
 
 class BatchRequest(StrictInput):
-    branches: Annotated[list[BatchBranch], Field(min_length=2, max_length=MAX_BATCH_BRANCHES)]
+    branches: Annotated[
+        list[BatchBranch], Field(min_length=2, max_length=MAX_BATCH_BRANCHES)
+    ]
 
     @field_validator("branches")
     @classmethod
@@ -318,7 +357,9 @@ class ConfirmBatchBranch(BatchBranch):
 
 
 class ConfirmBatch(BatchRequest):
-    branches: Annotated[list[ConfirmBatchBranch], Field(min_length=2, max_length=MAX_BATCH_BRANCHES)]
+    branches: Annotated[
+        list[ConfirmBatchBranch], Field(min_length=2, max_length=MAX_BATCH_BRANCHES)
+    ]
     idempotency_key: UUID
     method: PaymentMethod
     paid_at: Annotated[AwareDatetime | date, BeforeValidator(payment_date_or_timestamp)]

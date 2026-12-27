@@ -5,17 +5,18 @@ import {
   House,
   List,
   Megaphone,
-  Palette,
   ReceiptText,
   Store,
+  ScanLine,
   Settings,
-  UserRound,
   Users,
   Coins,
   WalletCards,
   type LucideIcon,
 } from 'lucide-react'
 import { canAccess, workspacePaths, type Identity, type Role } from '@/features/auth/contracts'
+
+import { staffPermission } from '@/features/merchant-workspace/staff-access'
 
 export interface NavigationItem {
   to: string
@@ -63,6 +64,7 @@ export function workspaceNavigation(role: Role): readonly NavigationItem[] {
             icon: Users,
             descendants: true,
           },
+          { to: '/merchant/service', label: 'workspace.quickService', icon: ScanLine },
           { to: '/merchant/loyalty', label: 'workspace.ownerLoyalty', icon: Coins },
           {
             to: '/merchant/rewards',
@@ -71,6 +73,12 @@ export function workspaceNavigation(role: Role): readonly NavigationItem[] {
             descendants: true,
           },
           { to: '/merchant/card', label: 'workspace.ownerCard', icon: WalletCards },
+          {
+            to: '/merchant/marketing',
+            label: 'workspace.marketing',
+            icon: Megaphone,
+            descendants: true,
+          },
           {
             to: '/merchant/transactions',
             label: 'workspace.ownerTransactions',
@@ -133,11 +141,41 @@ export function workspaceNavigation(role: Role): readonly NavigationItem[] {
       ? []
       : [
           {
-            to: paths.account,
-            label: 'auth.account',
-            icon: UserRound,
-            access: { roles: [role] },
-            children: [{ to: paths.appearance, label: 'navigation.appearance', icon: Palette }],
+            to: '/employee/service',
+            label: 'workspace.quickService',
+            icon: ScanLine,
+            access: {
+              anyPermission: [
+                staffPermission.earn,
+                staffPermission.redeem,
+                staffPermission.register,
+              ],
+            },
+          },
+          {
+            to: '/employee/customers',
+            label: 'workspace.ownerCustomers',
+            icon: Users,
+            descendants: true,
+            access: { permissions: [staffPermission.customers] },
+          },
+          {
+            to: '/employee/rewards',
+            label: 'workspace.ownerRewards',
+            icon: Gift,
+            access: { permissions: [staffPermission.rewards] },
+          },
+          {
+            to: '/employee/transactions',
+            label: 'workspace.ownerTransactions',
+            icon: List,
+            access: { permissions: [staffPermission.transactions] },
+          },
+          {
+            to: '/employee/settings',
+            label: 'workspace.settings',
+            icon: Settings,
+            related: [paths.account, paths.appearance],
           },
         ]),
   ]

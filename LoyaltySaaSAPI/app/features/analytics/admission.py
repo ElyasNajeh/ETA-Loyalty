@@ -15,8 +15,14 @@ class CustomerReportAdmission:
     async def reserve(self, merchant_id: UUID):
         # Bound the FIFO before acquiring a database connection. One tenant can use half its places.
         if self._outstanding[merchant_id] >= 4 or self._outstanding.total() >= 8:
-            raise HTTPException(503, {"code": "ANALYTICS_BUSY", "message": "Customer reports are busy. Try again shortly."},
-                                headers={"Retry-After": "1"})
+            raise HTTPException(
+                503,
+                {
+                    "code": "ANALYTICS_BUSY",
+                    "message": "Customer reports are busy. Try again shortly.",
+                },
+                headers={"Retry-After": "1"},
+            )
         self._outstanding[merchant_id] += 1
         try:
             async with self._slot:

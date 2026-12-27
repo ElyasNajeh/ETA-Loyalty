@@ -10,8 +10,16 @@ depends_on = None
 
 # Each entry contains the field name, maximum length, and whether it uses TEXT.
 FIELDS = {
-    "merchants": (("name", 200, False), ("business_type", 120, False), ("description", 4000, True)),
-    "branches": (("name", 200, False), ("address", 2000, True), ("proximity_message", 1000, True)),
+    "merchants": (
+        ("name", 200, False),
+        ("business_type", 120, False),
+        ("description", 4000, True),
+    ),
+    "branches": (
+        ("name", 200, False),
+        ("address", 2000, True),
+        ("proximity_message", 1000, True),
+    ),
     "rewards": (("name", 200, False), ("description", 4000, True)),
     "card_designs": (("card_title", 80, False),),
     "marketing_campaigns": (("title", 80, False), ("message", 500, True)),
@@ -87,9 +95,13 @@ def upgrade() -> None:
         for field, limit, use_text in fields:
             ar, en = f"{field}_ar", f"{field}_en"
             for column in (ar, en):
-                op.add_column(table, sa.Column(column, sa.Text() if use_text else sa.String(limit)))
+                op.add_column(
+                    table,
+                    sa.Column(column, sa.Text() if use_text else sa.String(limit)),
+                )
             op.create_check_constraint(
-                f"ck_{table}_{field}_translations", table,
+                f"ck_{table}_{field}_translations",
+                table,
                 f"({ar} IS NULL AND {en} IS NULL) OR "
                 f"({ar} IS NOT NULL AND {en} IS NOT NULL "
                 f"AND {ar} ~ '[^[:space:]]' AND {en} ~ '[^[:space:]]' "
@@ -116,7 +128,8 @@ def downgrade() -> None:
     op.execute(f"LOCK TABLE {', '.join(FIELDS)} IN ACCESS EXCLUSIVE MODE")
     existing = " OR ".join(
         f"EXISTS (SELECT 1 FROM {table} WHERE {field}_ar IS NOT NULL OR {field}_en IS NOT NULL)"
-        for table, fields in FIELDS.items() for field, _, _ in fields
+        for table, fields in FIELDS.items()
+        for field, _, _ in fields
     )
     op.execute(f"""
         DO $$ BEGIN

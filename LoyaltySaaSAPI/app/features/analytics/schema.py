@@ -8,7 +8,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_valid
 from app.features.analytics.period import DateFilters, Grain, Period, Preset
 from app.features.loyalty.model import TransactionType
 from app.features.marketing.model import CampaignStatus
-from app.features.subscriptions.model import PaymentMethod, PaymentType, Plan, SubscriptionStatus
+from app.features.subscriptions.model import (
+    PaymentMethod,
+    PaymentType,
+    Plan,
+    SubscriptionStatus,
+)
 from app.features.subscriptions.schema import BranchSubscriptionRow
 from app.shared.fields import ExactInteger, exact_integer
 from app.shared.pagination import Page, PageSize, PaginatedResponse
@@ -19,12 +24,21 @@ class MerchantFilters(DateFilters):
 
 
 class MerchantDashboardFilters(MerchantFilters):
-    preset: Literal[Preset.TODAY, Preset.LAST_7_DAYS, Preset.LAST_30_DAYS, Preset.THIS_YEAR,
-                    Preset.CUSTOM_RANGE] = Preset.LAST_30_DAYS
+    preset: Literal[
+        Preset.TODAY,
+        Preset.LAST_7_DAYS,
+        Preset.LAST_30_DAYS,
+        Preset.THIS_YEAR,
+        Preset.CUSTOM_RANGE,
+    ] = Preset.LAST_30_DAYS
 
     @model_validator(mode="after")
     def bounded_history(self) -> Self:
-        if self.start_date and self.end_date and (self.end_date - self.start_date).days > 365:
+        if (
+            self.start_date
+            and self.end_date
+            and (self.end_date - self.start_date).days > 365
+        ):
             raise ValueError("Select at most 366 calendar days.")
         return self
 
@@ -50,19 +64,44 @@ class RecentFilters(MerchantFilters):
 
 
 class CustomerFilters(MerchantFilters, PageFilters):
-    sort_by: Literal["visits", "earned_points", "redemptions", "spending", "last_visit", "registered_at"] = "visits"
+    sort_by: Literal[
+        "visits",
+        "earned_points",
+        "redemptions",
+        "spending",
+        "last_visit",
+        "registered_at",
+    ] = "visits"
     currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")] | None = None
 
 
 class PerformanceFilters(OwnerEmployeeFilters, PageFilters):
-    sort_by: Literal["visits", "customers", "registrations", "earned_points", "redeemed_points", "redemptions", "reversals",
-                     "last_activity", "purchases"] = "visits"
+    sort_by: Literal[
+        "visits",
+        "customers",
+        "registrations",
+        "earned_points",
+        "redeemed_points",
+        "redemptions",
+        "reversals",
+        "last_activity",
+        "purchases",
+    ] = "visits"
     currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")] | None = None
 
 
 class BranchFilters(MerchantFilters, PageFilters):
-    sort_by: Literal["visits", "customers", "registrations", "earned_points", "redeemed_points", "redemptions", "reversals",
-                     "last_activity", "purchases"] = "visits"
+    sort_by: Literal[
+        "visits",
+        "customers",
+        "registrations",
+        "earned_points",
+        "redeemed_points",
+        "redemptions",
+        "reversals",
+        "last_activity",
+        "purchases",
+    ] = "visits"
     currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")] | None = None
 
 
@@ -92,6 +131,8 @@ class AdminWalletFilters(BaseModel):
 
 class MarketingFilters(DateFilters):
     status: CampaignStatus | None = None
+    branch_id: UUID | None = None
+    include_breakdown: bool = False
 
 
 class Change(BaseModel):
@@ -101,7 +142,9 @@ class Change(BaseModel):
     percentage: Decimal | None
 
     @field_serializer("current", "previous", "absolute", when_used="json")
-    def serialize_value(self, value: int | Decimal | None) -> int | str | Decimal | None:
+    def serialize_value(
+        self, value: int | Decimal | None
+    ) -> int | str | Decimal | None:
         return exact_integer(value) if isinstance(value, int) else value
 
 
@@ -188,12 +231,23 @@ class MerchantDashboard(BaseModel):
 
 
 class DashboardFilters(DateFilters):
-    preset: Literal[Preset.TODAY, Preset.LAST_7_DAYS, Preset.LAST_30_DAYS, Preset.LAST_90_DAYS,
-                    Preset.LAST_6_MONTHS, Preset.LAST_12_MONTHS, Preset.CUSTOM_RANGE] = Preset.LAST_30_DAYS
+    preset: Literal[
+        Preset.TODAY,
+        Preset.LAST_7_DAYS,
+        Preset.LAST_30_DAYS,
+        Preset.LAST_90_DAYS,
+        Preset.LAST_6_MONTHS,
+        Preset.LAST_12_MONTHS,
+        Preset.CUSTOM_RANGE,
+    ] = Preset.LAST_30_DAYS
 
     @model_validator(mode="after")
     def bounded_history(self) -> Self:
-        if self.start_date and self.end_date and (self.end_date - self.start_date).days > 365:
+        if (
+            self.start_date
+            and self.end_date
+            and (self.end_date - self.start_date).days > 365
+        ):
             raise ValueError("Select at most 366 calendar days.")
         return self
 
@@ -426,6 +480,16 @@ class ProviderResults(BaseModel):
     pending: int = 0
 
 
+class MarketingGroup(BaseModel):
+    id: UUID
+    name: str
+    name_ar: str | None
+    name_en: str | None
+    recipients: int
+    accepted: int
+    failed: int
+
+
 class MarketingOverview(Report):
     total_campaigns: int
     statuses: dict[CampaignStatus, int]
@@ -433,6 +497,9 @@ class MarketingOverview(Report):
     distinct_targeted_customers: int
     apple: ProviderResults
     google: ProviderResults
+    activity: list[Series] = Field(default_factory=list)
+    campaigns: list[MarketingGroup] = Field(default_factory=list)
+    branches: list[MarketingGroup] = Field(default_factory=list)
 
 
 class AdminOverview(Report):

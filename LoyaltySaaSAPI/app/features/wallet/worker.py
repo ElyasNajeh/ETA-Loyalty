@@ -20,10 +20,23 @@ from app.core.redis import create_redis
 from app.db.database import SessionLocal, engine, verify_runtime_role
 from app.features.marketing.worker import run_campaigns
 from app.features.subscriptions.transition import run_expirations
-from app.features.wallet.google import AMBIGUOUS_ERRORS, GoogleError, GoogleWallet, load_google_credentials
+from app.features.wallet.google import (
+    AMBIGUOUS_ERRORS,
+    GoogleError,
+    GoogleWallet,
+    load_google_credentials,
+)
 from app.features.wallet.google_service import sync_resource
 from app.features.wallet.health import HEARTBEAT_FILE, publish_heartbeat
-from app.features.wallet.model import GoogleClass, GoogleObject, JobStatus, WalletDevice, WalletJob, WalletPass, WalletRegistration
+from app.features.wallet.model import (
+    GoogleClass,
+    GoogleObject,
+    JobStatus,
+    WalletDevice,
+    WalletJob,
+    WalletPass,
+    WalletRegistration,
+)
 from app.features.wallet.passkit import apns_ssl_context, load_credentials
 
 _BATCH_SIZE = 8
@@ -52,15 +65,21 @@ _CLAIM_SQL = """
     RETURNING job.id, job.pass_id, job.claimed_tag, job.attempts, job.next_attempt_at AS lease_until,
         job.google_class_id, job.google_object_id
 """
-_CLAIM = text(_CLAIM_SQL.format(
-    tag="pass.update_tag", scope="job.pass_id IS NOT NULL",
-    joins="JOIN apple_wallet_passes AS pass ON pass.id = job.pass_id AND pass.merchant_id = job.merchant_id",
-)).bindparams(bindparam("lease", type_=Interval()))
-_GOOGLE_CLAIM = text(_CLAIM_SQL.format(
-    tag="coalesce(class.update_tag, object.update_tag)", scope="job.pass_id IS NULL",
-    joins="""LEFT JOIN google_wallet_classes AS class ON class.id = job.google_class_id AND class.merchant_id = job.merchant_id
+_CLAIM = text(
+    _CLAIM_SQL.format(
+        tag="pass.update_tag",
+        scope="job.pass_id IS NOT NULL",
+        joins="JOIN apple_wallet_passes AS pass ON pass.id = job.pass_id AND pass.merchant_id = job.merchant_id",
+    )
+).bindparams(bindparam("lease", type_=Interval()))
+_GOOGLE_CLAIM = text(
+    _CLAIM_SQL.format(
+        tag="coalesce(class.update_tag, object.update_tag)",
+        scope="job.pass_id IS NULL",
+        joins="""LEFT JOIN google_wallet_classes AS class ON class.id = job.google_class_id AND class.merchant_id = job.merchant_id
              LEFT JOIN google_wallet_objects AS object ON object.id = job.google_object_id AND object.merchant_id = job.merchant_id""",
-)).bindparams(bindparam("lease", type_=Interval()))
+    )
+).bindparams(bindparam("lease", type_=Interval()))
 
 
 @dataclass
@@ -89,7 +108,9 @@ def _retry_after(value: str | None) -> float:
         return float(min(int(value[:6]), 86_400))
     try:
         retry_at = parsedate_to_datetime(value)
-        return min(max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds()), 86_400)
+        return min(
+            max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds()), 86_400
+        )
     except (ValueError, TypeError, OverflowError):
         return 0.0
 
@@ -108,7 +129,9 @@ def _apns_result(response: httpx.Response) -> Delivery:
         milliseconds = payload.get("timestamp")
         if type(milliseconds) is int:
             try:
-                invalid_since = datetime.fromtimestamp(milliseconds / 1000, timezone.utc)
+                invalid_since = datetime.fromtimestamp(
+                    milliseconds / 1000, timezone.utc
+                )
             except (OverflowError, OSError, ValueError):
                 pass
             else:
@@ -117,9 +140,14 @@ def _apns_result(response: httpx.Response) -> Delivery:
     if response.status_code == 400 and reason == "BadDeviceToken":
         return Delivery(invalid=True)
     if response.status_code == 429:
-        return Delivery("APNS_RATE_LIMITED", _retry_after(response.headers.get("Retry-After")))
+        return Delivery(
+            "APNS_RATE_LIMITED", _retry_after(response.headers.get("Retry-After"))
+        )
     if 500 <= response.status_code < 600:
-        return Delivery("APNS_SERVER_ERROR", max(900.0, _retry_after(response.headers.get("Retry-After"))))
+        return Delivery(
+            "APNS_SERVER_ERROR",
+            max(900.0, _retry_after(response.headers.get("Retry-After"))),
+        )
     if response.status_code == 403:
         return Delivery("APNS_CREDENTIAL_REJECTED")
     if reason == "IdleTimeout":
@@ -127,7 +155,9 @@ def _apns_result(response: httpx.Response) -> Delivery:
     return Delivery("APNS_REQUEST_REJECTED")
 
 
-async def _send(client: httpx.AsyncClient, slots: asyncio.Semaphore, token: str) -> Delivery:
+async def _send(
+    client: httpx.AsyncClient, slots: asyncio.Semaphore, token: str
+) -> Delivery:
     async with slots:
         try:
             async with asyncio.timeout(12):
@@ -139,20 +169,31 @@ async def _send(client: httpx.AsyncClient, slots: asyncio.Semaphore, token: str)
 
 def _claim_conditions(claim: Claim):
     return (
-        WalletJob.id == claim.id, WalletJob.status == JobStatus.PROCESSING,
-        WalletJob.claimed_tag == claim.claimed_tag, WalletJob.next_attempt_at == claim.lease_until,
+        WalletJob.id == claim.id,
+        WalletJob.status == JobStatus.PROCESSING,
+        WalletJob.claimed_tag == claim.claimed_tag,
+        WalletJob.next_attempt_at == claim.lease_until,
     )
 
 
 async def _claim_jobs(db: AsyncSession, *, google: bool = False) -> list[Claim]:
-    rows = (await db.execute(_GOOGLE_CLAIM if google else _CLAIM, {"batch_size": _BATCH_SIZE, "lease": _LEASE})).mappings()
+    rows = (
+        await db.execute(
+            _GOOGLE_CLAIM if google else _CLAIM,
+            {"batch_size": _BATCH_SIZE, "lease": _LEASE},
+        )
+    ).mappings()
     return [Claim(**row) for row in rows]
 
 
 async def _next_devices(claim: Claim, after: UUID | None) -> list:
     async with SessionLocal.begin() as db:
         expiry = await db.scalar(
-            update(WalletJob).where(*_claim_conditions(claim), WalletJob.next_attempt_at > func.clock_timestamp())
+            update(WalletJob)
+            .where(
+                *_claim_conditions(claim),
+                WalletJob.next_attempt_at > func.clock_timestamp(),
+            )
             .values(next_attempt_at=func.clock_timestamp() + _LEASE)
             .returning(WalletJob.next_attempt_at)
         )
@@ -163,29 +204,42 @@ async def _next_devices(claim: Claim, after: UUID | None) -> list:
             select(WalletDevice.id, WalletDevice.push_token, WalletDevice.updated_at)
             .join(WalletRegistration, WalletRegistration.device_id == WalletDevice.id)
             .where(WalletRegistration.pass_id == claim.pass_id)
-            .order_by(WalletDevice.id).limit(_DEVICE_PAGE)
+            .order_by(WalletDevice.id)
+            .limit(_DEVICE_PAGE)
         )
         if after is not None:
             query = query.where(WalletDevice.id > after)
         return list((await db.execute(query)).all())
 
 
-async def _deliver(client: httpx.AsyncClient, slots: asyncio.Semaphore, device) -> Delivery:
+async def _deliver(
+    client: httpx.AsyncClient, slots: asyncio.Semaphore, device
+) -> Delivery:
     result = await _send(client, slots, device.push_token)
     if result.invalid:
         async with SessionLocal.begin() as db:
             condition = (
-                WalletDevice.id == device.id, WalletDevice.push_token == device.push_token,
+                WalletDevice.id == device.id,
+                WalletDevice.push_token == device.push_token,
                 WalletDevice.updated_at == device.updated_at,
             )
-            if result.invalid_since is None or device.updated_at <= result.invalid_since:
+            if (
+                result.invalid_since is None
+                or device.updated_at <= result.invalid_since
+            ):
                 await db.execute(delete(WalletDevice).where(*condition))
     return result
 
 
-async def _finish(db: AsyncSession, claim: Claim, result: Delivery, *, interrupted: bool = False) -> None:
+async def _finish(
+    db: AsyncSession, claim: Claim, result: Delivery, *, interrupted: bool = False
+) -> None:
     job = await db.scalar(
-        select(WalletJob).where(*_claim_conditions(claim), WalletJob.next_attempt_at > func.clock_timestamp())
+        select(WalletJob)
+        .where(
+            *_claim_conditions(claim),
+            WalletJob.next_attempt_at > func.clock_timestamp(),
+        )
         .with_for_update()
     )
     if job is None:
@@ -221,15 +275,27 @@ async def _finish(db: AsyncSession, claim: Claim, result: Delivery, *, interrupt
     else:
         job.last_error = result.error
         if result.retry_after is not None and claim.attempts < _MAX_ATTEMPTS:
-            seconds = max(result.retry_after, 5 * 2 ** (claim.attempts - 1)) + uniform(0, 2.5)
+            seconds = max(result.retry_after, 5 * 2 ** (claim.attempts - 1)) + uniform(
+                0, 2.5
+            )
             job.status = JobStatus.PENDING
             job.next_attempt_at = func.clock_timestamp() + timedelta(seconds=seconds)
         else:
             job.status = JobStatus.FAILED
-            log_event(logging.WARNING, "wallet_update_failed", reason=result.error, attempts=claim.attempts)
+            log_event(
+                logging.WARNING,
+                "wallet_update_failed",
+                reason=result.error,
+                attempts=claim.attempts,
+            )
 
 
-async def _process(claim: Claim, client: httpx.AsyncClient, slots: asyncio.Semaphore, stop: asyncio.Event) -> None:
+async def _process(
+    claim: Claim,
+    client: httpx.AsyncClient,
+    slots: asyncio.Semaphore,
+    stop: asyncio.Event,
+) -> None:
     outcome = Delivery()
     after = None
     if claim.attempts > _MAX_ATTEMPTS:
@@ -239,13 +305,21 @@ async def _process(claim: Claim, client: httpx.AsyncClient, slots: asyncio.Semap
             devices = await _next_devices(claim, after)
             if not devices:
                 break
-            results = await asyncio.gather(*(_deliver(client, slots, device) for device in devices), return_exceptions=True)
+            results = await asyncio.gather(
+                *(_deliver(client, slots, device) for device in devices),
+                return_exceptions=True,
+            )
             for result in results:
                 if isinstance(result, Exception):
-                    log_event(logging.ERROR, "wallet_delivery_processing_failed", error=type(result).__name__)
+                    log_event(
+                        logging.ERROR,
+                        "wallet_delivery_processing_failed",
+                        error=type(result).__name__,
+                    )
                     result = Delivery("WALLET_DELIVERY_PROCESSING_ERROR", 0)
                 if result.retry_after is not None and (
-                    outcome.retry_after is None or result.retry_after > outcome.retry_after
+                    outcome.retry_after is None
+                    or result.retry_after > outcome.retry_after
                 ):
                     outcome = result
                 elif result.error and outcome.error is None:
@@ -258,16 +332,26 @@ async def _process(claim: Claim, client: httpx.AsyncClient, slots: asyncio.Semap
 
 
 async def _cleanup(db: AsyncSession) -> None:
-    for status, retention in ((JobStatus.COMPLETED, timedelta(days=1)), (JobStatus.FAILED, timedelta(days=14))):
+    for status, retention in (
+        (JobStatus.COMPLETED, timedelta(days=1)),
+        (JobStatus.FAILED, timedelta(days=14)),
+    ):
         old_ids = (
             select(WalletJob.id)
-            .where(WalletJob.status == status, WalletJob.updated_at < func.statement_timestamp() - retention)
-            .order_by(WalletJob.updated_at, WalletJob.id).limit(100).with_for_update(skip_locked=True)
+            .where(
+                WalletJob.status == status,
+                WalletJob.updated_at < func.statement_timestamp() - retention,
+            )
+            .order_by(WalletJob.updated_at, WalletJob.id)
+            .limit(100)
+            .with_for_update(skip_locked=True)
         )
         await db.execute(delete(WalletJob).where(WalletJob.id.in_(old_ids)))
 
 
-async def _process_google(claim: Claim, client: GoogleWallet, redis: Redis, stop: asyncio.Event) -> None:
+async def _process_google(
+    claim: Claim, client: GoogleWallet, redis: Redis, stop: asyncio.Event
+) -> None:
     result = Delivery()
     if claim.attempts > _MAX_ATTEMPTS:
         result = Delivery("GOOGLE_LEASE_RETRIES_EXHAUSTED")
@@ -275,23 +359,35 @@ async def _process_google(claim: Claim, client: GoogleWallet, redis: Redis, stop
         async with SessionLocal() as db:
             try:
                 if claim.google_class_id is not None:
-                    await sync_resource(db, client, redis, GoogleClass, claim.google_class_id)
+                    await sync_resource(
+                        db, client, redis, GoogleClass, claim.google_class_id
+                    )
                 elif claim.google_object_id is not None:
-                    await sync_resource(db, client, redis, GoogleObject, claim.google_object_id)
+                    await sync_resource(
+                        db, client, redis, GoogleObject, claim.google_object_id
+                    )
             except GoogleError as exc:
                 if exc.code == "GOOGLE_OBJECT_CLASS_UNAVAILABLE":
                     async with db.begin():
                         class_target = await db.scalar(
-                            select(GoogleClass.id).join(GoogleObject, GoogleObject.class_ref == GoogleClass.id)
+                            select(GoogleClass.id)
+                            .join(
+                                GoogleObject, GoogleObject.class_ref == GoogleClass.id
+                            )
                             .where(GoogleObject.id == claim.google_object_id)
                         )
                     try:
-                        program = await sync_resource(db, client, redis, GoogleClass, class_target)
+                        program = await sync_resource(
+                            db, client, redis, GoogleClass, class_target
+                        )
                     except GoogleError as class_error:
                         result = Delivery(class_error.code, class_error.retry_after)
                     else:
-                        result = (Delivery("GOOGLE_OBJECT_CLASS_UNAVAILABLE", 30) if program.review == "APPROVED"
-                                  else Delivery("GOOGLE_CLASS_REVIEW_REQUIRED"))
+                        result = (
+                            Delivery("GOOGLE_OBJECT_CLASS_UNAVAILABLE", 30)
+                            if program.review == "APPROVED"
+                            else Delivery("GOOGLE_CLASS_REVIEW_REQUIRED")
+                        )
                 else:
                     result = Delivery(exc.code, exc.retry_after)
     async with SessionLocal.begin() as db:
@@ -299,7 +395,9 @@ async def _process_google(claim: Claim, client: GoogleWallet, redis: Redis, stop
 
 
 async def run_worker(
-    client: httpx.AsyncClient | GoogleWallet, stop: asyncio.Event, google_redis: Redis | None = None,
+    client: httpx.AsyncClient | GoogleWallet,
+    stop: asyncio.Event,
+    google_redis: Redis | None = None,
 ) -> None:
     slots = asyncio.Semaphore(_BATCH_SIZE)
     loop = asyncio.get_running_loop()
@@ -313,16 +411,28 @@ async def run_worker(
                     cleanup_at = loop.time() + 300
             if claims:
                 tasks = (
-                    (_process_google(claim, client, google_redis, stop) for claim in claims)
-                    if google_redis is not None else (_process(claim, client, slots, stop) for claim in claims)
+                    (
+                        _process_google(claim, client, google_redis, stop)
+                        for claim in claims
+                    )
+                    if google_redis is not None
+                    else (_process(claim, client, slots, stop) for claim in claims)
                 )
                 results = await asyncio.gather(*tasks, return_exceptions=True)
                 for result in results:
                     if isinstance(result, Exception):
-                        log_event(logging.ERROR, "wallet_worker_job_error", error=type(result).__name__)
+                        log_event(
+                            logging.ERROR,
+                            "wallet_worker_job_error",
+                            error=type(result).__name__,
+                        )
                 continue
         except (SQLAlchemyError, OSError) as exc:
-            log_event(logging.WARNING, "wallet_worker_database_error", error=type(exc).__name__)
+            log_event(
+                logging.WARNING,
+                "wallet_worker_database_error",
+                error=type(exc).__name__,
+            )
         try:
             await asyncio.wait_for(stop.wait(), timeout=2)
         except TimeoutError:
@@ -352,19 +462,30 @@ async def main() -> None:
                 redis = await resources.enter_async_context(create_redis())
                 if apple:
                     context = apns_ssl_context(load_credentials())
-                    apns = await resources.enter_async_context(httpx.AsyncClient(
-                        base_url=settings.APPLE_APNS_HOST, http1=False, http2=True, verify=context,
-                        trust_env=False, timeout=8, headers={"apns-topic": settings.APPLE_PASS_TYPE_ID},
-                    ))
+                    apns = await resources.enter_async_context(
+                        httpx.AsyncClient(
+                            base_url=settings.APPLE_APNS_HOST,
+                            http1=False,
+                            http2=True,
+                            verify=context,
+                            trust_env=False,
+                            timeout=8,
+                            headers={"apns-topic": settings.APPLE_PASS_TYPE_ID},
+                        )
+                    )
                     workers.create_task(run_worker(apns, stop))
                 if google:
                     wallet = GoogleWallet(load_google_credentials())
                     resources.push_async_callback(wallet.aclose)
                     workers.create_task(run_worker(wallet, stop, redis))
-                workers.create_task(run_campaigns(stop, wallet, redis if google else None))
+                workers.create_task(
+                    run_campaigns(stop, wallet, redis if google else None)
+                )
                 workers.create_task(run_expirations(stop))
                 workers.create_task(publish_heartbeat(redis, stop))
-                log_event(logging.INFO, "wallet_worker_started", apple=apple, google=google)
+                log_event(
+                    logging.INFO, "wallet_worker_started", apple=apple, google=google
+                )
     finally:
         HEARTBEAT_FILE.unlink(missing_ok=True)
         await engine.dispose()

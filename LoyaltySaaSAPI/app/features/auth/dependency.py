@@ -21,13 +21,21 @@ from app.features.subscriptions.access import covered, require_coverage
 from app.features.users.model import EMPLOYEE_ROLE, USER_PROFILE_COLUMNS, User
 from app.features.users.schema import IdentityResponse
 
-_access_cookie = APIKeyCookie(name=ACCESS_COOKIE, scheme_name="AccessCookie", auto_error=False)
+_access_cookie = APIKeyCookie(
+    name=ACCESS_COOKIE, scheme_name="AccessCookie", auto_error=False
+)
 
 
 def _profile_query() -> Select:
-    grants = permission_codes(User.id).with_only_columns(func.array_agg(Permission.code)).correlate(User).scalar_subquery()
+    grants = (
+        permission_codes(User.id)
+        .with_only_columns(func.array_agg(Permission.code))
+        .correlate(User)
+        .scalar_subquery()
+    )
     return select(
-        *USER_PROFILE_COLUMNS, Role.name.label("role"),
+        *USER_PROFILE_COLUMNS,
+        Role.name.label("role"),
         case((User.role_id == EMPLOYEE_ROLE, grants)).label("permissions"),
     ).join(Role, Role.id == User.role_id)
 
@@ -39,12 +47,16 @@ class UserSession:
 
 
 async def load_identity(db: AsyncSession, user_id: UUID) -> IdentityResponse:
-    row = (await db.execute(_profile_query().where(User.id == user_id))).mappings().one()
+    row = (
+        (await db.execute(_profile_query().where(User.id == user_id))).mappings().one()
+    )
     return _identity(row)
 
 
 def _identity(row: RowMapping) -> IdentityResponse:
-    return IdentityResponse.model_validate({**row, "permissions": sorted(row["permissions"] or ())})
+    return IdentityResponse.model_validate(
+        {**row, "permissions": sorted(row["permissions"] or ())}
+    )
 
 
 async def get_active_user(
@@ -56,18 +68,40 @@ async def get_active_user(
         raise authentication_failed()
 
     async with db.begin():
-        row = (await db.execute(
-            _profile_query().add_columns(case((User.role_id == EMPLOYEE_ROLE, covered(User.merchant_id, User.branch_id)),
-                                              else_=True).label("subscription_access"))
-            .join(AuthSession, AuthSession.user_id == User.id)
-            .outerjoin(Merchant, Merchant.id == User.merchant_id)
-            .outerjoin(Branch, and_(Branch.id == User.branch_id, Branch.merchant_id == User.merchant_id))
-            .where(
-                User.id == claims.user_id, User.is_active.is_(True), *live_session_conditions(claims),
-                or_(User.merchant_id.is_(None), Merchant.is_active.is_(True)),
-                or_(User.branch_id.is_(None), Branch.is_active.is_(True)),
+        row = (
+            (
+                await db.execute(
+                    _profile_query()
+                    .add_columns(
+                        case(
+                            (
+                                User.role_id == EMPLOYEE_ROLE,
+                                covered(User.merchant_id, User.branch_id),
+                            ),
+                            else_=True,
+                        ).label("subscription_access")
+                    )
+                    .join(AuthSession, AuthSession.user_id == User.id)
+                    .outerjoin(Merchant, Merchant.id == User.merchant_id)
+                    .outerjoin(
+                        Branch,
+                        and_(
+                            Branch.id == User.branch_id,
+                            Branch.merchant_id == User.merchant_id,
+                        ),
+                    )
+                    .where(
+                        User.id == claims.user_id,
+                        User.is_active.is_(True),
+                        *live_session_conditions(claims),
+                        or_(User.merchant_id.is_(None), Merchant.is_active.is_(True)),
+                        or_(User.branch_id.is_(None), Branch.is_active.is_(True)),
+                    )
+                )
             )
-        )).mappings().one_or_none()
+            .mappings()
+            .one_or_none()
+        )
         if row is None:
             raise authentication_failed()
         if not row["subscription_access"]:

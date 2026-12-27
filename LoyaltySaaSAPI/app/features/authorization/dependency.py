@@ -21,7 +21,8 @@ def require_roles(*roles: RoleName) -> Callable[[UserSession], UserSession]:
 def require_permissions(*codes: str) -> Callable[[UserSession], UserSession]:
     def authorize(user: ActiveUser) -> UserSession:
         if not codes or not all(
-            code in registry.PERMISSIONS and code in user.profile.permissions for code in codes
+            code in registry.PERMISSIONS and code in user.profile.permissions
+            for code in codes
         ):
             raise HTTPException(403, "Insufficient authorization.")
         return user

@@ -14,7 +14,13 @@ AUTH = "/api/v1/auth"
 
 @pytest.mark.parametrize("role", [RoleName.MERCHANT_OWNER, RoleName.SUPER_ADMIN])
 async def test_revoked_admin_session_cannot_finish_an_in_flight_password_reset(
-    browser, make_tenant, make_user, login, monkeypatch, sample_hash, role,
+    browser,
+    make_tenant,
+    make_user,
+    login,
+    monkeypatch,
+    sample_hash,
+    role,
 ):
     tenant = await make_tenant()
     if role == RoleName.MERCHANT_OWNER:
@@ -24,7 +30,9 @@ async def test_revoked_admin_session_cannot_finish_an_in_flight_password_reset(
         path = f"/api/v1/my/employees/{target.id}/password"
     else:
         administrator = await make_user("platform", role=role)
-        target = await make_user("target-owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
+        target = await make_user(
+            "target-owner", role=RoleName.MERCHANT_OWNER, tenant=tenant
+        )
         module = user_service
         path = f"/api/v1/merchant-owners/{target.id}/password"
 
@@ -41,7 +49,10 @@ async def test_revoked_admin_session_cannot_finish_an_in_flight_password_reset(
         assert (await login(employee, target.username)).status_code == 200
         logout.cookies.update(actor.cookies)
         monkeypatch.setattr(module, "hash_password", hash_after_logout)
-        data = {"new_password": "another test password", "password_confirmation": "another test password"}
+        data = {
+            "new_password": "another test password",
+            "password_confirmation": "another test password",
+        }
         async with asyncio.TaskGroup() as tasks:
             in_flight = tasks.create_task(actor.put(path, json=data))
             try:
@@ -53,7 +64,9 @@ async def test_revoked_admin_session_cannot_finish_an_in_flight_password_reset(
         assert (await employee.get(f"{AUTH}/me")).status_code == 200
 
 
-async def test_status_preserves_independent_account_branch_and_tenant_state(browser, make_tenant, make_user, login):
+async def test_status_preserves_independent_account_branch_and_tenant_state(
+    browser, make_tenant, make_user, login
+):
     one, other = await make_tenant("First"), await make_tenant("Second")
     merchant, branches = one
     await make_user("platform", role=RoleName.SUPER_ADMIN)
@@ -65,29 +78,48 @@ async def test_status_preserves_independent_account_branch_and_tenant_state(brow
     merchant_status = f"/api/v1/merchants/{merchant.id}/status"
     first_branch = f"/api/v1/merchants/{merchant.id}/branches/{branches[0].id}/status"
     second_branch = f"/api/v1/merchants/{merchant.id}/branches/{branches[1].id}/status"
-    async with browser() as platform, browser() as owner, browser() as first, browser() as second, browser() as outsider:
+    async with (
+        browser() as platform,
+        browser() as owner,
+        browser() as first,
+        browser() as second,
+        browser() as outsider,
+    ):
         for client, name in (
-            (platform, "platform"), (owner, "owner"), (first, "branch-one"),
-            (second, "branch-two"), (outsider, "outsider"),
+            (platform, "platform"),
+            (owner, "owner"),
+            (first, "branch-one"),
+            (second, "branch-two"),
+            (outsider, "outsider"),
         ):
             assert (await login(client, name)).status_code == 200
-        assert (await platform.put(first_branch, json={"is_active": False})).status_code == 200
+        assert (
+            await platform.put(first_branch, json={"is_active": False})
+        ).status_code == 200
         assert (await first.get(f"{AUTH}/me")).status_code == 401
         assert (await first.post(f"{AUTH}/refresh")).status_code == 401
         assert (await login(first, "branch-one")).status_code == 401
         assert (await owner.get(f"{AUTH}/me")).status_code == 200
         assert (await second.get(f"{AUTH}/me")).status_code == 200
-        assert (await platform.put(first_branch, json={"is_active": True})).status_code == 200
+        assert (
+            await platform.put(first_branch, json={"is_active": True})
+        ).status_code == 200
         assert (await first.get(f"{AUTH}/me")).status_code == 401
         assert (await login(first, "branch-one")).status_code == 200
-        assert (await platform.put(second_branch, json={"is_active": False})).status_code == 200
-        assert (await platform.put(merchant_status, json={"is_active": False})).status_code == 200
+        assert (
+            await platform.put(second_branch, json={"is_active": False})
+        ).status_code == 200
+        assert (
+            await platform.put(merchant_status, json={"is_active": False})
+        ).status_code == 200
         for affected in (owner, first, second):
             assert (await affected.get(f"{AUTH}/me")).status_code == 401
             assert (await affected.post(f"{AUTH}/refresh")).status_code == 401
         assert (await login(owner, "owner")).status_code == 401
         assert (await outsider.get(f"{AUTH}/me")).status_code == 200
-        assert (await platform.put(merchant_status, json={"is_active": True})).status_code == 200
+        assert (
+            await platform.put(merchant_status, json={"is_active": True})
+        ).status_code == 200
         assert (await owner.get(f"{AUTH}/me")).status_code == 401
         assert (await first.get(f"{AUTH}/me")).status_code == 401
         assert (await login(owner, "owner")).status_code == 200
@@ -96,13 +128,22 @@ async def test_status_preserves_independent_account_branch_and_tenant_state(brow
         assert (await login(second, "disabled")).status_code == 401
 
 
-async def test_login_wins_lock_then_merchant_deactivation_revokes_it(browser, make_tenant, make_user, login, monkeypatch):
+async def test_login_wins_lock_then_merchant_deactivation_revokes_it(
+    browser, make_tenant, make_user, login, monkeypatch
+):
     tenant = await make_tenant()
     merchant, _ = tenant
     await make_user("platform", role=RoleName.SUPER_ADMIN)
     await make_user("concurrent", tenant=tenant)
-    scoped, deactivate_started, resume = asyncio.Event(), asyncio.Event(), asyncio.Event()
-    original_scope, original_merchant = auth.lock_active_scope, merchant_service.lock_merchant
+    scoped, deactivate_started, resume = (
+        asyncio.Event(),
+        asyncio.Event(),
+        asyncio.Event(),
+    )
+    original_scope, original_merchant = (
+        auth.lock_active_scope,
+        merchant_service.lock_merchant,
+    )
 
     async def pause_login(db, merchant_id, branch_id):
         result = await original_scope(db, merchant_id, branch_id)
@@ -123,9 +164,12 @@ async def test_login_wins_lock_then_merchant_deactivation_revokes_it(browser, ma
             login_task = tasks.create_task(login(device, "concurrent"))
             try:
                 await asyncio.wait_for(scoped.wait(), timeout=5)
-                disable = tasks.create_task(platform.put(
-                    f"/api/v1/merchants/{merchant.id}/status", json={"is_active": False},
-                ))
+                disable = tasks.create_task(
+                    platform.put(
+                        f"/api/v1/merchants/{merchant.id}/status",
+                        json={"is_active": False},
+                    )
+                )
                 await asyncio.wait_for(deactivate_started.wait(), timeout=5)
                 assert not disable.done()
             finally:
@@ -136,12 +180,18 @@ async def test_login_wins_lock_then_merchant_deactivation_revokes_it(browser, ma
         assert (await device.post(f"{AUTH}/refresh")).status_code == 401
 
 
-async def test_branch_deactivation_wins_lock_and_blocks_refresh(browser, make_tenant, make_user, login, monkeypatch):
+async def test_branch_deactivation_wins_lock_and_blocks_refresh(
+    browser, make_tenant, make_user, login, monkeypatch
+):
     tenant = await make_tenant()
     merchant, branches = tenant
     await make_user("platform", role=RoleName.SUPER_ADMIN)
     await make_user("concurrent", tenant=tenant)
-    deactivating, refresh_started, resume = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    deactivating, refresh_started, resume = (
+        asyncio.Event(),
+        asyncio.Event(),
+        asyncio.Event(),
+    )
     original_revoke = branch_service.revoke_scope_sessions
     original_lock = auth.lock_live_session
 
@@ -160,9 +210,12 @@ async def test_branch_deactivation_wins_lock_and_blocks_refresh(browser, make_te
         monkeypatch.setattr(branch_service, "revoke_scope_sessions", pause_revoke)
         monkeypatch.setattr(auth, "lock_live_session", observe_refresh)
         async with asyncio.TaskGroup() as tasks:
-            disable = tasks.create_task(platform.put(
-                f"/api/v1/merchants/{merchant.id}/branches/{branches[0].id}/status", json={"is_active": False},
-            ))
+            disable = tasks.create_task(
+                platform.put(
+                    f"/api/v1/merchants/{merchant.id}/branches/{branches[0].id}/status",
+                    json={"is_active": False},
+                )
+            )
             try:
                 await asyncio.wait_for(deactivating.wait(), timeout=5)
                 refresh = tasks.create_task(device.post(f"{AUTH}/refresh"))

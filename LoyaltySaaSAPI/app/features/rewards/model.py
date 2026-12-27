@@ -3,7 +3,17 @@ from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy import func, text, true
 from sqlalchemy.dialects.postgresql import ENUM
 from sqlalchemy.orm import Mapped, mapped_column
@@ -38,9 +48,17 @@ class Reward(Base):
             name="ck_rewards_value",
         ),
         Index("ix_rewards_merchant_created", "merchant_id", "created_at", "id"),
-        Index("ix_rewards_public_created", "merchant_id", "created_at", "id", postgresql_where=text("is_active")),
         Index(
-            "ix_rewards_public_image", "merchant_id", "image_path",
+            "ix_rewards_public_created",
+            "merchant_id",
+            "created_at",
+            "id",
+            postgresql_where=text("is_active"),
+        ),
+        Index(
+            "ix_rewards_public_image",
+            "merchant_id",
+            "image_path",
             postgresql_where=text("is_active AND image_path IS NOT NULL"),
         ),
     )
@@ -55,13 +73,19 @@ class Reward(Base):
     description: Mapped[str | None] = mapped_column(Text)
     description_ar: Mapped[str | None] = mapped_column(Text)
     description_en: Mapped[str | None] = mapped_column(Text)
-    reward_type: Mapped[RewardType] = mapped_column(ENUM(RewardType, name="reward_type"))
+    reward_type: Mapped[RewardType] = mapped_column(
+        ENUM(RewardType, name="reward_type")
+    )
     image_path: Mapped[str | None] = mapped_column(String(36))
     points_required: Mapped[int] = mapped_column(BigInteger)
     reward_value: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
     currency: Mapped[str | None] = mapped_column(String(3))
     is_active: Mapped[bool] = mapped_column(server_default=true())
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.statement_timestamp(),
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.statement_timestamp(),
     )

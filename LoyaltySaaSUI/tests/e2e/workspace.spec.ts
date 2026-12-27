@@ -2,17 +2,28 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page } from '@playwright/test'
 import type { Identity, Role } from '../../src/features/auth/contracts'
 import { fixtureIdentity, problem } from '../fixtures/auth'
-import { mockDashboard, mockOwnerDashboard, test } from '../fixtures/mocked-api'
+import {
+  mockDashboard,
+  mockEmployeeDashboard,
+  mockOwnerDashboard,
+  test,
+} from '../fixtures/mocked-api'
 
 const merchant = { name: 'Cedar Market', name_ar: 'أسواق الأرز', name_en: 'Cedar Market' }
 const branch = { name: 'Old Town', name_ar: 'البلدة القديمة', name_en: 'Old Town' }
 const workspaceBase = { SUPER_ADMIN: '/admin', MERCHANT_OWNER: '/merchant', EMPLOYEE: '/employee' }
 
-async function workspaceFixture(page: Page, role: Role, language: 'ar' | 'en' = 'en') {
-  const identity = fixtureIdentity(role)
+async function workspaceFixture(
+  page: Page,
+  role: Role,
+  language: 'ar' | 'en' = 'en',
+  permissions?: string[],
+) {
+  const identity = { ...fixtureIdentity(role), ...(permissions && { permissions }) }
   const requests = { identity: 0, branding: 0 }
   if (role === 'SUPER_ADMIN') await mockDashboard(page)
   if (role === 'MERCHANT_OWNER') await mockOwnerDashboard(page)
+  if (role === 'EMPLOYEE') await mockEmployeeDashboard(page)
   await page.addInitScript(
     ({ id, language }) => {
       const key = `loyaltysaas.preferences.v1.account.${id}`
@@ -93,7 +104,7 @@ test('RTL drawer traps keyboard focus, closes on Escape and navigates from a tab
   expect((await drawer.boundingBox())?.x).toBeGreaterThan(0)
   await expect(drawer.getByText('أسواق الأرز', { exact: true })).toBeVisible()
   await page.keyboard.press('Shift+Tab')
-  await expect(drawer.getByRole('link', { name: 'المظهر' })).toBeFocused()
+  await expect(drawer.getByRole('link', { name: 'الإعدادات', exact: true })).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(drawer.getByRole('button', { name: 'إغلاق التنقل' })).toBeFocused()
   await page.keyboard.press('Escape')
@@ -101,7 +112,7 @@ test('RTL drawer traps keyboard focus, closes on Escape and navigates from a tab
   await expect(trigger).toBeFocused()
   await page.setViewportSize({ width: 768, height: 900 })
   await trigger.click()
-  await drawer.getByRole('link', { name: 'إعدادات الحساب' }).click()
+  await drawer.getByRole('link', { name: 'الإعدادات', exact: true }).click()
   await expect(drawer).toBeHidden()
   await expect(page.getByRole('main')).toBeFocused()
   await expect(page.getByRole('main').getByText('البلدة القديمة', { exact: true })).toBeVisible()
@@ -279,3 +290,46 @@ for (const [index, width] of viewports.entries()) {
     expect(result.violations).toEqual([])
   })
 }
+
+test('employee quick service uses the redemption grant and only the assigned branch', async ({
+  page,
+}) => {
+  const identity = fixtureIdentity('EMPLOYEE')
+  await workspaceFixture(page, 'EMPLOYEE', 'en', ['rewards.redeem'])
+  let lookups = 0
+  const customer = { id: 'b84ad03d-83be-4bd6-9ec1-8141ba7952b7', full_name: 'Service Customer' }
+  await page.route('**/api/v1/my/rewards/customer-lookup', (route) => {
+    lookups++
+    expect(route.request().postDataJSON()).toEqual({ loyalty_code: 'a'.repeat(32), page_size: 1 })
+    return route.fulfill({
+      json: { items: [customer], total: 1, page: 1, page_size: 1, total_pages: 1 },
+    })
+  })
+  await page.route('**/api/v1/my/rewards/redemptions/preview', (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({
+      customer_id: customer.id,
+      branch_id: identity.branch_id,
+    })
+    return route.fulfill({
+      json: { customer, points_balance: 7, redeemable_balance: 7, rewards: { items: [] } },
+    })
+  })
+  await page.goto('/employee')
+  await expect(
+    page.getByRole('link', { name: 'Quick Customer Service', exact: true }),
+  ).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Marketing', exact: true })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Quick Customer Service', exact: true }).click()
+  await page.locator('input[name=loyalty_code]').fill('a'.repeat(32))
+  await page.locator('input[name=loyalty_code]').press('Enter')
+  await expect(page.getByRole('heading', { name: customer.full_name })).toBeVisible()
+  await expect(page.getByText(/Points available to redeem/)).toContainText('7')
+  await expect(page.getByRole('button', { name: 'Earn points', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Scan next customer' }).click()
+  await expect(page.locator('input[name=loyalty_code]')).toHaveValue('')
+  expect(lookups).toBe(1)
+  await page.goto('/employee/transactions')
+  await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible()
+  await page.goto('/employee/service?branch=8e8e293e-8aaa-4c5c-b332-f556ebc9e7f7')
+  await expect(page.locator('input[name=loyalty_code]')).toHaveCount(0)
+})

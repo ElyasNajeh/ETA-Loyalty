@@ -125,6 +125,8 @@
     "new_customers": "New customers",
     "transactions_earn": "Earning transactions",
     "transactions_redeem": "Redemptions",
-    "transactions_reversal": "Reversals"
+    "transactions_reversal": "Reversals",
+    "marketing_accepted": "Provider accepted",
+    "marketing_failed": "Provider failed"
   }
 }

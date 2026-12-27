@@ -3,21 +3,44 @@ from decimal import Decimal
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from app.features.rewards.model import RewardType
 from app.shared.bilingual import Language, blank_as_none, validate_optional_pairs
 from app.shared.fields import (
-    MAX_BALANCE, ExactInteger, IntegerString, Name, PositiveMoney, StrictBool, StrictInput, multiline_text, parse_integer_string,
+    MAX_BALANCE,
+    ExactInteger,
+    IntegerString,
+    Name,
+    PositiveMoney,
+    StrictBool,
+    StrictInput,
+    multiline_text,
+    parse_integer_string,
 )
 from app.shared.pagination import ListFilters
 
 MONETARY_TYPES = frozenset({RewardType.VOUCHER, RewardType.FIXED_DISCOUNT})
 NO_VALUE_TYPES = frozenset({RewardType.FREE_ITEM, RewardType.CUSTOM})
-Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000), AfterValidator(multiline_text)]
+Description = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, max_length=4000),
+    AfterValidator(multiline_text),
+]
 OptionalDescription = Annotated[Description | None, BeforeValidator(blank_as_none)]
-RewardPoints = Annotated[int, Field(strict=True, gt=0, le=MAX_BALANCE),
-                         BeforeValidator(parse_integer_string, json_schema_input_type=int | IntegerString)]
+RewardPoints = Annotated[
+    int,
+    Field(strict=True, gt=0, le=MAX_BALANCE),
+    BeforeValidator(parse_integer_string, json_schema_input_type=int | IntegerString),
+]
 
 
 def validate_reward_value(kind: RewardType, amount: Decimal | None) -> None:
@@ -59,9 +82,17 @@ class RewardPatch(StrictInput):
 
     @model_validator(mode="after")
     def validate_changes(self) -> Self:
-        required = self.model_fields_set & {"reward_type", "points_required", "is_active"}
-        if not self.model_fields_set or any(getattr(self, field) is None for field in required):
-            raise ValueError("Provide changes and keep required reward fields non-null.")
+        required = self.model_fields_set & {
+            "reward_type",
+            "points_required",
+            "is_active",
+        }
+        if not self.model_fields_set or any(
+            getattr(self, field) is None for field in required
+        ):
+            raise ValueError(
+                "Provide changes and keep required reward fields non-null."
+            )
         return self
 
 

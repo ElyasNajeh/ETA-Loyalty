@@ -51,9 +51,9 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
     customer_id: customerId,
     branch_id: branch.branchId,
     transaction_type: kind,
-    customer_search: customerId ? undefined : customer || undefined,
-    actor_search: actor || undefined,
-    include_labels: true,
+    customer_search: customerId || api.employee ? undefined : customer || undefined,
+    actor_search: api.employee ? undefined : actor || undefined,
+    include_labels: !api.employee,
     include_summary: !customerId,
   }
   const query = useQuery<Schema['TransactionsPage'], ApiError>({
@@ -70,7 +70,7 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
       header: t('owner.reference'),
       cell: ({ row }) => <bdi title={row.original.id}>{row.original.id.slice(0, 8)}</bdi>,
     },
-    ...(!customerId
+    ...(!customerId && !api.employee
       ? [
           {
             accessorKey: 'customer_name',
@@ -135,6 +135,13 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
       ),
     },
   ]
+  const visibleColumns = api.employee
+    ? columns.filter(
+        (column) =>
+          !('accessorKey' in column) ||
+          !['branch_name', 'actor_name'].includes(String(column.accessorKey)),
+      )
+    : columns
   const summary = query.data?.summary
   return (
     <section className="workspace-panel grid min-w-0 gap-4">
@@ -165,18 +172,20 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
           value={state.search}
           onChange={(value) => state.setCriterion('search', value, true)}
         />
-        {!customerId && (
+        {!api.employee && !customerId && (
           <SearchInput
             label={t('owner.customerNameSearch')}
             value={customer}
             onChange={(value) => state.setCriterion('customer', value, true)}
           />
         )}
-        <SearchInput
-          label={t('owner.actorSearch')}
-          value={actor}
-          onChange={(value) => state.setCriterion('actor', value, true)}
-        />
+        {!api.employee && (
+          <SearchInput
+            label={t('owner.actorSearch')}
+            value={actor}
+            onChange={(value) => state.setCriterion('actor', value, true)}
+          />
+        )}
         <ListSelect
           label={t('owner.transactionType')}
           value={kind ?? ''}
@@ -229,7 +238,7 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
       ) : (
         <BillingTable
           query={query}
-          columns={columns}
+          columns={visibleColumns}
           state={state}
           label={t('workspace.ownerTransactions')}
           filtered={

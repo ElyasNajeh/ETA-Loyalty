@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useLocation, useOutletContext } from 'react-router'
+import { useIdentity } from '@/features/auth/context'
 import { AsyncContent } from '@/components/shared/async-content'
 import type { WorkspaceBranding } from '@/features/workspace/branding'
 import { hasCoverage, useOwnerBranch, useOwnerEntitlement } from './api'
@@ -23,14 +24,16 @@ const MerchantEditor = lazy(() =>
   })),
 )
 const tabs = ['account', 'merchant', 'appearance'] as const
+const employeeTabs = ['account', 'appearance'] as const
 
 export function Component() {
   const { t } = useTranslation()
+  const { role } = useIdentity()
   return (
     <div className="grid min-w-0 gap-4">
       <h1 className="text-2xl font-bold">{t('workspace.settings')}</h1>
       <WorkspaceTabs
-        items={tabs}
+        items={role === 'EMPLOYEE' ? employeeTabs : tabs}
         initial="account"
         label="workspace.settings"
         tabLabel={(tab) => t(`owner.settingsTab.${tab}`)}
@@ -55,11 +58,19 @@ export function Component() {
 }
 
 export function SettingsRedirect() {
+  const { role } = useIdentity()
   const { pathname, search, hash } = useLocation()
   const params = new URLSearchParams(search)
   params.set('tab', pathname.endsWith('/appearance') ? 'appearance' : 'account')
   return (
-    <Navigate replace to={{ pathname: '/merchant/settings', search: params.toString(), hash }} />
+    <Navigate
+      replace
+      to={{
+        pathname: role === 'EMPLOYEE' ? '/employee/settings' : '/merchant/settings',
+        search: params.toString(),
+        hash,
+      }}
+    />
   )
 }
 

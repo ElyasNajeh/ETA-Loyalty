@@ -12,8 +12,11 @@ depends_on = None
 
 def upgrade() -> None:
     op.add_column("customers", sa.Column("date_of_birth", sa.Date()))
-    op.create_check_constraint("ck_customers_birth_date", "customers",
-                               "date_of_birth <= (created_at AT TIME ZONE 'Asia/Hebron')::date")
+    op.create_check_constraint(
+        "ck_customers_birth_date",
+        "customers",
+        "date_of_birth <= (created_at AT TIME ZONE 'Asia/Hebron')::date",
+    )
     op.create_table(
         "customer_marketing_consent",
         sa.Column("merchant_id", sa.Uuid(), primary_key=True),
@@ -21,13 +24,26 @@ def upgrade() -> None:
         sa.Column("granted", sa.Boolean(), nullable=False),
         sa.Column("language", sa.String(2), nullable=False),
         sa.Column("terms_version", sa.String(32), nullable=False),
-        sa.Column("recorded_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "recorded_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.Column("withdrawn_at", sa.DateTime(timezone=True)),
-        sa.ForeignKeyConstraint(["merchant_id", "customer_id"], ["customers.merchant_id", "customers.id"],
-                                name="fk_customer_marketing_consent_scope", ondelete="RESTRICT"),
-        sa.CheckConstraint("language IN ('ar', 'en')", name="ck_customer_marketing_consent_language"),
-        sa.CheckConstraint("withdrawn_at IS NULL OR (granted AND withdrawn_at >= recorded_at)",
-                           name="ck_customer_marketing_consent_withdrawal"),
+        sa.ForeignKeyConstraint(
+            ["merchant_id", "customer_id"],
+            ["customers.merchant_id", "customers.id"],
+            name="fk_customer_marketing_consent_scope",
+            ondelete="RESTRICT",
+        ),
+        sa.CheckConstraint(
+            "language IN ('ar', 'en')", name="ck_customer_marketing_consent_language"
+        ),
+        sa.CheckConstraint(
+            "withdrawn_at IS NULL OR (granted AND withdrawn_at >= recorded_at)",
+            name="ck_customer_marketing_consent_withdrawal",
+        ),
     )
 
 

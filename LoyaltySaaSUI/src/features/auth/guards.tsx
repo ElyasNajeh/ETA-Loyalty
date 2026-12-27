@@ -1,6 +1,6 @@
 import { ShieldAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Link, Navigate, Outlet, useLocation } from 'react-router'
+import { Link, Navigate, Outlet, useLocation, useOutletContext } from 'react-router'
 import { AsyncContent } from '@/components/shared/async-content'
 import { Button } from '@/components/ui/button'
 import { AppearanceControls } from '@/components/shared/appearance-controls'
@@ -66,10 +66,11 @@ export function GuestOnly() {
 export function RequireAccess(rule: Parameters<typeof canAccess>[1]) {
   const state = useAuth()
   const { pathname } = useLocation()
+  const context = useOutletContext()
   if (state.status !== 'authenticated')
     return <Navigate to="/login" replace state={{ returnTo: pathname }} />
   return canAccess(state.identity, rule) ? (
-    <Outlet />
+    <Outlet context={context} />
   ) : (
     <AccessDenied home={portals[state.identity.role]} />
   )

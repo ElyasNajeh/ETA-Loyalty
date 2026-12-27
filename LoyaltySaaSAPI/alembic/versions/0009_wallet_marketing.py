@@ -11,7 +11,8 @@ depends_on = None
 def upgrade() -> None:
     op.drop_constraint("ck_audit_logs_actor", "audit_logs", type_="check")
     op.create_check_constraint(
-        "ck_audit_logs_actor", "audit_logs",
+        "ck_audit_logs_actor",
+        "audit_logs",
         "actor_user_id IS NOT NULL OR action = 'customer.recovery_consumed' OR "
         "(entity_type = 'marketing_campaign' AND merchant_id IS NOT NULL AND "
         "action IN ('marketing.campaign_started', 'marketing.campaign_blocked'))",
@@ -31,9 +32,15 @@ def upgrade() -> None:
         CREATE INDEX ix_branches_wallet_locations ON branches (merchant_id, created_at, id)
         WHERE is_active AND proximity_enabled
     """)
-    op.execute("CREATE TYPE marketing_target_type AS ENUM ('ALL_CUSTOMERS', 'BY_BRANCH', 'SELECTED_CUSTOMERS')")
-    op.execute("CREATE TYPE marketing_campaign_status AS ENUM ('DRAFT', 'SCHEDULED', 'SENDING', 'COMPLETED', 'FAILED', 'CANCELLED')")
-    op.execute("CREATE TYPE marketing_recipient_status AS ENUM ('PENDING', 'PROCESSING', 'ACCEPTED', 'FAILED', 'SKIPPED')")
+    op.execute(
+        "CREATE TYPE marketing_target_type AS ENUM ('ALL_CUSTOMERS', 'BY_BRANCH', 'SELECTED_CUSTOMERS')"
+    )
+    op.execute(
+        "CREATE TYPE marketing_campaign_status AS ENUM ('DRAFT', 'SCHEDULED', 'SENDING', 'COMPLETED', 'FAILED', 'CANCELLED')"
+    )
+    op.execute(
+        "CREATE TYPE marketing_recipient_status AS ENUM ('PENDING', 'PROCESSING', 'ACCEPTED', 'FAILED', 'SKIPPED')"
+    )
     op.execute("""
         CREATE TABLE marketing_campaigns (
             id uuid PRIMARY KEY,
@@ -71,13 +78,19 @@ def upgrade() -> None:
             )
         )
     """)
-    op.execute("CREATE INDEX ix_marketing_campaign_history ON marketing_campaigns (merchant_id, created_at, id)")
-    op.execute("CREATE INDEX ix_marketing_campaign_quota ON marketing_campaigns (merchant_id, started_at) WHERE started_at IS NOT NULL")
+    op.execute(
+        "CREATE INDEX ix_marketing_campaign_history ON marketing_campaigns (merchant_id, created_at, id)"
+    )
+    op.execute(
+        "CREATE INDEX ix_marketing_campaign_quota ON marketing_campaigns (merchant_id, started_at) WHERE started_at IS NOT NULL"
+    )
     op.execute("""
         CREATE INDEX ix_marketing_campaign_due ON marketing_campaigns (coalesce(scheduled_at, updated_at), id)
         WHERE status = 'SCHEDULED'
     """)
-    op.execute("CREATE INDEX ix_marketing_campaign_sending ON marketing_campaigns (id) WHERE status = 'SENDING'")
+    op.execute(
+        "CREATE INDEX ix_marketing_campaign_sending ON marketing_campaigns (id) WHERE status = 'SENDING'"
+    )
     op.execute("""
         CREATE TABLE marketing_campaign_recipients (
             campaign_id uuid NOT NULL,
@@ -102,7 +115,9 @@ def upgrade() -> None:
             )
         )
     """)
-    op.execute("CREATE INDEX ix_marketing_recipient_customer ON marketing_campaign_recipients (merchant_id, customer_id)")
+    op.execute(
+        "CREATE INDEX ix_marketing_recipient_customer ON marketing_campaign_recipients (merchant_id, customer_id)"
+    )
     op.execute("""
         CREATE INDEX ix_marketing_recipient_due ON marketing_campaign_recipients (next_attempt_at, campaign_id, customer_id)
         WHERE google_status IN ('PENDING', 'PROCESSING')
@@ -221,10 +236,14 @@ def downgrade() -> None:
     """)
     op.execute("DROP TRIGGER wallet_z_google_merchant_locations ON merchants")
     op.execute("DROP TRIGGER wallet_branch_locations ON branches")
-    op.execute("DROP FUNCTION wallet_google_merchant_locations_changed(), wallet_branch_locations_changed()")
+    op.execute(
+        "DROP FUNCTION wallet_google_merchant_locations_changed(), wallet_branch_locations_changed()"
+    )
     op.execute("DROP TABLE marketing_campaign_recipients, marketing_campaigns")
     op.execute("DROP FUNCTION marketing_protect_history()")
-    op.execute("DROP TYPE marketing_recipient_status, marketing_campaign_status, marketing_target_type")
+    op.execute(
+        "DROP TYPE marketing_recipient_status, marketing_campaign_status, marketing_target_type"
+    )
     op.execute("DROP INDEX ix_branches_wallet_locations")
     op.execute("""
         ALTER TABLE branches DROP CONSTRAINT ck_branches_proximity_complete, ALTER COLUMN proximity_radius DROP DEFAULT,
@@ -233,8 +252,12 @@ def downgrade() -> None:
                 AND proximity_radius IS NOT NULL AND proximity_message IS NOT NULL AND btrim(proximity_message) <> '')
             )
     """)
-    op.execute("ALTER TABLE merchants DROP COLUMN marketing_enabled, DROP COLUMN marketing_daily_limit")
+    op.execute(
+        "ALTER TABLE merchants DROP COLUMN marketing_enabled, DROP COLUMN marketing_daily_limit"
+    )
     op.drop_constraint("ck_audit_logs_actor", "audit_logs", type_="check")
     op.create_check_constraint(
-        "ck_audit_logs_actor", "audit_logs", "actor_user_id IS NOT NULL OR action = 'customer.recovery_consumed'",
+        "ck_audit_logs_actor",
+        "audit_logs",
+        "actor_user_id IS NOT NULL OR action = 'customer.recovery_consumed'",
     )

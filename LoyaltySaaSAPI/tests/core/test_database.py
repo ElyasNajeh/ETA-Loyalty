@@ -20,17 +20,30 @@ async def test_constraints_and_rollback(factory, make_user, make_tenant, sample_
     ):
         with pytest.raises(IntegrityError):
             async with factory.begin() as db:
-                db.add(User(
-                    username=name, full_name="Other", email=email, role_id=role_id, password_hash=sample_hash,
-                    merchant_id=existing.merchant_id, branch_id=existing.branch_id,
-                ))
+                db.add(
+                    User(
+                        username=name,
+                        full_name="Other",
+                        email=email,
+                        role_id=role_id,
+                        password_hash=sample_hash,
+                        merchant_id=existing.merchant_id,
+                        branch_id=existing.branch_id,
+                    )
+                )
     async with factory() as db:
         async with db.begin():
-            db.add(User(
-                username="rollback", full_name="Rolled Back", email="rollback@example.com",
-                role_id=ROLE_IDS[RoleName.EMPLOYEE], password_hash=sample_hash,
-                merchant_id=existing.merchant_id, branch_id=existing.branch_id,
-            ))
+            db.add(
+                User(
+                    username="rollback",
+                    full_name="Rolled Back",
+                    email="rollback@example.com",
+                    role_id=ROLE_IDS[RoleName.EMPLOYEE],
+                    password_hash=sample_hash,
+                    merchant_id=existing.merchant_id,
+                    branch_id=existing.branch_id,
+                )
+            )
             await db.flush()
             await db.rollback()
         assert await db.scalar(select(func.count()).select_from(User)) == 1

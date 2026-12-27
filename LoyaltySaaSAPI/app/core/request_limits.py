@@ -21,7 +21,12 @@ class RequestBodyLimit:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["method"] not in {"POST", "PUT", "PATCH", "DELETE"}:
+        if scope["type"] != "http" or scope["method"] not in {
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+        }:
             await self.app(scope, receive, send)
             return
 
@@ -35,7 +40,10 @@ class RequestBodyLimit:
                 continue
             digits = value.lstrip(b"0") or b"0"
             if len(digits) > len(str(limit)) or int(digits) > limit:
-                response = error_response(Request(scope), HTTPException(413, "The request body exceeds the size limit."))
+                response = error_response(
+                    Request(scope),
+                    HTTPException(413, "The request body exceeds the size limit."),
+                )
                 await response(scope, receive, send)
                 return
 

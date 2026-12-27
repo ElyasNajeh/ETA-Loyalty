@@ -66,9 +66,15 @@ def _validate_legacy_balances() -> None:
 
 def _change_transaction_type(*, rewards: bool) -> None:
     # Replace the enum transactionally so the new value can be used in checks before commit.
-    op.execute("DROP TRIGGER loyalty_transactions_validate_reversal ON loyalty_transactions")
-    op.drop_constraint("ck_loyalty_transactions_type", "loyalty_transactions", type_="check")
-    op.execute("ALTER TYPE loyalty_transaction_type RENAME TO loyalty_transaction_type_previous")
+    op.execute(
+        "DROP TRIGGER loyalty_transactions_validate_reversal ON loyalty_transactions"
+    )
+    op.drop_constraint(
+        "ck_loyalty_transactions_type", "loyalty_transactions", type_="check"
+    )
+    op.execute(
+        "ALTER TYPE loyalty_transaction_type RENAME TO loyalty_transaction_type_previous"
+    )
     values = "'EARN', 'REDEEM', 'REVERSAL'" if rewards else "'EARN', 'REVERSAL'"
     op.execute(f"CREATE TYPE loyalty_transaction_type AS ENUM ({values})")
     op.execute("""
@@ -76,11 +82,24 @@ def _change_transaction_type(*, rewards: bool) -> None:
         USING transaction_type::text::loyalty_transaction_type
     """)
     op.execute("DROP TYPE loyalty_transaction_type_previous")
-    op.create_check_constraint("ck_loyalty_transactions_type", "loyalty_transactions",
-                               _REWARD_TYPE_CHECK if rewards else _LEGACY_TYPE_CHECK)
-    original_type = "original.transaction_type IN ('EARN', 'REDEEM')" if rewards else "original.transaction_type = 'EARN'"
-    reward_match = ("AND original.reward_id IS NOT DISTINCT FROM NEW.reward_id "
-                    "AND original.reward_snapshot IS NOT DISTINCT FROM NEW.reward_snapshot") if rewards else ""
+    op.create_check_constraint(
+        "ck_loyalty_transactions_type",
+        "loyalty_transactions",
+        _REWARD_TYPE_CHECK if rewards else _LEGACY_TYPE_CHECK,
+    )
+    original_type = (
+        "original.transaction_type IN ('EARN', 'REDEEM')"
+        if rewards
+        else "original.transaction_type = 'EARN'"
+    )
+    reward_match = (
+        (
+            "AND original.reward_id IS NOT DISTINCT FROM NEW.reward_id "
+            "AND original.reward_snapshot IS NOT DISTINCT FROM NEW.reward_snapshot"
+        )
+        if rewards
+        else ""
+    )
     op.execute(f"""
         CREATE OR REPLACE FUNCTION loyalty_validate_reversal() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
@@ -141,8 +160,10 @@ def _protect_allocations() -> None:
         END;
         $$
     """)
-    for name, table in (("loyalty_check_transaction_allocation", "loyalty_transactions"),
-                        ("loyalty_check_allocation_insert", "loyalty_transaction_allocations")):
+    for name, table in (
+        ("loyalty_check_transaction_allocation", "loyalty_transactions"),
+        ("loyalty_check_allocation_insert", "loyalty_transaction_allocations"),
+    ):
         op.execute(f"""
             CREATE CONSTRAINT TRIGGER {name} AFTER INSERT ON {table}
             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION loyalty_check_allocations()
@@ -203,9 +224,13 @@ def _protect_balances() -> None:
 
 
 def upgrade() -> None:
-    op.execute("LOCK TABLE merchants, loyalty_settings, customers, loyalty_transactions IN ACCESS EXCLUSIVE MODE")
+    op.execute(
+        "LOCK TABLE merchants, loyalty_settings, customers, loyalty_transactions IN ACCESS EXCLUSIVE MODE"
+    )
     _validate_legacy_balances()
-    op.execute("CREATE TYPE reward_type AS ENUM ('FREE_ITEM', 'VOUCHER', 'PERCENTAGE_DISCOUNT', 'FIXED_DISCOUNT', 'CUSTOM')")
+    op.execute(
+        "CREATE TYPE reward_type AS ENUM ('FREE_ITEM', 'VOUCHER', 'PERCENTAGE_DISCOUNT', 'FIXED_DISCOUNT', 'CUSTOM')"
+    )
     op.execute("""
         CREATE TABLE rewards (
             id UUID PRIMARY KEY,
@@ -233,8 +258,12 @@ def upgrade() -> None:
             )
         )
     """)
-    op.create_index("ix_rewards_merchant_created", "rewards", ["merchant_id", "created_at", "id"])
-    op.execute("ALTER TABLE loyalty_settings ADD COLUMN allow_cross_branch_redemption BOOLEAN NOT NULL DEFAULT TRUE")
+    op.create_index(
+        "ix_rewards_merchant_created", "rewards", ["merchant_id", "created_at", "id"]
+    )
+    op.execute(
+        "ALTER TABLE loyalty_settings ADD COLUMN allow_cross_branch_redemption BOOLEAN NOT NULL DEFAULT TRUE"
+    )
     op.execute("""
         ALTER TABLE loyalty_transactions ADD COLUMN reward_id UUID, ADD COLUMN reward_snapshot JSONB,
             ADD CONSTRAINT uq_loyalty_transactions_merchant_id_id UNIQUE (merchant_id, id),
@@ -245,7 +274,9 @@ def upgrade() -> None:
                 (reward_id IS NOT NULL AND reward_snapshot IS NOT NULL AND jsonb_typeof(reward_snapshot) = 'object')
             )
     """)
-    op.execute("CREATE INDEX ix_loyalty_transactions_reward ON loyalty_transactions (merchant_id, reward_id) WHERE reward_id IS NOT NULL")
+    op.execute(
+        "CREATE INDEX ix_loyalty_transactions_reward ON loyalty_transactions (merchant_id, reward_id) WHERE reward_id IS NOT NULL"
+    )
     _change_transaction_type(rewards=True)
     op.execute("""
         CREATE TABLE customer_branch_balances (
@@ -295,7 +326,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("LOCK TABLE merchants, loyalty_settings, rewards, customers, loyalty_transactions IN ACCESS EXCLUSIVE MODE")
+    op.execute(
+        "LOCK TABLE merchants, loyalty_settings, rewards, customers, loyalty_transactions IN ACCESS EXCLUSIVE MODE"
+    )
     op.execute("""
         DO $$
         BEGIN
@@ -309,9 +342,13 @@ def downgrade() -> None:
         END;
         $$
     """)
-    op.execute("DELETE FROM permissions WHERE code IN ('rewards.view', 'rewards.redeem')")
+    op.execute(
+        "DELETE FROM permissions WHERE code IN ('rewards.view', 'rewards.redeem')"
+    )
     op.execute("DROP TRIGGER loyalty_check_total_balance ON customers")
-    op.execute("DROP TRIGGER loyalty_check_transaction_allocation ON loyalty_transactions")
+    op.execute(
+        "DROP TRIGGER loyalty_check_transaction_allocation ON loyalty_transactions"
+    )
     op.drop_table("loyalty_transaction_allocations")
     op.drop_table("customer_branch_balances")
     op.execute("DROP FUNCTION loyalty_check_allocations()")

@@ -1,6 +1,11 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page } from '@playwright/test'
-import { mockDashboard, mockOwnerDashboard, test } from '../fixtures/mocked-api'
+import {
+  mockDashboard,
+  mockEmployeeDashboard,
+  mockOwnerDashboard,
+  test,
+} from '../fixtures/mocked-api'
 import { fixtureIdentity, problem } from '../fixtures/auth'
 import { dashboardPayment } from '../fixtures/dashboard'
 
@@ -233,6 +238,7 @@ for (const [role, home] of [
     const identity = await setIdentity(page, role)
     if (role === 'SUPER_ADMIN') await mockDashboard(page)
     if (role === 'MERCHANT_OWNER') await mockOwnerDashboard(page)
+    if (role === 'EMPLOYEE') await mockEmployeeDashboard(page)
     await page.route('**/api/v1/my/merchant', (route) => route.fulfill({ json: merchant }))
     await page.route('**/api/v1/my/merchant/branding', (route) =>
       route.fulfill({ json: { merchant: { name: 'Cedar Market' }, branch: { name: 'North' } } }),
@@ -258,13 +264,15 @@ for (const [role, home] of [
     await page.route('**/api/v1/auth/me', async (route) => {
       if (route.request().method() === 'GET') return route.fallback()
       changes += 1
+      const username = role === 'EMPLOYEE' ? identity.username : 'updated-user'
+      expect(route.request().postDataJSON().username).toBe(username)
       if (changes === 1)
         return route.fulfill({ status: 403, json: problem('INCORRECT_CURRENT_PASSWORD') })
       return route.fulfill({
         json: {
           ...identity,
           full_name: 'Updated user',
-          username: 'updated-user',
+          username,
           email: 'new@example.com',
         },
       })
@@ -275,7 +283,11 @@ for (const [role, home] of [
     const information = page.getByRole('region', { name: 'Account information' })
     await expect(information.getByRole('button', { name: 'Save changes' })).toBeDisabled()
     await information.getByLabel('Full name').fill('Updated user')
-    await information.getByLabel('Username').fill('updated-user')
+    if (role === 'EMPLOYEE') {
+      await expect(information.getByLabel('Username')).toHaveAttribute('readonly', '')
+    } else {
+      await information.getByLabel('Username').fill('updated-user')
+    }
     await information.getByLabel('Email').fill('new@example.com')
     await expect(information.getByLabel('Current password')).toHaveCount(0)
     await information.getByRole('button', { name: 'Send verification code' }).click()

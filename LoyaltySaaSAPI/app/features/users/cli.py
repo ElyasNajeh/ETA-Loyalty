@@ -30,7 +30,9 @@ def _read_password() -> PasswordReplacement:
         )
 
 
-async def _run(action: str, username: str, profile: UserInput | None, password: str) -> None:
+async def _run(
+    action: str, username: str, profile: UserInput | None, password: str
+) -> None:
     configure_logging()
     try:
         async with SessionLocal() as db:
@@ -43,7 +45,9 @@ async def _run(action: str, username: str, profile: UserInput | None, password: 
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Manage Super Admin credentials on a trusted terminal.")
+    parser = argparse.ArgumentParser(
+        description="Manage Super Admin credentials on a trusted terminal."
+    )
     parser.add_argument("command", choices=("create", "reset-password"))
     args = parser.parse_args(argv)
     if not sys.stdin.isatty():
@@ -53,22 +57,38 @@ def main(argv: list[str] | None = None) -> int:
         username = TypeAdapter(Username).validate_python(input("Username: "))
         profile = None
         if args.command == "create":
-            profile = UserInput(username=username, full_name=input("Full name: "), email=input("Email: "))
+            profile = UserInput(
+                username=username,
+                full_name=input("Full name: "),
+                email=input("Email: "),
+            )
         password = _read_password().new_password.get_secret_value()
         asyncio.run(_run(args.command, username, profile, password))
     except ValidationError:
-        print("Invalid account fields, password length, or password confirmation.", file=sys.stderr)
+        print(
+            "Invalid account fields, password length, or password confirmation.",
+            file=sys.stderr,
+        )
         return 1
     except HTTPException as exc:
         print(exc.detail, file=sys.stderr)
         return 1
     except (GetPassWarning, EOFError, KeyboardInterrupt):
-        print("Command cancelled or secure terminal input unavailable.", file=sys.stderr)
+        print(
+            "Command cancelled or secure terminal input unavailable.", file=sys.stderr
+        )
         return 1
     except (SQLAlchemyError, PostgresError, OSError):
-        print("The database operation failed. Check connectivity and migration status.", file=sys.stderr)
+        print(
+            "The database operation failed. Check connectivity and migration status.",
+            file=sys.stderr,
+        )
         return 1
-    print("Super Admin created." if args.command == "create" else "Password reset and all sessions revoked.")
+    print(
+        "Super Admin created."
+        if args.command == "create"
+        else "Password reset and all sessions revoked."
+    )
     return 0
 
 

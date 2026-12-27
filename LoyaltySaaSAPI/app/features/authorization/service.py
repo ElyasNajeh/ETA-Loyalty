@@ -12,11 +12,16 @@ def permission_codes(user_id: UUID | InstrumentedAttribute[UUID]) -> Select[tupl
     return (
         select(Permission.code)
         .join(UserPermission, UserPermission.permission_id == Permission.id)
-        .where(UserPermission.user_id == user_id, Permission.code.in_(tuple(registry.PERMISSIONS)))
+        .where(
+            UserPermission.user_id == user_id,
+            Permission.code.in_(tuple(registry.PERMISSIONS)),
+        )
     )
 
 
-async def effective_permissions(db: AsyncSession, user_id: UUID, role: registry.RoleName) -> list[str]:
+async def effective_permissions(
+    db: AsyncSession, user_id: UUID, role: registry.RoleName
+) -> list[str]:
     if role != registry.RoleName.EMPLOYEE:
         return []
     return list(await db.scalars(permission_codes(user_id).order_by(Permission.code)))

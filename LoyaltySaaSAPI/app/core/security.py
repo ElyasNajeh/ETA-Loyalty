@@ -13,7 +13,9 @@ from argon2.exceptions import InvalidHashError, VerificationError
 from app.core.config import settings
 
 TokenType = Literal["access", "refresh"]
-_password_hasher = PasswordHasher(type=Type.ID, memory_cost=65536, time_cost=3, parallelism=2)
+_password_hasher = PasswordHasher(
+    type=Type.ID, memory_cost=65536, time_cost=3, parallelism=2
+)
 _password_slots = CapacityLimiter(4)
 
 
@@ -30,7 +32,8 @@ def _argon2id_parameters(hashed_password: str) -> Parameters | None:
     except (InvalidHashError, ValueError):
         return None
     if (
-        params.type != Type.ID or params.version != 19
+        params.type != Type.ID
+        or params.version != 19
         or not 8 <= params.memory_cost <= 131072
         or not 1 <= params.time_cost <= 6
         or not 1 <= params.parallelism <= 4
@@ -40,23 +43,26 @@ def _argon2id_parameters(hashed_password: str) -> Parameters | None:
 
 
 async def hash_password(password: str) -> str:
-    return await to_thread.run_sync(_password_hasher.hash, password, limiter=_password_slots)
+    return await to_thread.run_sync(
+        _password_hasher.hash, password, limiter=_password_slots
+    )
 
 
 async def verify_password(password: str, hashed_password: str) -> bool:
     if _argon2id_parameters(hashed_password) is None:
         return False
     try:
-        return await to_thread.run_sync(_password_hasher.verify, hashed_password, password, limiter=_password_slots)
+        return await to_thread.run_sync(
+            _password_hasher.verify, hashed_password, password, limiter=_password_slots
+        )
     except (VerificationError, InvalidHashError, ValueError):
         return False
 
 
 def password_needs_rehash(hashed_password: str) -> bool:
-    return (
-        _argon2id_parameters(hashed_password) is not None
-        and _password_hasher.check_needs_rehash(hashed_password)
-    )
+    return _argon2id_parameters(
+        hashed_password
+    ) is not None and _password_hasher.check_needs_rehash(hashed_password)
 
 
 def create_token(
@@ -100,9 +106,7 @@ def scoped_digest(label: str, value: bytes) -> bytes:
     return digest(secret, label.encode() + b"\0" + value, "sha256")
 
 
-def verify_token(
-    token: str, expected_token_type: TokenType
-) -> TokenClaims | None:
+def verify_token(token: str, expected_token_type: TokenType) -> TokenClaims | None:
     try:
         payload = jwt.decode(
             token,

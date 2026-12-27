@@ -62,7 +62,9 @@ return retry_after()
 
 
 def _unavailable() -> HTTPException:
-    return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Login is temporarily unavailable.")
+    return HTTPException(
+        status.HTTP_503_SERVICE_UNAVAILABLE, "Login is temporarily unavailable."
+    )
 
 
 def _check_block(retry_ms: int) -> None:
@@ -76,7 +78,11 @@ def _check_block(retry_ms: int) -> None:
 
 @asynccontextmanager
 async def login_slot(
-    redis: Redis, ip: str, username: str, *, password_change: bool = False,
+    redis: Redis,
+    ip: str,
+    username: str,
+    *,
+    password_change: bool = False,
 ) -> AsyncIterator[Callable[[bool], Awaitable[None]]]:
     prefix = f"{_KEY_PREFIX}:password-change" if password_change else _KEY_PREFIX
     ip_key = f"{prefix}:ip:{hash_token(ip)}"
@@ -90,9 +96,16 @@ async def login_slot(
 
     async def run(action: str, *arguments: int) -> int:
         try:
-            return await redis.eval(_LOGIN_SCRIPT, len(keys), *keys, action, owner, *arguments)
+            return await redis.eval(
+                _LOGIN_SCRIPT, len(keys), *keys, action, owner, *arguments
+            )
         except RedisError:
-            log_event(logging.ERROR, "auth_rate_limit_dependency_failed", dependency="redis", operation=action)
+            log_event(
+                logging.ERROR,
+                "auth_rate_limit_dependency_failed",
+                dependency="redis",
+                operation=action,
+            )
             raise _unavailable() from None
 
     async def finish(success: bool) -> None:

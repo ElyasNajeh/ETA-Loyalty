@@ -2,10 +2,24 @@ from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, BeforeValidator, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from app.shared.bilingual import Language, blank_as_none, validate_optional_pairs
-from app.shared.fields import Name, Phone, StrictBool, StrictInput, multiline_text, no_control_characters
+from app.shared.fields import (
+    Name,
+    Phone,
+    StrictBool,
+    StrictInput,
+    multiline_text,
+    no_control_characters,
+)
 from app.shared.pagination import ListFilters
 
 DEFAULT_PROXIMITY_RADIUS = 100
@@ -14,13 +28,21 @@ DEFAULT_PROXIMITY_RADIUS = 100
 Latitude = Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)]
 Longitude = Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
 Radius = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
-Address = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
-                    AfterValidator(multiline_text)]
-ProximityMessage = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000),
-                             AfterValidator(no_control_characters)]
+Address = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
+    AfterValidator(multiline_text),
+]
+ProximityMessage = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=1000),
+    AfterValidator(no_control_characters),
+]
 OptionalMessage = Annotated[ProximityMessage | None, BeforeValidator(blank_as_none)]
 Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-ClockTime = Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
+ClockTime = Annotated[
+    str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+]
 
 
 class OpeningInterval(StrictInput):
@@ -84,8 +106,13 @@ class BranchUpdate(StrictInput):
 
     @model_validator(mode="after")
     def required_fields(self) -> Self:
-        if not self.model_fields_set or ("proximity_enabled" in self.model_fields_set and self.proximity_enabled is None):
-            raise ValueError("Provide changes and keep required branch fields non-null.")
+        if not self.model_fields_set or (
+            "proximity_enabled" in self.model_fields_set
+            and self.proximity_enabled is None
+        ):
+            raise ValueError(
+                "Provide changes and keep required branch fields non-null."
+            )
         return self
 
 

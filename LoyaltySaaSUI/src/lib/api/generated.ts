@@ -1817,6 +1817,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/my/marketing/audience/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Audience Preview */
+        post: operations["audience_preview_api_v1_my_marketing_audience_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/my/marketing/campaigns": {
         parameters: {
             query?: never;
@@ -1864,6 +1881,23 @@ export interface paths {
         put?: never;
         /** Cancel Campaign */
         post: operations["cancel_campaign_api_v1_my_marketing_campaigns__campaign_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/my/marketing/campaigns/{campaign_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Campaign Events */
+        get: operations["campaign_events_api_v1_my_marketing_campaigns__campaign_id__events_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1921,6 +1955,23 @@ export interface paths {
          * @description Queue asynchronous execution. Omit scheduled_at to request immediate execution.
          */
         post: operations["submit_campaign_api_v1_my_marketing_campaigns__campaign_id__submit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/my/marketing/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Notification History */
+        get: operations["notification_history_api_v1_my_marketing_notifications_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3051,6 +3102,38 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** AudienceFilters */
+        AudienceFilters: {
+            /** Activity From */
+            activity_from?: string | null;
+            /** Birthday */
+            birthday?: ("TODAY" | "THIS_WEEK" | "THIS_MONTH" | "UPCOMING") | null;
+            /** Branch Ids */
+            branch_ids?: string[];
+            /** Eligible Reward Id */
+            eligible_reward_id?: string | null;
+            /** Inactive Since */
+            inactive_since?: string | null;
+            /** Minimum Points */
+            minimum_points?: number | string | null;
+            /** Minimum Visits */
+            minimum_visits?: number | null;
+            /** Registered From */
+            registered_from?: string | null;
+            /** Registered To */
+            registered_to?: string | null;
+            /** Upcoming Days */
+            upcoming_days?: number | null;
+        };
+        /** AudienceInput */
+        AudienceInput: {
+            audience_filters?: components["schemas"]["AudienceFilters"] | null;
+            /** Selected Customer Ids */
+            selected_customer_ids?: string[];
+            /** Target Branch Id */
+            target_branch_id?: string | null;
+            target_type: components["schemas"]["TargetType"];
+        };
         /** AudiencePreview */
         AudiencePreview: {
             /** Apple Registered Customers */
@@ -3483,6 +3566,7 @@ export interface components {
         /** CampaignDetail */
         CampaignDetail: {
             apple?: components["schemas"]["WalletOperationCounts"];
+            audience_filters?: components["schemas"]["AudienceFilters"] | null;
             /** Completed At */
             completed_at: string | null;
             /**
@@ -3511,6 +3595,8 @@ export interface components {
             message_ar: string | null;
             /** Message En */
             message_en: string | null;
+            /** Name */
+            name?: string | null;
             /** Scheduled At */
             scheduled_at: string | null;
             /** Selected Customer Ids */
@@ -3520,6 +3606,10 @@ export interface components {
             status: components["schemas"]["CampaignStatus"];
             /** Target Branch Id */
             target_branch_id: string | null;
+            /** Target Branches */
+            target_branches?: {
+                [key: string]: components["schemas"]["WorkspaceDisplayName"];
+            };
             target_type: components["schemas"]["TargetType"];
             /**
              * Targeted Customers
@@ -3540,12 +3630,15 @@ export interface components {
         };
         /** CampaignEdit */
         CampaignEdit: {
+            audience_filters?: components["schemas"]["AudienceFilters"] | null;
             /** Link */
             link?: string | null;
             /** Message Ar */
             message_ar: string;
             /** Message En */
             message_en: string;
+            /** Name */
+            name?: string | null;
             /** Scheduled At */
             scheduled_at?: string | null;
             /** Selected Customer Ids */
@@ -3557,6 +3650,21 @@ export interface components {
             title_ar: string;
             /** Title En */
             title_en: string;
+        };
+        /** CampaignEvent */
+        CampaignEvent: {
+            /** Action */
+            action: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
         };
         /** CampaignInfo */
         CampaignInfo: {
@@ -3641,12 +3749,15 @@ export interface components {
         };
         /** CampaignInput */
         CampaignInput: {
+            audience_filters?: components["schemas"]["AudienceFilters"] | null;
             /** Link */
             link?: string | null;
             /** Message Ar */
             message_ar: string;
             /** Message En */
             message_en: string;
+            /** Name */
+            name?: string | null;
             /** Selected Customer Ids */
             selected_customer_ids?: string[];
             /** Target Branch Id */
@@ -3761,6 +3872,7 @@ export interface components {
         /** CampaignView */
         CampaignView: {
             apple?: components["schemas"]["WalletOperationCounts"];
+            audience_filters?: components["schemas"]["AudienceFilters"] | null;
             /** Completed At */
             completed_at: string | null;
             /**
@@ -3789,6 +3901,8 @@ export interface components {
             message_ar: string | null;
             /** Message En */
             message_en: string | null;
+            /** Name */
+            name?: string | null;
             /** Scheduled At */
             scheduled_at: string | null;
             /** Started At */
@@ -3796,6 +3910,10 @@ export interface components {
             status: components["schemas"]["CampaignStatus"];
             /** Target Branch Id */
             target_branch_id: string | null;
+            /** Target Branches */
+            target_branches?: {
+                [key: string]: components["schemas"]["WorkspaceDisplayName"];
+            };
             target_type: components["schemas"]["TargetType"];
             /**
              * Targeted Customers
@@ -4664,11 +4782,8 @@ export interface components {
              * @constant
              */
             consent_version: "promotional-v1";
-            /**
-             * Date Of Birth
-             * Format: date
-             */
-            date_of_birth: string;
+            /** Date Of Birth */
+            date_of_birth?: string | null;
             /** Full Name */
             full_name: string;
             /** Phone */
@@ -4976,11 +5091,8 @@ export interface components {
         };
         /** ManualRegistration */
         ManualRegistration: {
-            /**
-             * Date Of Birth
-             * Format: date
-             */
-            date_of_birth: string;
+            /** Date Of Birth */
+            date_of_birth?: string | null;
             /** Full Name */
             full_name: string;
             /** Phone */
@@ -4988,11 +5100,37 @@ export interface components {
             /** Registration Branch Id */
             registration_branch_id?: string | null;
         };
+        /** MarketingGroup */
+        MarketingGroup: {
+            /** Accepted */
+            accepted: number;
+            /** Failed */
+            failed: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Name Ar */
+            name_ar: string | null;
+            /** Name En */
+            name_en: string | null;
+            /** Recipients */
+            recipients: number;
+        };
         /** MarketingOverview */
         MarketingOverview: {
+            /** Activity */
+            activity?: components["schemas"]["Series"][];
             apple: components["schemas"]["ProviderResults"];
             /** Branch Id */
             branch_id?: string | null;
+            /** Branches */
+            branches?: components["schemas"]["MarketingGroup"][];
+            /** Campaigns */
+            campaigns?: components["schemas"]["MarketingGroup"][];
             /** Distinct Targeted Customers */
             distinct_targeted_customers: number;
             /** Employee Id */
@@ -5013,6 +5151,11 @@ export interface components {
         /** MarketingPolicy */
         MarketingPolicy: {
             /**
+             * Apple Balance Notifications
+             * @default false
+             */
+            apple_balance_notifications: boolean;
+            /**
              * Apple Marketing Supported
              * @default false
              * @constant
@@ -5020,6 +5163,11 @@ export interface components {
             apple_marketing_supported: false;
             /** Business Timezone */
             business_timezone: string;
+            /**
+             * Google Balance Notifications
+             * @default false
+             */
+            google_balance_notifications: boolean;
             /** Google Delivery Blocker */
             google_delivery_blocker: string | null;
             /** Google Wallet Enabled */
@@ -5483,6 +5631,42 @@ export interface components {
              */
             kind: "TRIAL";
         };
+        /** NotificationRow */
+        NotificationRow: {
+            /** Accepted At */
+            accepted_at: string | null;
+            /** Attempt Count */
+            attempt_count: number;
+            /**
+             * Branch Id
+             * Format: uuid
+             */
+            branch_id: string;
+            /**
+             * Campaign Id
+             * Format: uuid
+             */
+            campaign_id: string;
+            /**
+             * Customer Id
+             * Format: uuid
+             */
+            customer_id: string;
+            /** Name */
+            name: string | null;
+            status: components["schemas"]["RecipientStatus"];
+            /** Title */
+            title: string;
+            /** Title Ar */
+            title_ar: string | null;
+            /** Title En */
+            title_en: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** OpeningInterval */
         OpeningInterval: {
             /** Closes */
@@ -5543,6 +5727,19 @@ export interface components {
         PaginatedResponse_BranchSubscriptionRow_: {
             /** Items */
             items: components["schemas"]["BranchSubscriptionRow"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
+        /** PaginatedResponse[CampaignEvent] */
+        PaginatedResponse_CampaignEvent_: {
+            /** Items */
+            items: components["schemas"]["CampaignEvent"][];
             /** Page */
             page: number;
             /** Page Size */
@@ -5725,6 +5922,19 @@ export interface components {
         PaginatedResponse_MerchantWalletRecord_: {
             /** Items */
             items: components["schemas"]["MerchantWalletRecord"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
+        /** PaginatedResponse[NotificationRow] */
+        PaginatedResponse_NotificationRow_: {
+            /** Items */
+            items: components["schemas"]["NotificationRow"][];
             /** Page */
             page: number;
             /** Page Size */
@@ -9285,6 +9495,8 @@ export interface operations {
                 start_date?: string | null;
                 end_date?: string | null;
                 status?: components["schemas"]["CampaignStatus"] | null;
+                branch_id?: string | null;
+                include_breakdown?: boolean;
             };
             header?: never;
             path?: never;
@@ -11936,12 +12148,15 @@ export interface operations {
     support_history_api_v1_merchants__merchant_id__marketing_campaigns_get: {
         parameters: {
             query?: {
+                date_from?: string | null;
+                date_to?: string | null;
                 search?: string | null;
                 is_active?: null;
                 page?: number;
                 page_size?: number;
                 sort_direction?: "asc" | "desc";
                 status?: components["schemas"]["CampaignStatus"] | null;
+                branch_id?: string | null;
                 sort_by?: "created_at" | "scheduled_at" | "started_at" | "title";
                 sort_language?: ("ar" | "en") | null;
             };
@@ -15688,15 +15903,87 @@ export interface operations {
             };
         };
     };
+    audience_preview_api_v1_my_marketing_audience_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AudienceInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudiencePreview"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     own_history_api_v1_my_marketing_campaigns_get: {
         parameters: {
             query?: {
+                date_from?: string | null;
+                date_to?: string | null;
                 search?: string | null;
                 is_active?: null;
                 page?: number;
                 page_size?: number;
                 sort_direction?: "asc" | "desc";
                 status?: components["schemas"]["CampaignStatus"] | null;
+                branch_id?: string | null;
                 sort_by?: "created_at" | "scheduled_at" | "started_at" | "title";
                 sort_language?: ("ar" | "en") | null;
             };
@@ -16009,6 +16296,67 @@ export interface operations {
             };
         };
     };
+    campaign_events_api_v1_my_marketing_campaigns__campaign_id__events_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_CampaignEvent_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     campaign_preview_api_v1_my_marketing_campaigns__campaign_id__preview_get: {
         parameters: {
             query?: never;
@@ -16172,6 +16520,74 @@ export interface operations {
             };
             /** @description Content Too Large */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    notification_history_api_v1_my_marketing_notifications_get: {
+        parameters: {
+            query?: {
+                date_from?: string | null;
+                date_to?: string | null;
+                search?: string | null;
+                is_active?: null;
+                page?: number;
+                page_size?: number;
+                sort_direction?: "asc" | "desc";
+                branch_id?: string | null;
+                campaign_id?: string | null;
+                customer_id?: string | null;
+                status?: components["schemas"]["RecipientStatus"] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_NotificationRow_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

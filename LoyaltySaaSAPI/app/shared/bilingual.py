@@ -25,9 +25,14 @@ def blank_as_none(value: object) -> object:
 
 
 def _field_error(field: str) -> dict:
-    return {"loc": (field,), "type": PydanticCustomError(
-        "translation_required", "Supply both the Arabic and English versions.",
-    ), "input": None}
+    return {
+        "loc": (field,),
+        "type": PydanticCustomError(
+            "translation_required",
+            "Supply both the Arabic and English versions.",
+        ),
+        "input": None,
+    }
 
 
 def validate_optional_pairs(data: BaseModel, fields: tuple[str, ...]) -> None:
@@ -42,7 +47,11 @@ def validate_optional_pairs(data: BaseModel, fields: tuple[str, ...]) -> None:
 
 
 def bilingual_values(
-    changes: dict, *, required: tuple[str, ...] = (), optional: tuple[str, ...] = (), previous=None,
+    changes: dict,
+    *,
+    required: tuple[str, ...] = (),
+    optional: tuple[str, ...] = (),
+    previous=None,
 ) -> dict:
     """Validate the merged text under the resource lock and keep the English compatibility field."""
     result = changes.copy()
@@ -54,23 +63,40 @@ def bilingual_values(
         ar = changes.get(arabic, getattr(previous, arabic, None))
         en = changes.get(english, getattr(previous, english, None))
         if (ar is None) != (en is None) or (field in required and ar is None):
-            issues.extend(_field_error(key) for key, value in ((arabic, ar), (english, en)) if value is None)
-        elif previous is not None and ar is en is None and getattr(previous, field) is not None:
+            issues.extend(
+                _field_error(key)
+                for key, value in ((arabic, ar), (english, en))
+                if value is None
+            )
+        elif (
+            previous is not None
+            and ar is en is None
+            and getattr(previous, field) is not None
+        ):
             # Clearing a legacy value must be explicit in both languages.
-            issues.extend(_field_error(key) for key in (arabic, english) if key not in changes)
+            issues.extend(
+                _field_error(key) for key in (arabic, english) if key not in changes
+            )
         result[field] = en
     if issues:
-        errors = ValidationError.from_exception_data("Bilingual content", issues).errors(include_input=False)
-        raise RequestValidationError([{**error, "loc": ("body", *error["loc"])} for error in errors])
+        errors = ValidationError.from_exception_data(
+            "Bilingual content", issues
+        ).errors(include_input=False)
+        raise RequestValidationError(
+            [{**error, "loc": ("body", *error["loc"])} for error in errors]
+        )
     return result
 
 
 def translated_search(model, term: str, *fields: str):
     # The compatibility column already covers both English and legacy text.
-    return or_(*(
-        getattr(model, field + suffix).icontains(term, autoescape=True)
-        for field in fields for suffix in ("", "_ar")
-    ))
+    return or_(
+        *(
+            getattr(model, field + suffix).icontains(term, autoescape=True)
+            for field in fields
+            for suffix in ("", "_ar")
+        )
+    )
 
 
 def translated_sort(model, field: str, language: Language | None):

@@ -62,7 +62,17 @@ export function safeDestination(value: unknown, role: Role) {
         '/merchant/rewards',
         '/merchant/rewards/new',
         '/merchant/card',
+        '/merchant/service',
+        '/merchant/marketing',
+        '/merchant/marketing/new',
       ].includes(value)
+    )
+      return value
+    if (
+      parts[1] === 'merchant' &&
+      section === 'marketing' &&
+      validEntityId(detail) &&
+      (parts.length === 4 || (parts.length === 5 && parts[4] === 'edit'))
     )
       return value
     if (
@@ -76,6 +86,20 @@ export function safeDestination(value: unknown, role: Role) {
     )
       return value
   }
+  if (
+    role === 'EMPLOYEE' &&
+    ([
+      '/employee/customers',
+      '/employee/service',
+      '/employee/rewards',
+      '/employee/transactions',
+      '/employee/settings',
+    ].includes(value) ||
+      (value.startsWith('/employee/customers/') &&
+        value.split('/').length === 4 &&
+        validEntityId(value.split('/')[3])))
+  )
+    return value
   if (
     role === 'SUPER_ADMIN' &&
     [
@@ -126,6 +150,7 @@ export function canAccess(
   rule: {
     roles?: readonly Role[]
     permissions?: readonly string[]
+    anyPermission?: readonly string[]
     merchantId?: string
     branchId?: string
   },
@@ -134,6 +159,8 @@ export function canAccess(
     identity.is_active &&
     (!rule.roles || rule.roles.includes(identity.role)) &&
     (!rule.permissions || rule.permissions.every((code) => identity.permissions?.includes(code))) &&
+    (!rule.anyPermission ||
+      rule.anyPermission.some((code) => identity.permissions?.includes(code))) &&
     (rule.merchantId === undefined || identity.merchant_id === rule.merchantId) &&
     (rule.branchId === undefined || identity.branch_id === rule.branchId)
   )

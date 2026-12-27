@@ -11,8 +11,18 @@ from app.shared.fields import ExactInteger
 from app.shared.pagination import PaginatedResponse
 
 Color = Annotated[str, StringConstraints(pattern=r"^#[a-fA-F0-9]{6}$", to_upper=True)]
-CardTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80, pattern=r"^[^\x00-\x1f\x7f]+$")]
-Slug = Annotated[str, StringConstraints(max_length=120, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$")]
+CardTitle = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=80,
+        pattern=r"^[^\x00-\x1f\x7f]+$",
+    ),
+]
+Slug = Annotated[
+    str, StringConstraints(max_length=120, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$")
+]
 ImageKey = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}[.]png$")]
 
 
@@ -27,7 +37,11 @@ class DesignPatch(BaseModel):
 
     @model_validator(mode="after")
     def reject_null(self) -> Self:
-        if any(getattr(self, name) is None for name in self.model_fields_set if name not in {"card_title_ar", "card_title_en"}):
+        if any(
+            getattr(self, name) is None
+            for name in self.model_fields_set
+            if name not in {"card_title_ar", "card_title_en"}
+        ):
             raise ValueError("Card title and colors cannot be null.")
         return self
 
@@ -45,10 +59,14 @@ class DesignResponse(BaseModel):
     @classmethod
     def from_design(cls, design: CardDesign | BranchCardDesign) -> Self:
         return cls(
-            card_title=design.card_title, card_title_ar=design.card_title_ar, card_title_en=design.card_title_en,
+            card_title=design.card_title,
+            card_title_ar=design.card_title_ar,
+            card_title_en=design.card_title_en,
             background_color=design.background_color,
-            foreground_color=design.foreground_color, label_color=design.label_color,
-            has_strip_image=design.strip_image_path is not None, updated_at=design.updated_at,
+            foreground_color=design.foreground_color,
+            label_color=design.label_color,
+            has_strip_image=design.strip_image_path is not None,
+            updated_at=design.updated_at,
         )
 
 
@@ -120,13 +138,17 @@ class CustomerRewards(BaseModel):
 class PushToken(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    pushToken: Annotated[str, StringConstraints(pattern=r"^(?:[a-fA-F0-9]{2}){1,128}$", to_lower=True)]
+    pushToken: Annotated[
+        str, StringConstraints(pattern=r"^(?:[a-fA-F0-9]{2}){1,128}$", to_lower=True)
+    ]
 
 
 class AppleLog(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    logs: Annotated[list[Annotated[str, StringConstraints(max_length=1024)]], Field(max_length=32)]
+    logs: Annotated[
+        list[Annotated[str, StringConstraints(max_length=1024)]], Field(max_length=32)
+    ]
 
 
 class SerialNumbers(BaseModel):

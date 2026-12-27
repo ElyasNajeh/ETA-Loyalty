@@ -30,12 +30,25 @@ def get_redis(request: Request) -> Redis:
     return request.app.state.redis
 
 
-async def limit_request(redis: Redis, operation: str, identifier: str, maximum: int, window_seconds: int = 60,
-                        *, cost: int = 1) -> None:
+async def limit_request(
+    redis: Redis,
+    operation: str,
+    identifier: str,
+    maximum: int,
+    window_seconds: int = 60,
+    *,
+    cost: int = 1,
+) -> None:
     key = f"{_COUNTER_PREFIX}:{operation}:{scoped_digest('loyalty/rate-key/v1', identifier.encode()).hex()}"
     try:
-        count, remaining_ms = await redis.eval(_COUNT, 1, key, window_seconds * 1000, cost)
+        count, remaining_ms = await redis.eval(
+            _COUNT, 1, key, window_seconds * 1000, cost
+        )
     except RedisError:
         raise HTTPException(503, "Service temporarily unavailable.") from None
     if count > maximum:
-        raise HTTPException(429, "Too many requests.", headers={"Retry-After": str(max(1, (remaining_ms + 999) // 1000))})
+        raise HTTPException(
+            429,
+            "Too many requests.",
+            headers={"Retry-After": str(max(1, (remaining_ms + 999) // 1000))},
+        )

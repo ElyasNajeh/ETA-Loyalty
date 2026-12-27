@@ -88,7 +88,8 @@ export function Component() {
                 page === 'ownerCard' ||
                 page === 'ownerEmployees' ||
                 page === 'ownerSubscription' ||
-                page === 'marketing'
+                page === 'marketing' ||
+                page === 'quickService'
               ? t(`workspace.${page}`)
               : t('feedback.notFoundTitle')
 

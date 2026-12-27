@@ -28,18 +28,29 @@ class CalendarFilters(BaseModel):
 
     @model_validator(mode="after")
     def validate_calendar_range(self) -> Self:
-        if (self.date_from == date.min or self.date_to == date.max
-                or (self.date_from and self.date_to and self.date_from > self.date_to)):
+        if (
+            self.date_from == date.min
+            or self.date_to == date.max
+            or (self.date_from and self.date_to and self.date_from > self.date_to)
+        ):
             raise ValueError("Use an increasing date range.")
         return self
 
     def date_predicates(self, timestamp):
         bounds = []
         if self.date_from is not None:
-            bounds.append(timestamp >= datetime.combine(self.date_from, time.min, BUSINESS_ZONE))
+            bounds.append(
+                timestamp >= datetime.combine(self.date_from, time.min, BUSINESS_ZONE)
+            )
         if self.date_to is not None:
-            bounds.append(timestamp < datetime.combine(self.date_to + timedelta(days=1), time.min, BUSINESS_ZONE))
+            bounds.append(
+                timestamp
+                < datetime.combine(
+                    self.date_to + timedelta(days=1), time.min, BUSINESS_ZONE
+                )
+            )
         return bounds
+
 
 Item = TypeVar("Item", bound=BaseModel)
 
@@ -61,9 +72,12 @@ async def paginate(
     page_size: int,
     use_mappings: bool = False,
 ) -> PaginatedResponse[Item]:
-    total = await db.scalar(
-        select(func.count()).select_from(statement.order_by(None).subquery())
-    ) or 0
+    total = (
+        await db.scalar(
+            select(func.count()).select_from(statement.order_by(None).subquery())
+        )
+        or 0
+    )
     offset = (page - 1) * page_size
     items: list[Item] = []
     if offset < total:

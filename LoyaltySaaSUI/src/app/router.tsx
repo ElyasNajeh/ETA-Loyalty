@@ -3,6 +3,8 @@ import { InitialRouteLoading, NotFound, RouteError } from './fallbacks'
 import { portals, type Role } from '@/features/auth/contracts'
 import { GuestOnly, PortalEntry, RequireAccess, SessionGate } from '@/features/auth/guards'
 
+import { staffPermission } from '@/features/merchant-workspace/staff-access'
+
 const roles: readonly Role[] = ['SUPER_ADMIN', 'MERCHANT_OWNER', 'EMPLOYEE']
 
 export const routes: RouteObject[] = [
@@ -64,115 +66,219 @@ export const routes: RouteObject[] = [
                     ErrorBoundary: WorkspaceRouteError,
                   })),
                 children: [
-                  ...(role !== 'MERCHANT_OWNER'
+                  ...(role === 'SUPER_ADMIN'
                     ? [
                         {
                           index: true,
-                          handle: role === 'SUPER_ADMIN' ? 'dashboard' : 'home',
-                          lazy: () =>
-                            role === 'SUPER_ADMIN'
-                              ? import('@/features/dashboard/page')
-                              : import('@/features/auth/portal-page'),
+                          handle: 'dashboard',
+                          lazy: () => import('@/features/dashboard/page'),
                         } satisfies RouteObject,
                       ]
-                    : [
-                        {
-                          lazy: () => import('@/features/merchant-workspace/layout'),
-                          children: [
-                            {
-                              index: true,
-                              handle: 'dashboard',
-                              lazy: () => import('@/features/merchant-workspace/dashboard'),
-                            },
-                            {
-                              path: 'rewards',
-                              handle: 'ownerRewards',
-                              lazy: () => import('@/features/merchant-workspace/rewards-page'),
-                            },
-                            {
-                              path: 'rewards/new',
-                              handle: 'ownerRewards',
-                              lazy: () => import('@/features/merchant-workspace/reward-editor'),
-                            },
-                            {
-                              path: 'rewards/:rewardId',
-                              handle: 'ownerRewards',
-                              lazy: () => import('@/features/merchant-workspace/reward-editor'),
-                            },
-                            {
-                              path: 'card',
-                              handle: 'ownerCard',
-                              lazy: () => import('@/features/merchant-workspace/card-page'),
-                            },
-                            {
-                              path: 'branches',
-                              handle: 'ownerBranches',
-                              lazy: () => import('@/features/merchant-workspace/branches'),
-                            },
-                            {
-                              path: 'branches/:branchId',
-                              handle: 'ownerBranches',
-                              lazy: () =>
-                                import('@/features/merchant-workspace/branches').then(
-                                  ({ EditOwnerBranch }) => ({ Component: EditOwnerBranch }),
+                    : role === 'MERCHANT_OWNER'
+                      ? [
+                          {
+                            lazy: () => import('@/features/merchant-workspace/layout'),
+                            children: [
+                              {
+                                index: true,
+                                handle: 'dashboard',
+                                lazy: () => import('@/features/merchant-workspace/dashboard'),
+                              },
+                              {
+                                path: 'rewards',
+                                handle: 'ownerRewards',
+                                lazy: () => import('@/features/merchant-workspace/rewards-page'),
+                              },
+                              {
+                                path: 'rewards/new',
+                                handle: 'ownerRewards',
+                                lazy: () => import('@/features/merchant-workspace/reward-editor'),
+                              },
+                              {
+                                path: 'rewards/:rewardId',
+                                handle: 'ownerRewards',
+                                lazy: () => import('@/features/merchant-workspace/reward-editor'),
+                              },
+                              {
+                                path: 'marketing',
+                                handle: 'marketing',
+                                lazy: () => import('@/features/marketing-owner/page'),
+                              },
+                              {
+                                path: 'marketing/new',
+                                handle: 'marketing',
+                                lazy: () => import('@/features/marketing-owner/editor'),
+                              },
+                              {
+                                path: 'marketing/:id',
+                                handle: 'marketing',
+                                lazy: () => import('@/features/marketing-owner/detail'),
+                              },
+                              {
+                                path: 'marketing/:id/edit',
+                                handle: 'marketing',
+                                lazy: () => import('@/features/marketing-owner/editor'),
+                              },
+                              {
+                                path: 'card',
+                                handle: 'ownerCard',
+                                lazy: () => import('@/features/merchant-workspace/card-page'),
+                              },
+                              {
+                                path: 'branches',
+                                handle: 'ownerBranches',
+                                lazy: () => import('@/features/merchant-workspace/branches'),
+                              },
+                              {
+                                path: 'branches/:branchId',
+                                handle: 'ownerBranches',
+                                lazy: () =>
+                                  import('@/features/merchant-workspace/branches').then(
+                                    ({ EditOwnerBranch }) => ({ Component: EditOwnerBranch }),
+                                  ),
+                              },
+                              {
+                                path: 'employees',
+                                handle: 'ownerEmployees',
+                                lazy: () => import('@/features/merchant-workspace/employees'),
+                              },
+                              {
+                                path: 'employees/new',
+                                handle: 'ownerEmployees',
+                                lazy: () =>
+                                  import('@/features/merchant-workspace/employee-editor').then(
+                                    ({ CreateEmployee }) => ({ Component: CreateEmployee }),
+                                  ),
+                              },
+                              {
+                                path: 'employees/:employeeId',
+                                handle: 'ownerEmployees',
+                                lazy: () => import('@/features/merchant-workspace/employee-editor'),
+                              },
+                              {
+                                path: 'subscription',
+                                handle: 'ownerSubscription',
+                                lazy: () => import('@/features/merchant-workspace/subscription'),
+                              },
+                              {
+                                path: 'service',
+                                handle: 'quickService',
+                                lazy: () => import('@/features/merchant-workspace/quick-service'),
+                              },
+                              {
+                                path: 'customers',
+                                handle: 'ownerCustomers',
+                                lazy: () => import('@/features/merchant-workspace/customers'),
+                              },
+                              {
+                                path: 'customers/:customerId',
+                                handle: 'ownerCustomers',
+                                lazy: () =>
+                                  import('@/features/merchant-workspace/customer-details'),
+                              },
+                              {
+                                path: 'transactions',
+                                handle: 'ownerTransactions',
+                                lazy: () => import('@/features/merchant-workspace/transactions'),
+                              },
+                              {
+                                path: 'loyalty',
+                                handle: 'ownerLoyalty',
+                                lazy: () =>
+                                  import('@/features/merchant-workspace/loyalty-settings'),
+                              },
+                              {
+                                path: 'analytics',
+                                handle: 'ownerAnalytics',
+                                lazy: () => import('@/features/merchant-workspace/analytics'),
+                              },
+                              {
+                                path: 'settings',
+                                handle: 'settings',
+                                lazy: () => import('@/features/merchant-workspace/settings'),
+                              },
+                            ],
+                          } satisfies RouteObject,
+                        ]
+                      : [
+                          {
+                            lazy: () => import('@/features/merchant-workspace/layout'),
+                            children: [
+                              {
+                                index: true,
+                                handle: 'home',
+                                lazy: () =>
+                                  import('@/features/merchant-workspace/employee-dashboard'),
+                              },
+                              {
+                                path: 'settings',
+                                handle: 'settings',
+                                lazy: () => import('@/features/merchant-workspace/settings'),
+                              },
+                              {
+                                element: (
+                                  <RequireAccess
+                                    anyPermission={[
+                                      staffPermission.earn,
+                                      staffPermission.redeem,
+                                      staffPermission.register,
+                                    ]}
+                                  />
                                 ),
-                            },
-                            {
-                              path: 'employees',
-                              handle: 'ownerEmployees',
-                              lazy: () => import('@/features/merchant-workspace/employees'),
-                            },
-                            {
-                              path: 'employees/new',
-                              handle: 'ownerEmployees',
-                              lazy: () =>
-                                import('@/features/merchant-workspace/employee-editor').then(
-                                  ({ CreateEmployee }) => ({ Component: CreateEmployee }),
+                                children: [
+                                  {
+                                    path: 'service',
+                                    handle: 'quickService',
+                                    lazy: () =>
+                                      import('@/features/merchant-workspace/quick-service'),
+                                  },
+                                ],
+                              },
+                              {
+                                element: (
+                                  <RequireAccess permissions={[staffPermission.customers]} />
                                 ),
-                            },
-                            {
-                              path: 'employees/:employeeId',
-                              handle: 'ownerEmployees',
-                              lazy: () => import('@/features/merchant-workspace/employee-editor'),
-                            },
-                            {
-                              path: 'subscription',
-                              handle: 'ownerSubscription',
-                              lazy: () => import('@/features/merchant-workspace/subscription'),
-                            },
-                            {
-                              path: 'customers',
-                              handle: 'ownerCustomers',
-                              lazy: () => import('@/features/merchant-workspace/customers'),
-                            },
-                            {
-                              path: 'customers/:customerId',
-                              handle: 'ownerCustomers',
-                              lazy: () => import('@/features/merchant-workspace/customer-details'),
-                            },
-                            {
-                              path: 'transactions',
-                              handle: 'ownerTransactions',
-                              lazy: () => import('@/features/merchant-workspace/transactions'),
-                            },
-                            {
-                              path: 'loyalty',
-                              handle: 'ownerLoyalty',
-                              lazy: () => import('@/features/merchant-workspace/loyalty-settings'),
-                            },
-                            {
-                              path: 'analytics',
-                              handle: 'ownerAnalytics',
-                              lazy: () => import('@/features/merchant-workspace/analytics'),
-                            },
-                            {
-                              path: 'settings',
-                              handle: 'settings',
-                              lazy: () => import('@/features/merchant-workspace/settings'),
-                            },
-                          ],
-                        } satisfies RouteObject,
-                      ]),
+                                children: [
+                                  {
+                                    path: 'customers',
+                                    handle: 'ownerCustomers',
+                                    lazy: () => import('@/features/merchant-workspace/customers'),
+                                  },
+                                  {
+                                    path: 'customers/:customerId',
+                                    handle: 'ownerCustomers',
+                                    lazy: () =>
+                                      import('@/features/merchant-workspace/customer-details'),
+                                  },
+                                ],
+                              },
+                              {
+                                element: (
+                                  <RequireAccess permissions={[staffPermission.transactions]} />
+                                ),
+                                children: [
+                                  {
+                                    path: 'transactions',
+                                    handle: 'ownerTransactions',
+                                    lazy: () =>
+                                      import('@/features/merchant-workspace/transactions'),
+                                  },
+                                ],
+                              },
+                              {
+                                element: <RequireAccess permissions={[staffPermission.rewards]} />,
+                                children: [
+                                  {
+                                    path: 'rewards',
+                                    handle: 'ownerRewards',
+                                    lazy: () =>
+                                      import('@/features/merchant-workspace/rewards-page'),
+                                  },
+                                ],
+                              },
+                            ],
+                          },
+                        ]),
                   {
                     path: 'account',
                     children: [
@@ -180,7 +286,7 @@ export const routes: RouteObject[] = [
                         index: true,
                         handle: 'account',
                         lazy: () =>
-                          role === 'MERCHANT_OWNER'
+                          role !== 'SUPER_ADMIN'
                             ? import('@/features/merchant-workspace/settings').then(
                                 ({ SettingsRedirect }) => ({ Component: SettingsRedirect }),
                               )
@@ -190,7 +296,7 @@ export const routes: RouteObject[] = [
                         path: 'appearance',
                         handle: 'appearance',
                         lazy: () =>
-                          role === 'MERCHANT_OWNER'
+                          role !== 'SUPER_ADMIN'
                             ? import('@/features/merchant-workspace/settings').then(
                                 ({ SettingsRedirect }) => ({ Component: SettingsRedirect }),
                               )

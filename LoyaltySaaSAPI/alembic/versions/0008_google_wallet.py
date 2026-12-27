@@ -74,14 +74,16 @@ def upgrade() -> None:
         target = f"google_{kind}_id"
         op.execute(f"""
             ALTER TABLE wallet_update_jobs ADD CONSTRAINT fk_wallet_jobs_google_{kind}
-                FOREIGN KEY (merchant_id, {target}) REFERENCES google_wallet_{kind}{'es' if kind == 'class' else 's'}(merchant_id, id)
+                FOREIGN KEY (merchant_id, {target}) REFERENCES google_wallet_{kind}{"es" if kind == "class" else "s"}(merchant_id, id)
                 ON DELETE RESTRICT
         """)
         op.execute(f"""
             CREATE UNIQUE INDEX uq_wallet_jobs_active_google_{kind} ON wallet_update_jobs ({target})
             WHERE status IN ('PENDING', 'PROCESSING') AND {target} IS NOT NULL
         """)
-        op.execute(f"CREATE INDEX ix_wallet_jobs_google_{kind} ON wallet_update_jobs ({target}, merchant_id) WHERE {target} IS NOT NULL")
+        op.execute(
+            f"CREATE INDEX ix_wallet_jobs_google_{kind} ON wallet_update_jobs ({target}, merchant_id) WHERE {target} IS NOT NULL"
+        )
     op.execute("""
         CREATE FUNCTION wallet_queue_google(tenant uuid, customer uuid, class_changed boolean, objects_changed boolean)
         RETURNS void LANGUAGE plpgsql AS $$

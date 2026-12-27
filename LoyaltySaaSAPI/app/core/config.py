@@ -5,8 +5,20 @@ from pathlib import Path, PurePosixPath
 from typing import Annotated, Any, Literal, Self
 from urllib.parse import SplitResult, urlsplit
 
-from pydantic import EmailStr, Field, SecretStr, StringConstraints, field_validator, model_validator
-from pydantic_settings import BaseSettings, DotEnvSettingsSource, PydanticBaseSettingsSource, SettingsConfigDict
+from pydantic import (
+    EmailStr,
+    Field,
+    SecretStr,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+from pydantic_settings import (
+    BaseSettings,
+    DotEnvSettingsSource,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 from sqlalchemy import URL
 
 
@@ -16,9 +28,17 @@ Port = Annotated[int, Field(ge=1, le=65535)]
 Attempts = Annotated[int, Field(ge=1, le=10000)]
 RateSeconds = Annotated[int, Field(ge=1, le=604800)]
 _COMPOSE_AND_UI_KEYS = {
-    "LOYALTYSAAS_DEV_ENV_FILE", "LOYALTYSAAS_PROD_ENV_FILE", "POSTGRES_HOST_PORT",
-    "ADMINER_HOST_PORT", "API_HOST_PORT", "UI_HOST_PORT", "VITE_API_URL", "VITE_API_PROXY_TARGET",
-    "APPLE_CREDENTIALS_DIR", "GOOGLE_WALLET_CREDENTIALS_HOST_PATH", "COMPOSE_PROFILES",
+    "LOYALTYSAAS_DEV_ENV_FILE",
+    "LOYALTYSAAS_PROD_ENV_FILE",
+    "POSTGRES_HOST_PORT",
+    "ADMINER_HOST_PORT",
+    "API_HOST_PORT",
+    "UI_HOST_PORT",
+    "VITE_API_URL",
+    "VITE_API_PROXY_TARGET",
+    "APPLE_CREDENTIALS_DIR",
+    "GOOGLE_WALLET_CREDENTIALS_HOST_PATH",
+    "COMPOSE_PROFILES",
 }
 
 
@@ -39,7 +59,12 @@ def _url(value: str, schemes: set[str], *, credentials: bool = False) -> SplitRe
 
 def _absolute_path(value: str) -> str:
     path = PurePosixPath(value) if value.startswith("/") else Path(value)
-    if not path.is_absolute() or ".." in path.parts or len(path.parts) < 2 or "\0" in value:
+    if (
+        not path.is_absolute()
+        or ".." in path.parts
+        or len(path.parts) < 2
+        or "\0" in value
+    ):
         raise ValueError("Use an absolute, non-root path without parent traversal.")
     return value
 
@@ -55,7 +80,9 @@ def _production_https(value: str) -> None:
     except ValueError:
         return
     if address.is_loopback or address.is_unspecified:
-        raise ValueError("Production public URLs cannot use loopback or unspecified addresses.")
+        raise ValueError(
+            "Production public URLs cannot use loopback or unspecified addresses."
+        )
 
 
 class Settings(BaseSettings):
@@ -99,10 +126,14 @@ class Settings(BaseSettings):
     BREVO_API_KEY: SecretStr | None = None
     BREVO_SENDER_EMAIL: EmailStr | None = None
     BREVO_SENDER_NAME: str = "ETA Technology"
-    RECEIPT_COMPANY_NAME: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)] = "ETA Technology"
+    RECEIPT_COMPANY_NAME: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
+    ] = "ETA Technology"
     RECEIPT_COMPANY_WEBSITE: str = "https://etatech.vercel.app/"
     RECEIPT_COMPANY_EMAIL: EmailStr = "eta.tech.sol@gmail.com"
-    RECEIPT_COMPANY_PHONE: Annotated[str, StringConstraints(pattern=r"^\+[0-9 ()-]{7,24}$")] = "+972 566080310"
+    RECEIPT_COMPANY_PHONE: Annotated[
+        str, StringConstraints(pattern=r"^\+[0-9 ()-]{7,24}$")
+    ] = "+972 566080310"
     BREVO_LOGO_URL: str | None = None
     BREVO_DAILY_LIMIT: Annotated[int, Field(ge=1, le=300)] = 250
     MYMEMORY_ENABLED: bool = False
@@ -126,11 +157,15 @@ class Settings(BaseSettings):
 
     GOOGLE_WALLET_ENABLED: bool = False
     GOOGLE_PROMOTIONAL_DELIVERY_ENABLED: bool = False
+    GOOGLE_WALLET_BALANCE_NOTIFICATIONS: bool = False
+    APPLE_WALLET_BALANCE_NOTIFICATIONS: bool = False
     GOOGLE_WALLET_ISSUER_ID: str | None = None
     GOOGLE_WALLET_CREDENTIALS_PATH: str | None = None
     GOOGLE_WALLET_PROJECT_ID: str | None = None
     GOOGLE_WALLET_ASSET_BASE_URL: str | None = None
-    GOOGLE_WALLET_REQUEST_TIMEOUT_SECONDS: Annotated[float, Field(ge=2, le=10, allow_inf_nan=False)] = 6
+    GOOGLE_WALLET_REQUEST_TIMEOUT_SECONDS: Annotated[
+        float, Field(ge=2, le=10, allow_inf_nan=False)
+    ] = 6
 
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[3] / ".env",
@@ -139,7 +174,13 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,
     )
 
-    @field_validator("BREVO_API_KEY", "BREVO_SENDER_EMAIL", "BREVO_LOGO_URL", "MYMEMORY_CONTACT_EMAIL", mode="before")
+    @field_validator(
+        "BREVO_API_KEY",
+        "BREVO_SENDER_EMAIL",
+        "BREVO_LOGO_URL",
+        "MYMEMORY_CONTACT_EMAIL",
+        mode="before",
+    )
     @classmethod
     def blank_provider_setting(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
@@ -151,12 +192,18 @@ class Settings(BaseSettings):
             _production_https(value)
             parts = _url(value, {"https"})
             if parts.query or parts.path in {"", "/"}:
-                raise ValueError("Use a public HTTPS image URL without credentials or query parameters.")
+                raise ValueError(
+                    "Use a public HTTPS image URL without credentials or query parameters."
+                )
             try:
                 address = ip_address(parts.hostname or "")
             except ValueError:
-                if "." not in (parts.hostname or "") or (parts.hostname or "").endswith((".local", ".internal")):
-                    raise ValueError("Use a publicly available email image host.") from None
+                if "." not in (parts.hostname or "") or (parts.hostname or "").endswith(
+                    (".local", ".internal")
+                ):
+                    raise ValueError(
+                        "Use a publicly available email image host."
+                    ) from None
             else:
                 if not address.is_global:
                     raise ValueError("Use a publicly available email image host.")
@@ -167,7 +214,9 @@ class Settings(BaseSettings):
     def validate_receipt_website(cls, value: str) -> str:
         _production_https(value)
         if len(value) > 120 or _url(value, {"https"}).query:
-            raise ValueError("Provide a short public HTTPS website without a query string.")
+            raise ValueError(
+                "Provide a short public HTTPS website without a query string."
+            )
         return value
 
     @classmethod
@@ -181,7 +230,8 @@ class Settings(BaseSettings):
     ) -> tuple[PydanticBaseSettingsSource | Callable[[], dict[str, Any]], ...]:
         def shared_dotenv() -> dict[str, Any]:
             return {
-                key: value for key, value in dotenv_settings().items()
+                key: value
+                for key, value in dotenv_settings().items()
                 if key.upper() not in _COMPOSE_AND_UI_KEYS
             }
 
@@ -195,11 +245,7 @@ class Settings(BaseSettings):
             if not origin:
                 continue
             parts = _url(origin, {"http", "https"})
-            if (
-                parts.path
-                or "?" in origin
-                or "*" in origin
-            ):
+            if parts.path or "?" in origin or "*" in origin:
                 raise ValueError("CORS origins must be explicit HTTP or HTTPS origins.")
         return value
 
@@ -209,7 +255,9 @@ class Settings(BaseSettings):
         entries = [part.strip() for part in value.split(",") if part.strip()]
         for entry in entries:
             if ip_network(entry, strict=False).prefixlen == 0:
-                raise ValueError("Forwarded headers require specific trusted IP addresses or ranges.")
+                raise ValueError(
+                    "Forwarded headers require specific trusted IP addresses or ranges."
+                )
         return ",".join(entries)
 
     @field_validator("DATABASE_HOST")
@@ -226,11 +274,17 @@ class Settings(BaseSettings):
     @classmethod
     def validate_redis(cls, value: SecretStr) -> SecretStr:
         try:
-            parts = _url(value.get_secret_value(), {"redis", "rediss"}, credentials=True)
-            if "?" in value.get_secret_value() or not re.fullmatch(r"/?[0-9]*", parts.path):
+            parts = _url(
+                value.get_secret_value(), {"redis", "rediss"}, credentials=True
+            )
+            if "?" in value.get_secret_value() or not re.fullmatch(
+                r"/?[0-9]*", parts.path
+            ):
                 raise ValueError
         except ValueError:
-            raise ValueError("Use a Redis URL with an optional numeric database path.") from None
+            raise ValueError(
+                "Use a Redis URL with an optional numeric database path."
+            ) from None
         return value
 
     @field_validator("PUBLIC_BASE_URL", "APPLE_APNS_HOST")
@@ -247,10 +301,20 @@ class Settings(BaseSettings):
         return _absolute_path(value)
 
     @field_validator(
-        "APPLE_TEAM_ID", "APPLE_PASS_TYPE_ID", "APPLE_ORGANIZATION_NAME", "APPLE_CERT_PATH",
-        "APPLE_KEY_PATH", "APPLE_WWDR_CERT_PATH", "APPLE_ROOT_CERT_PATH", "APPLE_WEB_SERVICE_URL",
-        "GOOGLE_WALLET_ISSUER_ID", "GOOGLE_WALLET_PROJECT_ID", "GOOGLE_WALLET_CREDENTIALS_PATH",
-        "GOOGLE_WALLET_ASSET_BASE_URL", "JWT_ISSUER", "JWT_AUDIENCE",
+        "APPLE_TEAM_ID",
+        "APPLE_PASS_TYPE_ID",
+        "APPLE_ORGANIZATION_NAME",
+        "APPLE_CERT_PATH",
+        "APPLE_KEY_PATH",
+        "APPLE_WWDR_CERT_PATH",
+        "APPLE_ROOT_CERT_PATH",
+        "APPLE_WEB_SERVICE_URL",
+        "GOOGLE_WALLET_ISSUER_ID",
+        "GOOGLE_WALLET_PROJECT_ID",
+        "GOOGLE_WALLET_CREDENTIALS_PATH",
+        "GOOGLE_WALLET_ASSET_BASE_URL",
+        "JWT_ISSUER",
+        "JWT_AUDIENCE",
         mode="before",
     )
     @classmethod
@@ -262,9 +326,10 @@ class Settings(BaseSettings):
         if self.COOKIE_SAMESITE == "none" and not self.COOKIE_SECURE:
             raise ValueError("SameSite=None requires secure cookies.")
         secret = self.SECRET_KEY.get_secret_value()
-        if (
-            len(secret.encode("utf-8")) < int(self.ALGORITHM[2:]) // 8
-            or secret.lower().startswith(("replace", "change_me", "changeme", "your_secret"))
+        if len(secret.encode("utf-8")) < int(
+            self.ALGORITHM[2:]
+        ) // 8 or secret.lower().startswith(
+            ("replace", "change_me", "changeme", "your_secret")
         ):
             raise ValueError("Set a unique JWT signing key of the required length.")
         password = self.DATABASE_PASSWORD.get_secret_value()
@@ -276,8 +341,15 @@ class Settings(BaseSettings):
             if self.API_DOCS_ENABLED:
                 raise ValueError("Public API documentation is disabled in production.")
             if password.strip().lower() in {
-                "postgres", "password", "changeme", "change_me", "replace_me", "admin",
-                "development", "dev", "test",
+                "postgres",
+                "password",
+                "changeme",
+                "change_me",
+                "replace_me",
+                "admin",
+                "development",
+                "dev",
+                "test",
             } or password.strip().lower().startswith(("replace_", "your_")):
                 raise ValueError("Production requires a non-default database password.")
             for value in [self.PUBLIC_BASE_URL, *self.cors_origins]:
@@ -285,40 +357,66 @@ class Settings(BaseSettings):
         if self.APPLE_APNS_ENABLED and not self.APPLE_WALLET_ENABLED:
             raise ValueError("Apple APNs requires Apple Wallet to be enabled.")
         if self.APPLE_WALLET_ENABLED:
-            if not re.fullmatch(r"[A-Z0-9]{10}", self.APPLE_TEAM_ID or "") or not re.fullmatch(
-                r"pass\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", self.APPLE_PASS_TYPE_ID or "",
+            if not re.fullmatch(
+                r"[A-Z0-9]{10}", self.APPLE_TEAM_ID or ""
+            ) or not re.fullmatch(
+                r"pass\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+",
+                self.APPLE_PASS_TYPE_ID or "",
             ):
                 raise ValueError("Apple Wallet requires a valid team and Pass Type ID.")
-            for path in (self.APPLE_CERT_PATH, self.APPLE_KEY_PATH, self.APPLE_WWDR_CERT_PATH, self.APPLE_ROOT_CERT_PATH):
+            for path in (
+                self.APPLE_CERT_PATH,
+                self.APPLE_KEY_PATH,
+                self.APPLE_WWDR_CERT_PATH,
+                self.APPLE_ROOT_CERT_PATH,
+            ):
                 if not path:
                     raise ValueError("Apple Wallet requires signing credential paths.")
                 _absolute_path(path)
             if not self.APPLE_TOKEN_ENCRYPTION_KEY or not self.APPLE_WEB_SERVICE_URL:
-                raise ValueError("Apple Wallet requires a token encryption key and Web Service URL.")
-            parts = _url(self.validate_public_url(self.APPLE_WEB_SERVICE_URL), {"http", "https"})
+                raise ValueError(
+                    "Apple Wallet requires a token encryption key and Web Service URL."
+                )
+            parts = _url(
+                self.validate_public_url(self.APPLE_WEB_SERVICE_URL), {"http", "https"}
+            )
             if parts.path.rstrip("/") != "/apple-wallet":
                 raise ValueError("Apple Web Service URL must end with /apple-wallet.")
             if self.APP_ENV == "production":
                 _production_https(self.APPLE_WEB_SERVICE_URL)
             if self.APPLE_APNS_HOST != "https://api.push.apple.com":
-                raise ValueError("Wallet notifications require Apple's production APNs endpoint.")
+                raise ValueError(
+                    "Wallet notifications require Apple's production APNs endpoint."
+                )
         if self.GOOGLE_WALLET_ENABLED:
             if not re.fullmatch(r"[0-9]{1,24}", self.GOOGLE_WALLET_ISSUER_ID or ""):
                 raise ValueError("Google Wallet requires a numeric issuer ID.")
-            if not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", self.GOOGLE_WALLET_PROJECT_ID or ""):
-                raise ValueError("Google Wallet requires a valid Google Cloud project ID.")
+            if not re.fullmatch(
+                r"[a-z][a-z0-9-]{4,28}[a-z0-9]", self.GOOGLE_WALLET_PROJECT_ID or ""
+            ):
+                raise ValueError(
+                    "Google Wallet requires a valid Google Cloud project ID."
+                )
             if not self.GOOGLE_WALLET_CREDENTIALS_PATH:
                 raise ValueError("Google Wallet requires a credential path.")
             _absolute_path(self.GOOGLE_WALLET_CREDENTIALS_PATH)
             if not self.GOOGLE_WALLET_ASSET_BASE_URL:
-                raise ValueError("Google Wallet requires a public HTTPS asset base URL.")
-            _production_https(self.validate_public_url(self.GOOGLE_WALLET_ASSET_BASE_URL))
+                raise ValueError(
+                    "Google Wallet requires a public HTTPS asset base URL."
+                )
+            _production_https(
+                self.validate_public_url(self.GOOGLE_WALLET_ASSET_BASE_URL)
+            )
             _production_https(self.PUBLIC_BASE_URL)
         return self
 
     @property
     def docs_enabled(self) -> bool:
-        return self.API_DOCS_ENABLED if self.API_DOCS_ENABLED is not None else self.APP_ENV != "production"
+        return (
+            self.API_DOCS_ENABLED
+            if self.API_DOCS_ENABLED is not None
+            else self.APP_ENV != "production"
+        )
 
     @property
     def DATABASE_URL(self) -> URL:

@@ -11,8 +11,18 @@ test('workspace navigation contains only working routes for the authenticated ro
   const identity = fixtureIdentity('EMPLOYEE')
   expect(visibleNavigation(workspaceNavigation('SUPER_ADMIN'), identity)).toEqual([])
   const entries = visibleNavigation(workspaceNavigation('EMPLOYEE'), identity)
-  expect(entries.map((item) => item.to)).toEqual(['/employee', '/employee/account'])
-  expect(entries[1]?.children?.map((item) => item.to)).toEqual(['/employee/account/appearance'])
+  expect(entries.map((item) => item.to)).toEqual(['/employee', '/employee/settings'])
+  const authorized = visibleNavigation(workspaceNavigation('EMPLOYEE'), {
+    ...identity,
+    permissions: ['customers.view', 'rewards.redeem', 'loyalty.transactions.view'],
+  })
+  expect(authorized.map((item) => item.to)).toEqual([
+    '/employee',
+    '/employee/service',
+    '/employee/customers',
+    '/employee/transactions',
+    '/employee/settings',
+  ])
   expect(
     visibleNavigation(workspaceNavigation('EMPLOYEE'), { ...identity, is_active: false }),
   ).toEqual([])

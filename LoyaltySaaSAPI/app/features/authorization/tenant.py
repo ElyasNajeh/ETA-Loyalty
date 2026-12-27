@@ -8,7 +8,9 @@ from app.features.branches.model import Branch
 from app.features.merchants.model import Merchant
 
 
-async def lock_merchant(db: AsyncSession, merchant_id: UUID, *, exclusive: bool, active_only: bool) -> Merchant:
+async def lock_merchant(
+    db: AsyncSession, merchant_id: UUID, *, exclusive: bool, active_only: bool
+) -> Merchant:
     query = select(Merchant).where(Merchant.id == merchant_id)
     if active_only:
         query = query.where(Merchant.is_active.is_(True))
@@ -18,21 +20,33 @@ async def lock_merchant(db: AsyncSession, merchant_id: UUID, *, exclusive: bool,
     return merchant
 
 
-async def lock_active_scope(db: AsyncSession, merchant_id: UUID | None, branch_id: UUID | None) -> bool:
+async def lock_active_scope(
+    db: AsyncSession, merchant_id: UUID | None, branch_id: UUID | None
+) -> bool:
     # Always lock merchant, then branch, before the user's row and sessions.
     if merchant_id is None:
         return branch_id is None
     merchant = await db.scalar(
-        select(Merchant.id).where(
-            Merchant.id == merchant_id, Merchant.is_active.is_(True),
-        ).with_for_update(read=True)
+        select(Merchant.id)
+        .where(
+            Merchant.id == merchant_id,
+            Merchant.is_active.is_(True),
+        )
+        .with_for_update(read=True)
     )
     if merchant is None:
         return False
     if branch_id is None:
         return True
-    return await db.scalar(
-        select(Branch.id).where(
-            Branch.merchant_id == merchant_id, Branch.id == branch_id, Branch.is_active.is_(True),
-        ).with_for_update(read=True)
-    ) is not None
+    return (
+        await db.scalar(
+            select(Branch.id)
+            .where(
+                Branch.merchant_id == merchant_id,
+                Branch.id == branch_id,
+                Branch.is_active.is_(True),
+            )
+            .with_for_update(read=True)
+        )
+        is not None
+    )

@@ -12,17 +12,28 @@ _ROUNDING = {
 
 
 def calculate_points(
-    settings: LoyaltySettings, amount: Decimal | None, manual_points: int | None, purchase_quantity: int | None = None,
+    settings: LoyaltySettings,
+    amount: Decimal | None,
+    manual_points: int | None,
+    purchase_quantity: int | None = None,
 ) -> int:
     mode = settings.earning_mode
-    if amount is None and (mode == EarningMode.PURCHASE_BASED or settings.minimum_purchase_amount > 0):
-        raise HTTPException(422, "Purchase amount is required for this loyalty program.")
+    if amount is None and (
+        mode == EarningMode.PURCHASE_BASED or settings.minimum_purchase_amount > 0
+    ):
+        raise HTTPException(
+            422, "Purchase amount is required for this loyalty program."
+        )
     if mode == EarningMode.MANUAL and manual_points is None:
         raise HTTPException(422, "Manual points are required for this loyalty program.")
     if mode != EarningMode.MANUAL and manual_points is not None:
-        raise HTTPException(422, "This loyalty program calculates points automatically.")
+        raise HTTPException(
+            422, "This loyalty program calculates points automatically."
+        )
     if (mode == EarningMode.QUANTITY_BASED) != (purchase_quantity is not None):
-        raise HTTPException(422, "Purchased units are required only for quantity-based earning.")
+        raise HTTPException(
+            422, "Purchased units are required only for quantity-based earning."
+        )
     if amount is not None and amount < settings.minimum_purchase_amount:
         return 0
 
@@ -34,7 +45,9 @@ def calculate_points(
         with localcontext() as context:
             context.prec = 64
             raw = amount * settings.points_per_rule / settings.purchase_amount_per_rule
-            points = int(raw.to_integral_value(rounding=_ROUNDING[settings.rounding_mode]))
+            points = int(
+                raw.to_integral_value(rounding=_ROUNDING[settings.rounding_mode])
+            )
 
     if settings.maximum_points_per_transaction is not None:
         points = min(points, settings.maximum_points_per_transaction)

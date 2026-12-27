@@ -37,10 +37,14 @@ def test_cli_password_confirmation_and_prompt_only(monkeypatch, capsys, matches)
 
 @pytest.mark.asyncio
 @pytest.mark.integration
-async def test_cli_creates_only_super_admin_and_reset_revokes_sessions(browser, factory, make_user, login, monkeypatch):
+async def test_cli_creates_only_super_admin_and_reset_revokes_sessions(
+    browser, factory, make_user, login, monkeypatch
+):
     monkeypatch.setattr(cli, "SessionLocal", factory)
     password = "initial test password"
-    data = UserInput(username="platform", full_name="Platform Operator", email="platform@example.com")
+    data = UserInput(
+        username="platform", full_name="Platform Operator", email="platform@example.com"
+    )
     await cli._run("create", data.username, data, password)
     async with factory() as db:
         user = await db.scalar(select(User).where(User.username == "platform"))
@@ -57,4 +61,6 @@ async def test_cli_creates_only_super_admin_and_reset_revokes_sessions(browser, 
         await cli._run("reset-password", "platform", None, "replacement test password")
         assert (await client.get("/api/v1/auth/me")).status_code == 401
         assert (await client.post("/api/v1/auth/refresh")).status_code == 401
-        assert (await login(new, "platform", "replacement test password")).status_code == 200
+        assert (
+            await login(new, "platform", "replacement test password")
+        ).status_code == 200

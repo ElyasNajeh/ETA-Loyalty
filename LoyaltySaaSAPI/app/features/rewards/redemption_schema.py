@@ -2,7 +2,14 @@ from datetime import datetime, timezone
 from typing import Annotated, Self
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, Field, StringConstraints, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from app.features.loyalty.schema import MAX_RULE_POINTS, CustomerIdentity, LoyaltyCode
 from app.features.rewards.schema import RewardResponse
@@ -37,7 +44,9 @@ class ConfirmRedemption(StrictInput):
     branch_id: UUID | None = None
     settings_version: Annotated[int, Field(strict=True, gt=0, le=MAX_RULE_POINTS)]
     reward_revision: AwareDatetime
-    balance_revision: Annotated[str, StringConstraints(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")]
+    balance_revision: Annotated[
+        str, StringConstraints(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
+    ]
     idempotency_key: UUID
 
     @field_validator("reward_revision")

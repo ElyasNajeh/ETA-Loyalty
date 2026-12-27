@@ -1,4 +1,14 @@
 {
+  "customerDetails": "Customer details",
+  "nextCustomer": "Scan next customer",
+  "redeemableBalance": "Points available to redeem",
+  "dailyActivity": "Today's activity",
+  "employeeMetric": {
+    "registrations": "Customers registered",
+    "transactions": "Transactions",
+    "earned_points": "Points awarded",
+    "redemptions": "Rewards redeemed"
+  },
   "profile": "Merchant profile",
   "overview": "Business overview",
   "branch": "Branch",

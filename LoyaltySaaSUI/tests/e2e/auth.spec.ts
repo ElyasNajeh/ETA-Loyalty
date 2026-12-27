@@ -61,7 +61,11 @@ for (const [role, portal] of portals) {
     await page.getByRole('button', { name: 'English' }).click()
     await enterEnglishCredentials(page)
     await page.locator('input[name="password"]').press('Enter')
-    await expect(page).toHaveURL(new RegExp(`${portal}/account$`))
+    await expect(page).toHaveURL(
+      role === 'SUPER_ADMIN'
+        ? /\/admin\/account$/
+        : new RegExp(`${portal}/settings\\?tab=account$`),
+    )
     await expect(
       page.getByRole('main').getByText('Test fixture-admin', { exact: true }),
     ).toBeVisible()

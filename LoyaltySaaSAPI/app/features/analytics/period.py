@@ -36,10 +36,16 @@ class DateFilters(BaseModel):
     @model_validator(mode="after")
     def custom_dates(self) -> Self:
         if self.preset == Preset.CUSTOM_RANGE:
-            if not self.start_date or not self.end_date or self.start_date > self.end_date:
+            if (
+                not self.start_date
+                or not self.end_date
+                or self.start_date > self.end_date
+            ):
                 raise ValueError("Provide an ordered pair of calendar dates.")
             if self.start_date.year < 2 or self.end_date.year > 9998:
-                raise ValueError("The dates must allow timezone conversion and a comparison period.")
+                raise ValueError(
+                    "The dates must allow timezone conversion and a comparison period."
+                )
         elif self.start_date or self.end_date:
             raise ValueError("Dates are available with CUSTOM_RANGE.")
         return self
@@ -50,7 +56,11 @@ class Interval(BaseModel):
     end: datetime
 
     def contains(self, column):
-        return (column < self.end,) if self.start is None else (column >= self.start, column < self.end)
+        return (
+            (column < self.end,)
+            if self.start is None
+            else (column >= self.start, column < self.end)
+        )
 
 
 Grain = Literal["hour", "day", "week", "month", "year", "century"]
@@ -66,12 +76,21 @@ class Period(BaseModel):
 
     def scan(self, column):
         start = self.previous.start if self.previous is not None else self.current.start
-        return (column < self.current.end,) if start is None else (column >= start, column < self.current.end)
+        return (
+            (column < self.current.end,)
+            if start is None
+            else (column >= start, column < self.current.end)
+        )
 
 
 def _shift_months(value: datetime, count: int) -> datetime:
     year, month = divmod(value.year * 12 + value.month - 1 + count, 12)
-    return value.replace(year=year, month=month + 1, day=min(value.day, monthrange(year, month + 1)[1]), fold=0)
+    return value.replace(
+        year=year,
+        month=month + 1,
+        day=min(value.day, monthrange(year, month + 1)[1]),
+        fold=0,
+    )
 
 
 def _midnight(day: date) -> datetime:
@@ -79,7 +98,10 @@ def _midnight(day: date) -> datetime:
 
 
 def _window(start: datetime | None, end: datetime) -> Interval:
-    return Interval(start=start.astimezone(timezone.utc) if start is not None else None, end=end.astimezone(timezone.utc))
+    return Interval(
+        start=start.astimezone(timezone.utc) if start is not None else None,
+        end=end.astimezone(timezone.utc),
+    )
 
 
 def _grain(days: int) -> Grain:
@@ -101,11 +123,29 @@ def resolve(filters: DateFilters, now: datetime) -> Period:
     year = month.replace(month=1)
     preset = filters.preset
     if preset == Preset.ALL_TIME:
-        return Period(preset=preset, current=_window(None, local), previous=None, as_of=now, granularity="month")
-    days = {Preset.TODAY: 1, Preset.YESTERDAY: 1, Preset.LAST_7_DAYS: 7,
-            Preset.LAST_30_DAYS: 30, Preset.LAST_90_DAYS: 90}.get(preset)
-    months = {Preset.THIS_MONTH: 1, Preset.LAST_MONTH: 1, Preset.LAST_3_MONTHS: 3, Preset.LAST_6_MONTHS: 6,
-              Preset.LAST_12_MONTHS: 12, Preset.THIS_YEAR: 12, Preset.LAST_YEAR: 12}.get(preset)
+        return Period(
+            preset=preset,
+            current=_window(None, local),
+            previous=None,
+            as_of=now,
+            granularity="month",
+        )
+    days = {
+        Preset.TODAY: 1,
+        Preset.YESTERDAY: 1,
+        Preset.LAST_7_DAYS: 7,
+        Preset.LAST_30_DAYS: 30,
+        Preset.LAST_90_DAYS: 90,
+    }.get(preset)
+    months = {
+        Preset.THIS_MONTH: 1,
+        Preset.LAST_MONTH: 1,
+        Preset.LAST_3_MONTHS: 3,
+        Preset.LAST_6_MONTHS: 6,
+        Preset.LAST_12_MONTHS: 12,
+        Preset.THIS_YEAR: 12,
+        Preset.LAST_YEAR: 12,
+    }.get(preset)
     if days is not None:
         start = today - timedelta(days=days - 1 + int(preset == Preset.YESTERDAY))
         end = min(start + timedelta(days=days), local)
@@ -113,7 +153,11 @@ def resolve(filters: DateFilters, now: datetime) -> Period:
         base = year if preset in (Preset.THIS_YEAR, Preset.LAST_YEAR) else month
         if preset in (Preset.LAST_MONTH, Preset.LAST_YEAR):
             offset = -months
-        elif preset in (Preset.LAST_3_MONTHS, Preset.LAST_6_MONTHS, Preset.LAST_12_MONTHS):
+        elif preset in (
+            Preset.LAST_3_MONTHS,
+            Preset.LAST_6_MONTHS,
+            Preset.LAST_12_MONTHS,
+        ):
             offset = 1 - months
         else:
             offset = 0
@@ -134,6 +178,13 @@ def resolve(filters: DateFilters, now: datetime) -> Period:
             previous_start = _shift_months(start, -months)
             previous_end = _shift_months(end, -months)
     except (OverflowError, ValueError):
-        raise HTTPException(422, "The comparison period is outside the supported calendar.") from None
-    return Period(preset=preset, current=_window(start, end), previous=_window(previous_start, previous_end),
-                  as_of=now, granularity=_grain((end.date() - start.date()).days + 1))
+        raise HTTPException(
+            422, "The comparison period is outside the supported calendar."
+        ) from None
+    return Period(
+        preset=preset,
+        current=_window(start, end),
+        previous=_window(previous_start, previous_end),
+        as_of=now,
+        granularity=_grain((end.date() - start.date()).days + 1),
+    )

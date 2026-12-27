@@ -2,6 +2,8 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { useIdentity } from '@/features/auth/context'
+import { staffCan } from './staff-access'
 import { AsyncContent } from '@/components/shared/async-content'
 import type { DataColumn, PageResult } from '@/components/shared/data-table'
 import { ListSelect, SearchInput } from '@/components/shared/list-controls'
@@ -17,7 +19,8 @@ import { ContextActions } from './operation-actions'
 import { InvalidBranch } from './presentation'
 
 const RecoveryDialog = lazy(() => import('./recovery-dialog'))
-const sorts = ['created_at', 'full_name', 'phone', 'points_balance'] as const
+const staffSorts = ['created_at', 'full_name', 'phone'] as const
+const sorts = [...staffSorts, 'points_balance'] as const
 type Customer = Schema['CustomerListRow']
 
 export function Component() {
@@ -30,7 +33,10 @@ function Customers() {
   const { t } = useTranslation()
   const api = useOwnerApi()
   const branch = useOwnerBranch()
-  const state = useListControls(sorts, 'created_at')
+  const availableSorts = api.employee ? staffSorts : sorts
+  const state = useListControls(availableSorts, 'created_at')
+  const canRecover = staffCan(useIdentity(), 'recover')
+  const directory = api.employee ? '/employee/customers' : '/merchant/customers'
   const dates = readDates(state.params)
   const params = {
     ...queryPage(state),
@@ -81,13 +87,13 @@ function Customers() {
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline">
             <Link
-              to={branch.link(`/merchant/customers/${row.original.id}`)}
+              to={branch.link(`${directory}/${row.original.id}`)}
               state={{ listSearch: state.params.toString() }}
             >
               {t('owner.viewCustomer')}
             </Link>
           </Button>
-          {row.original.is_active && (
+          {row.original.is_active && canRecover && (
             <Button variant="ghost" onClick={() => setRecovery(row.original)}>
               {t('owner.recover')}
             </Button>
@@ -96,18 +102,25 @@ function Customers() {
       ),
     },
   ]
+  const visibleColumns = api.employee
+    ? columns.filter(
+        (column) => !('accessorKey' in column) || column.accessorKey !== 'points_balance',
+      )
+    : columns
   const filtered = state.filtered || Boolean(dates.date_from || branch.branchId)
   return (
     <div className="grid min-w-0 gap-4">
       <h1 className="text-2xl font-bold">{t('workspace.ownerCustomers')}</h1>
       <ContextActions actions={['register', 'scan', 'qr', 'earn', 'redeem']} />
-      <CustomerMetrics
-        period={
-          dates.date_from && dates.date_to
-            ? { preset: 'CUSTOM_RANGE', start_date: dates.date_from, end_date: dates.date_to }
-            : { preset: 'LAST_30_DAYS' }
-        }
-      />
+      {!api.employee && (
+        <CustomerMetrics
+          period={
+            dates.date_from && dates.date_to
+              ? { preset: 'CUSTOM_RANGE', start_date: dates.date_from, end_date: dates.date_to }
+              : { preset: 'LAST_30_DAYS' }
+          }
+        />
+      )}
       <section className="workspace-panel grid min-w-0 gap-4">
         <div className="flex flex-wrap items-end gap-3">
           <SearchInput
@@ -128,7 +141,7 @@ function Customers() {
           <ListSelect
             label={t('manage.sortBy')}
             value={state.sort}
-            options={sorts.map((sort) => [sort, t(`owner.sort.${sort}`)])}
+            options={availableSorts.map((sort) => [sort, t(`owner.sort.${sort}`)])}
             onChange={(value) => state.setCriterion('sort_by', value)}
           />
           <ListSelect
@@ -142,18 +155,18 @@ function Customers() {
           />
           <DateFilter controls={state} />
           <Button asChild variant="ghost">
-            <Link to={branch.link('/merchant/customers')}>{t('owner.clearFilters')}</Link>
+            <Link to={branch.link(directory)}>{t('owner.clearFilters')}</Link>
           </Button>
         </div>
         <BillingTable
           query={query}
-          columns={columns}
+          columns={visibleColumns}
           state={state}
           label={t('workspace.ownerCustomers')}
           filtered={filtered}
         />
       </section>
-      {recovery && (
+      {recovery && canRecover && (
         <Suspense fallback={<AsyncContent state="loading" />}>
           <RecoveryDialog customer={recovery} close={() => setRecovery(undefined)} />
         </Suspense>

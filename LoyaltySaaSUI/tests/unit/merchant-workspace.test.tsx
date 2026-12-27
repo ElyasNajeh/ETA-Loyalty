@@ -93,12 +93,22 @@ afterAll(() => {
   }
 })
 
-function open(path = '/merchant', entitlement = ownerEntitlement) {
-  const owner = fixtureIdentity('MERCHANT_OWNER')
+function open(
+  path = '/merchant',
+  entitlement = ownerEntitlement,
+  owner = fixtureIdentity('MERCHANT_OWNER'),
+) {
   writePreferences({ ...defaults, language: 'en' }, owner.id)
   server.use(
     http.get(`${base}/auth/me`, () => HttpResponse.json(owner)),
     http.get(`${base}/my/merchant`, () => HttpResponse.json(shop)),
+    http.get(`${base}/my/merchant/branding`, () =>
+      HttpResponse.json({
+        merchant: { name: 'Fixture Shop' },
+        branch: { name: 'East branch' },
+      }),
+    ),
+    http.get(`${base}/my/merchant/branding/logo`, () => new HttpResponse(null, { status: 404 })),
     http.get(`${base}/my/subscription`, () => HttpResponse.json(entitlement)),
     http.get(`${base}/my/subscription/branches`, ({ request }) => {
       const { searchParams } = new URL(request.url)
@@ -950,7 +960,7 @@ test('reward creation validates both languages, previews the price, saves once, 
       name_en: 'Free coffee',
     }),
   ])
-  expect(await screen.findByRole('heading', { name: 'Free coffee' })).toBeVisible()
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Free coffee' })).toBeVisible())
 })
 
 test('card design previews unsaved text, blocks a tab change, and writes only the selected branch', async () => {
@@ -1230,4 +1240,232 @@ test('Google Wallet records distinguish save reports from class review and proce
     `/merchant/customers/${phaseTwoCustomer.id}?branch=${east}`,
   )
   expect(calls[0]?.get('observation')).toBe('REPORTED_SAVED')
+})
+
+test('campaign review confirms the exact eligible audience and submits only after confirmation', async () => {
+  const id = '6dda1395-a72d-45f7-a04f-8fe124fb5d20'
+  const stamp = '2026-12-27T09:00:00Z'
+  const changes: unknown[] = []
+  let draftRequests = 0
+  const submissions: unknown[] = []
+  const { user, router } = open('/merchant/marketing/new')
+  server.use(
+    http.get(`${base}/my/marketing/policy`, () =>
+      HttpResponse.json({
+        marketing_enabled: true,
+        google_delivery_blocker: null,
+        google_wallet_enabled: true,
+      }),
+    ),
+    http.post(`${base}/my/marketing/audience/preview`, async ({ request }) => {
+      changes.push(await request.json())
+      return HttpResponse.json({
+        targeted_customers: 4,
+        apple_registered_customers: 1,
+        google_reported_saved_customers: 2,
+        google_marketing_eligible_customers: 2,
+        google_delivery_blocker: null,
+      })
+    }),
+    http.post(`${base}/my/marketing/campaigns`, async ({ request }) => {
+      draftRequests++
+      changes.push(await request.json())
+      return HttpResponse.json({ id }, { status: 201 })
+    }),
+    http.post(`${base}/my/marketing/campaigns/${id}/submit`, async ({ request }) => {
+      submissions.push(await request.json())
+      return HttpResponse.json({ id, status: 'SCHEDULED' }, { status: 202 })
+    }),
+    http.get(`${base}/my/marketing/campaigns/${id}`, () =>
+      HttpResponse.json({
+        id,
+        title: 'Coffee offer',
+        name: 'Weekly coffee',
+        status: 'SCHEDULED',
+        target_type: 'ALL_CUSTOMERS',
+        selected_customer_ids: [],
+        created_at: stamp,
+        updated_at: stamp,
+      }),
+    ),
+  )
+  expect(await screen.findByRole('heading', { name: 'Create campaign' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: /^Next$/ }))
+  expect(screen.getByLabelText(/Campaign name/)).toBeInvalid()
+  for (const [label, value] of [
+    ['Campaign name', 'Weekly coffee'],
+    ['Title in Arabic', 'عرض القهوة'],
+    ['Title in English', 'Coffee offer'],
+    ['Message in Arabic', 'عرض خاص للقهوة'],
+    ['Message in English', 'A loyalty coffee offer'],
+  ] as const)
+    fireEvent.change(screen.getByLabelText(label, { exact: false }), { target: { value } })
+  await user.click(screen.getByRole('button', { name: /^Next$/ }))
+  await user.selectOptions(await screen.findByLabelText('Audience segment'), 'visits')
+  fireEvent.change(screen.getByLabelText('Minimum completed visits'), { target: { value: '3' } })
+  await user.click(screen.getByRole('button', { name: /^Next$/ }))
+  await screen.findByLabelText('Delivery timing')
+  await user.click(screen.getByRole('button', { name: /^Next$/ }))
+  await screen.findByText('Eligible for Google notifications')
+  await user.click(screen.getByRole('button', { name: 'Confirm delivery' }))
+  expect(draftRequests).toBe(0)
+  expect(changes).toEqual([
+    {
+      target_type: 'ALL_CUSTOMERS',
+      selected_customer_ids: [],
+      audience_filters: { branch_ids: [], minimum_visits: 3 },
+    },
+  ])
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', {
+      name: /^Confirm$/,
+    }),
+  )
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/merchant/marketing/${id}`))
+  expect(draftRequests).toBe(1)
+  expect(submissions).toEqual([{ idempotency_key: expect.any(String), scheduled_at: null }])
+})
+
+test('campaign cards preserve filters through history and cancel a scheduled campaign exactly once', async () => {
+  const stamp = '2026-12-27T09:00:00Z'
+  const entry = {
+    ...phaseTwoCustomer,
+    id: '8c493bfb-a553-4e15-bc58-d0225664b011',
+    name: 'Scheduled offer',
+    title: 'Coffee offer',
+    status: 'SCHEDULED',
+    target_type: 'ALL_CUSTOMERS',
+    scheduled_at: stamp,
+    started_at: null,
+    completed_at: null,
+    created_at: stamp,
+    updated_at: stamp,
+    targeted_customers: 12,
+    selected_customer_ids: [],
+  }
+  let cancelled = 0
+  const { user, router } = open('/merchant/marketing?tab=campaigns&view=cards&status=SCHEDULED')
+  server.use(
+    http.get(`${base}/my/marketing/campaigns`, ({ request }) => {
+      const params = new URL(request.url).searchParams
+      expect(params.get('status')).toBe('SCHEDULED')
+      return HttpResponse.json(fixturePage([entry]))
+    }),
+    http.get(`${base}/my/marketing/campaigns/${entry.id}`, () =>
+      HttpResponse.json({
+        ...entry,
+        status: cancelled ? 'CANCELLED' : entry.status,
+      }),
+    ),
+    http.get(`${base}/my/marketing/campaigns/${entry.id}/events`, () =>
+      HttpResponse.json(
+        fixturePage([{ id: entry.id, action: 'marketing.campaign_scheduled', created_at: stamp }]),
+      ),
+    ),
+    http.post(`${base}/my/marketing/campaigns/${entry.id}/cancel`, () => {
+      cancelled++
+      return HttpResponse.json({ ...entry, status: 'CANCELLED' })
+    }),
+  )
+  expect(await screen.findByRole('heading', { name: entry.name })).toBeVisible()
+  await user.click(screen.getByRole('link', { name: 'View details' }))
+  expect(router.state.location.search).toContain('view=cards')
+  expect(router.state.location.search).toContain('status=SCHEDULED')
+  await user.click(await screen.findByRole('link', { name: 'History' }))
+  expect(await screen.findByText('Campaign scheduled')).toBeVisible()
+  await user.click(screen.getByRole('link', { name: 'Overview' }))
+  await user.click(await screen.findByRole('button', { name: 'Cancel campaign' }))
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel campaign' }),
+  )
+  expect(await screen.findByText('Cancelled', { exact: true })).toBeVisible()
+  expect(cancelled).toBe(1)
+  await user.click(screen.getByRole('link', { name: 'Campaigns' }))
+  expect(router.state.location.search).toContain('view=cards')
+})
+
+test('redeem-only staff use authorized search and cannot switch branches or open transactions', async () => {
+  const clerk = { ...employee, permissions: ['rewards.redeem'] }
+  const { user, router } = open('/employee/service', ownerEntitlement, clerk)
+  let searchRequests = 0
+  server.use(
+    http.post(`${base}/my/rewards/customer-lookup`, async ({ request }) => {
+      searchRequests++
+      expect(await request.json()).toEqual({ search: 'Fixture', page: 1, page_size: 20 })
+      return HttpResponse.json(fixturePage([phaseTwoCustomer]))
+    }),
+    http.post(`${base}/my/rewards/redemptions/preview`, async ({ request }) => {
+      expect(await request.json()).toMatchObject({
+        customer_id: phaseTwoCustomer.id,
+        branch_id: east,
+      })
+      return HttpResponse.json({
+        customer: phaseTwoCustomer,
+        points_balance: 20,
+        redeemable_balance: 14,
+        rewards: fixturePage([{ ...phaseThreeReward, eligible: true }]),
+      })
+    }),
+  )
+  const search = await screen.findByLabelText('Search name or phone')
+  expect(searchRequests).toBe(0)
+  await user.type(search, 'Fixture')
+  await user.click(await screen.findByRole('button', { name: phaseTwoCustomer.full_name }))
+  expect(await screen.findByText(/Points available to redeem/)).toHaveTextContent('14')
+  expect(screen.queryByRole('button', { name: 'Earn points' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Scan next customer' }))
+  expect(await screen.findByLabelText('Search name or phone')).toHaveValue('')
+  expect(searchRequests).toBe(1)
+  await act(() => router.navigate(`/employee/service?branch=${west}`))
+  expect(screen.queryByRole('button', { name: 'Start camera' })).toBeNull()
+  await act(() => router.navigate('/employee/transactions'))
+  expect(screen.getByRole('heading', { name: 'Access denied' })).toBeVisible()
+})
+
+test('notification history distinguishes provider acceptance and shows only supported Apple alerts', async () => {
+  const { user } = open('/merchant/marketing?tab=notifications')
+  const row = {
+    campaign_id: '8c493bfb-a553-4e15-bc58-d0225664b011',
+    customer_id: phaseTwoCustomer.id,
+    branch_id: east,
+    name: 'Loyalty offer',
+    title: 'Offer',
+    title_ar: null,
+    title_en: null,
+    status: 'ACCEPTED',
+    attempt_count: 2,
+    accepted_at: '2026-12-27T09:00:00Z',
+    updated_at: '2026-12-27T09:00:00Z',
+  }
+  const states: Array<string | null> = []
+  server.use(
+    http.get(`${base}/my/marketing/policy`, () =>
+      HttpResponse.json({
+        marketing_enabled: false,
+        google_delivery_blocker: 'GOOGLE_WALLET_DISABLED',
+        apple_balance_notifications: true,
+        google_balance_notifications: false,
+      }),
+    ),
+    http.get(`${base}/analytics/merchant/marketing`, () =>
+      HttpResponse.json({
+        total_campaigns: 1,
+        distinct_targeted_customers: 1,
+        statuses: { COMPLETED: 1 },
+        google: { accepted: 1, failed: 0, skipped: 0, pending: 0 },
+      }),
+    ),
+    http.get(`${base}/my/marketing/notifications`, ({ request }) => {
+      const state = new URL(request.url).searchParams.get('status')
+      states.push(state)
+      return HttpResponse.json(fixturePage(state === 'FAILED' ? [] : [row]))
+    }),
+  )
+  expect(await screen.findByText('Apple Wallet balance alert preview')).toBeVisible()
+  expect(screen.getByText('Your loyalty balance is now [current balance] points.')).toBeVisible()
+  expect(screen.getByText(/Google promotional delivery is unavailable/)).toBeVisible()
+  expect(await screen.findByText('Loyalty offer')).toBeVisible()
+  await user.selectOptions(screen.getByLabelText('Status'), 'FAILED')
+  await waitFor(() => expect(states).toEqual([null, 'FAILED']))
+  await waitFor(() => expect(screen.queryByText('Loyalty offer')).toBeNull())
 })

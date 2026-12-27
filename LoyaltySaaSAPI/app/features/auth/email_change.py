@@ -15,7 +15,12 @@ from app.core.redis import limit_request
 from app.core.security import TokenClaims, scoped_digest
 from app.features.auth import brevo
 from app.features.auth.model import AuthSession, EmailChangeChallenge
-from app.features.auth.schema import EmailChangeSent, EmailChangeVerified, StartEmailChange, VerifyEmailChange
+from app.features.auth.schema import (
+    EmailChangeSent,
+    EmailChangeVerified,
+    StartEmailChange,
+    VerifyEmailChange,
+)
 from app.features.auth.sessions import authentication_failed, lock_live_session
 from app.features.subscriptions.access import require_coverage
 from app.features.users.model import User
@@ -44,7 +49,9 @@ def _wait(code: str, seconds: int) -> APIError:
 
 
 def _unavailable() -> APIError:
-    return APIError(503, "EMAIL_DELIVERY_UNAVAILABLE", "Verification email could not be sent.")
+    return APIError(
+        503, "EMAIL_DELIVERY_UNAVAILABLE", "Verification email could not be sent."
+    )
 
 
 def _digest(claims: TokenClaims, challenge: UUID, email: str, code: str) -> str:
@@ -52,24 +59,41 @@ def _digest(claims: TokenClaims, challenge: UUID, email: str, code: str) -> str:
     return scoped_digest("loyalty/email-change-code/v1", value).hex()
 
 
-async def _limits(redis: Redis, purpose: str, claims: TokenClaims, ip: str, email: str,
-                  limits: tuple[int, int, int, int]) -> None:
-    for axis, value, cap in zip(("user", "session", "ip", "email"),
-                               (str(claims.user_id), str(claims.session_id), ip, email), limits, strict=True):
+async def _limits(
+    redis: Redis,
+    purpose: str,
+    claims: TokenClaims,
+    ip: str,
+    email: str,
+    limits: tuple[int, int, int, int],
+) -> None:
+    for axis, value, cap in zip(
+        ("user", "session", "ip", "email"),
+        (str(claims.user_id), str(claims.session_id), ip, email),
+        limits,
+        strict=True,
+    ):
         await limit_request(redis, f"email-change:{purpose}:{axis}", value, cap, 900)
 
 
 async def _budget(redis: Redis) -> None:
     try:
-        wait = await redis.eval(_ROLLING_BUDGET, 1, f"loyaltysaas:{settings.APP_ENV}:brevo:email-budget",
-                                settings.BREVO_DAILY_LIMIT, str(uuid4()))
+        wait = await redis.eval(
+            _ROLLING_BUDGET,
+            1,
+            f"loyaltysaas:{settings.APP_ENV}:brevo:email-budget",
+            settings.BREVO_DAILY_LIMIT,
+            str(uuid4()),
+        )
     except RedisError:
         raise _unavailable() from None
     if wait:
         raise _wait("EMAIL_SEND_LIMIT", wait)
 
 
-async def lock_profile_account(db: AsyncSession, claims: TokenClaims) -> tuple[User, AuthSession]:
+async def lock_profile_account(
+    db: AsyncSession, claims: TokenClaims
+) -> tuple[User, AuthSession]:
     locked = await lock_live_session(db, claims)
     if locked is None:
         raise authentication_failed()
@@ -85,15 +109,29 @@ async def _challenge(db: AsyncSession, user_id: UUID) -> EmailChangeChallenge | 
 
 async def _expire(db: AsyncSession) -> None:
     # Send volume is bounded. Clean a small batch without waiting on in-use rows.
-    old = select(EmailChangeChallenge.user_id).where(
-        EmailChangeChallenge.expires_at < datetime.now(UTC) - COOLDOWN,
-    ).order_by(EmailChangeChallenge.expires_at).limit(50).with_for_update(skip_locked=True)
+    old = (
+        select(EmailChangeChallenge.user_id)
+        .where(
+            EmailChangeChallenge.expires_at < datetime.now(UTC) - COOLDOWN,
+        )
+        .order_by(EmailChangeChallenge.expires_at)
+        .limit(50)
+        .with_for_update(skip_locked=True)
+    )
     async with db.begin():
-        await db.execute(delete(EmailChangeChallenge).where(EmailChangeChallenge.user_id.in_(old)))
+        await db.execute(
+            delete(EmailChangeChallenge).where(EmailChangeChallenge.user_id.in_(old))
+        )
 
 
-async def start(db: AsyncSession, redis: Redis, client: httpx.AsyncClient, claims: TokenClaims,
-                ip: str, data: StartEmailChange) -> EmailChangeSent:
+async def start(
+    db: AsyncSession,
+    redis: Redis,
+    client: httpx.AsyncClient,
+    claims: TokenClaims,
+    ip: str,
+    data: StartEmailChange,
+) -> EmailChangeSent:
     if not brevo.configured():
         raise _unavailable()
     await _limits(redis, "send", claims, ip, data.email, (12, 8, 40, 5))
@@ -136,40 +174,74 @@ async def start(db: AsyncSession, redis: Redis, client: httpx.AsyncClient, claim
     if delivery == "rejected":
         await cancel(db, claims, challenge_id)
         raise _unavailable()
-    return EmailChangeSent(challenge_id=challenge_id, expires_at=now + CODE_LIFETIME,
-                           resend_at=now + COOLDOWN, delivery=delivery)
+    return EmailChangeSent(
+        challenge_id=challenge_id,
+        expires_at=now + CODE_LIFETIME,
+        resend_at=now + COOLDOWN,
+        delivery=delivery,
+    )
 
 
-def _matches(row: EmailChangeChallenge | None, claims: TokenClaims, challenge_id: UUID | None,
-             email: str, now: datetime) -> bool:
-    return bool(row and row.challenge_id == challenge_id and row.session_id == claims.session_id and row.email == email
-                and row.expires_at > now and row.consumed_at is None and row.invalidated_at is None)
+def _matches(
+    row: EmailChangeChallenge | None,
+    claims: TokenClaims,
+    challenge_id: UUID | None,
+    email: str,
+    now: datetime,
+) -> bool:
+    return bool(
+        row
+        and row.challenge_id == challenge_id
+        and row.session_id == claims.session_id
+        and row.email == email
+        and row.expires_at > now
+        and row.consumed_at is None
+        and row.invalidated_at is None
+    )
 
 
 async def cancel(db: AsyncSession, claims: TokenClaims, challenge_id: UUID) -> None:
     async with db.begin():
         await lock_profile_account(db, claims)
         row = await _challenge(db, claims.user_id)
-        if row and row.challenge_id == challenge_id and row.session_id == claims.session_id and row.consumed_at is None:
+        if (
+            row
+            and row.challenge_id == challenge_id
+            and row.session_id == claims.session_id
+            and row.consumed_at is None
+        ):
             row.invalidated_at = datetime.now(UTC)
 
 
 def _verification_error() -> APIError:
-    return APIError(422, "EMAIL_VERIFICATION_REQUIRED", "Verify the new email address to continue.")
+    return APIError(
+        422, "EMAIL_VERIFICATION_REQUIRED", "Verify the new email address to continue."
+    )
 
 
-async def verify(db: AsyncSession, redis: Redis, claims: TokenClaims, ip: str,
-                 data: VerifyEmailChange) -> EmailChangeVerified:
+async def verify(
+    db: AsyncSession,
+    redis: Redis,
+    claims: TokenClaims,
+    ip: str,
+    data: VerifyEmailChange,
+) -> EmailChangeVerified:
     await _limits(redis, "verify", claims, ip, data.email, (30, 20, 90, 20))
     async with db.begin():
         await lock_profile_account(db, claims)
         row = await _challenge(db, claims.user_id)
         now = datetime.now(UTC)
-        if (row is None or not _matches(row, claims, data.challenge_id, data.email, now)
-                or row.verified_at is not None or row.attempts >= 5):
+        if (
+            row is None
+            or not _matches(row, claims, data.challenge_id, data.email, now)
+            or row.verified_at is not None
+            or row.attempts >= 5
+        ):
             raise _verification_error()
         row.attempts += 1
-        correct = compare_digest(row.code_hash, _digest(claims, data.challenge_id, data.email, data.code))
+        correct = compare_digest(
+            row.code_hash, _digest(claims, data.challenge_id, data.email, data.code)
+        )
         if correct:
             row.verified_at = now
             until = min(row.expires_at, now + VERIFIED_LIFETIME)
@@ -178,16 +250,26 @@ async def verify(db: AsyncSession, redis: Redis, claims: TokenClaims, ip: str,
         locked = row.attempts >= 5
     if not correct:
         if locked:
-            raise APIError(422, "EMAIL_CODE_LOCKED", "Too many incorrect codes. Request a new code.")
+            raise APIError(
+                422,
+                "EMAIL_CODE_LOCKED",
+                "Too many incorrect codes. Request a new code.",
+            )
         raise APIError(422, "EMAIL_CODE_INVALID", "The code is incorrect.")
     return EmailChangeVerified(expires_at=until)
 
 
-async def consume(db: AsyncSession, claims: TokenClaims, challenge_id: UUID | None, email: str) -> None:
+async def consume(
+    db: AsyncSession, claims: TokenClaims, challenge_id: UUID | None, email: str
+) -> None:
     """Called under the live user and session locks in the profile transaction."""
     row = await _challenge(db, claims.user_id)
     now = datetime.now(UTC)
-    if (row is None or not _matches(row, claims, challenge_id, email, now) or row.verified_at is None
-            or row.verified_at + VERIFIED_LIFETIME <= now):
+    if (
+        row is None
+        or not _matches(row, claims, challenge_id, email, now)
+        or row.verified_at is None
+        or row.verified_at + VERIFIED_LIFETIME <= now
+    ):
         raise _verification_error()
     row.consumed_at = now

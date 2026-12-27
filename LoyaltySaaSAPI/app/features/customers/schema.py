@@ -3,7 +3,14 @@ from datetime import date, datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, ConfigDict, SecretStr, StringConstraints, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    ConfigDict,
+    SecretStr,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from app.core.business_time import BUSINESS_ZONE
 from app.features.customers.phone import normalize_phone
@@ -12,20 +19,30 @@ from app.features.merchants.schema import WorkspaceDisplayName
 from app.shared.fields import ExactInteger, Name, StrictBool, StrictInput
 from app.shared.pagination import CalendarFilters, ListFilters
 
-CustomerPhone = Annotated[str, StringConstraints(strict=True, min_length=1, max_length=48), AfterValidator(normalize_phone)]
-RegistrationCode = Annotated[str, StringConstraints(min_length=32, max_length=32, pattern=r"^[a-f0-9]{32}$")]
+CustomerPhone = Annotated[
+    str,
+    StringConstraints(strict=True, min_length=1, max_length=48),
+    AfterValidator(normalize_phone),
+]
+RegistrationCode = Annotated[
+    str, StringConstraints(min_length=32, max_length=32, pattern=r"^[a-f0-9]{32}$")
+]
 CONSENT_VERSION = "promotional-v1"
 
 
 class CustomerRegistration(StrictInput):
     full_name: Name
     phone: CustomerPhone
-    date_of_birth: date
+    date_of_birth: date | None = None
 
     @field_validator("date_of_birth", mode="before")
     @classmethod
-    def validate_birth_date(cls, value: object) -> date:
-        if isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+    def validate_birth_date(cls, value: object) -> date | None:
+        if value is None:
+            return None
+        if isinstance(value, str) and re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value
+        ):
             try:
                 birth_date = date.fromisoformat(value)
             except ValueError:
@@ -52,7 +69,9 @@ class CustomerPatch(StrictInput):
 
     @model_validator(mode="after")
     def required_changes(self) -> Self:
-        if not self.model_fields_set or any(getattr(self, field) is None for field in self.model_fields_set):
+        if not self.model_fields_set or any(
+            getattr(self, field) is None for field in self.model_fields_set
+        ):
             raise ValueError("Provide a name or phone number to change.")
         return self
 
@@ -87,7 +106,9 @@ class CustomerDetail(CustomerResponse):
 
 class CustomerFilters(ListFilters, CalendarFilters):
     registration_branch_id: UUID | None = None
-    sort_by: Literal["full_name", "phone", "created_at", "points_balance"] = "created_at"
+    sort_by: Literal["full_name", "phone", "created_at", "points_balance"] = (
+        "created_at"
+    )
 
 
 class CustomerCount(StrictInput):
@@ -143,7 +164,9 @@ class RecoveryIssue(StrictInput):
     @model_validator(mode="after")
     def verified(self) -> Self:
         if not self.identity_verified:
-            raise ValueError("Verify the customer's identity before issuing a recovery link.")
+            raise ValueError(
+                "Verify the customer's identity before issuing a recovery link."
+            )
         return self
 
 

@@ -8,6 +8,8 @@ import type { DataColumn, PageResult } from '@/components/shared/data-table'
 import { ListSelect, SearchInput } from '@/components/shared/list-controls'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/alert-dialog'
+import { useIdentity } from '@/features/auth/context'
+import { staffCan } from './staff-access'
 import { FormFailure } from '@/features/auth/form-controls'
 import { BillingTable, Metrics, QuerySection } from '@/features/subscriptions/list-ui'
 import { choice, queryPage } from '@/features/subscriptions/list-state'
@@ -46,7 +48,10 @@ function Rewards() {
   const entitlement = useOwnerEntitlement()
   const coverage = useBranchSubscription(branch.branchId)
   const editable = hasCoverage(entitlement.data?.status)
-  const redeemable = Boolean(coverage.data && branchOperational(coverage.data))
+  const canRedeem = staffCan(useIdentity(), 'redeem')
+  const redeemable =
+    canRedeem &&
+    Boolean(api.employee ? branch.branchId : coverage.data && branchOperational(coverage.data))
   const [, setParams] = useSearchParams()
   const state = useListControls(sorts, 'created_at')
   const cards = state.params.get('view') === 'cards'
@@ -65,6 +70,7 @@ function Rewards() {
   })
   const statistics = useQuery<Schema['LoyaltyReport'], ApiError>({
     queryKey: [...api.key, 'analytics', 'reward-summary', branch.branchId],
+    enabled: !api.employee,
     queryFn: ({ signal }) =>
       api.request('/analytics/merchant/loyalty', {
         signal,
@@ -92,17 +98,19 @@ function Rewards() {
   function actions(row: Reward) {
     return (
       <div className="flex flex-wrap gap-2">
-        <Button asChild variant="outline">
-          <Link to={link(`/merchant/rewards/${row.id}`)}>
-            {t(editable ? 'owner.rewardEdit' : 'owner.details')}
-          </Link>
-        </Button>
+        {!api.employee && (
+          <Button asChild variant="outline">
+            <Link to={link(`/merchant/rewards/${row.id}`)}>
+              {t(editable ? 'owner.rewardEdit' : 'owner.details')}
+            </Link>
+          </Button>
+        )}
         {editable && (
           <Button variant="ghost" disabled={pending} onClick={() => setConfirmation(row)}>
             {t(row.is_active ? 'owner.rewardDeactivate' : 'owner.rewardActivate')}
           </Button>
         )}
-        {row.is_active && (
+        {row.is_active && canRedeem && (
           <Button variant="ghost" disabled={!redeemable} onClick={() => setReward(row.id)}>
             {t('owner.action.redeem')}
           </Button>
@@ -144,20 +152,24 @@ function Rewards() {
           </Button>
         )}
       </header>
-      <QuerySection query={statistics}>
-        {(data) => (
-          <Metrics
-            values={[
-              [t('owner.rewardTotal'), count(data.reward_count)],
-              [t('owner.rewardActive'), count(data.active_reward_count)],
-              [t('owner.rewardRedemptions'), count(data.activity.redemptions.current)],
-              [t('owner.redeemed'), count(data.activity.redeemed_points.current)],
-            ]}
-          />
-        )}
-      </QuerySection>
-      <p className="text-sm text-muted-foreground">{t('owner.rewardSummaryScope')}</p>
-      {!redeemable && (
+      {!api.employee && (
+        <QuerySection query={statistics}>
+          {(data) => (
+            <Metrics
+              values={[
+                [t('owner.rewardTotal'), count(data.reward_count)],
+                [t('owner.rewardActive'), count(data.active_reward_count)],
+                [t('owner.rewardRedemptions'), count(data.activity.redemptions.current)],
+                [t('owner.redeemed'), count(data.activity.redeemed_points.current)],
+              ]}
+            />
+          )}
+        </QuerySection>
+      )}
+      {!api.employee && (
+        <p className="text-sm text-muted-foreground">{t('owner.rewardSummaryScope')}</p>
+      )}
+      {canRedeem && !redeemable && (
         <p className="text-sm text-muted-foreground">
           {t(
             branch.branchId ? 'owner.branchOperationsUnavailable' : 'owner.chooseBranchForActions',

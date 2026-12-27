@@ -228,3 +228,118 @@ test('real owner registers, earns and redeems in an explicitly selected branch',
   await expect(page.getByRole('heading', { name: 'Most redeemed rewards' })).toBeVisible()
   await expect(page.getByText('Phase One Test Reward', { exact: true })).toBeVisible()
 })
+
+test('real employee quick service registers, earns and redeems at its assigned branch', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const headers = { Origin: baseURL ?? 'http://localhost:5173' }
+  const password = 'Task 02 disposable password!'
+  const owner = await page.request.post('/api/v1/auth/login', {
+    headers,
+    data: { username: 'authfixture-active-owner', password },
+  })
+  expect(owner.status()).toBe(200)
+  const directory = await page.request.get(
+    '/api/v1/my/employees?search=authfixture-active-employee',
+  )
+  expect(directory.status()).toBe(200)
+  const [employee] = (await directory.json()).items
+  expect(employee).toBeDefined()
+  const grants = await page.request.put(`/api/v1/my/employees/${employee.id}/permissions`, {
+    headers,
+    data: {
+      permissions: [
+        'customers.create',
+        'customers.view',
+        'loyalty.earn',
+        'loyalty.transactions.view',
+        'rewards.redeem',
+      ],
+    },
+  })
+  expect(grants.status()).toBe(200)
+  const settings = await page.request.patch('/api/v1/my/loyalty/settings', {
+    headers,
+    data: { earning_mode: 'VISIT_BASED', points_per_rule: 10, minimum_purchase_amount: '0' },
+  })
+  expect(settings.status()).toBe(200)
+  const reward = await page.request.post('/api/v1/my/rewards', {
+    headers,
+    data: {
+      name_ar: 'مكافأة الخدمة',
+      name_en: 'Service fixture reward',
+      reward_type: 'FREE_ITEM',
+      points_required: 5,
+    },
+  })
+  expect(reward.status()).toBe(201)
+  const context = await browser.newContext({ baseURL, ignoreHTTPSErrors: true })
+  try {
+    const staff = await context.newPage()
+    const login = await staff.request.post('/api/v1/auth/login', {
+      headers,
+      data: { username: 'authfixture-active-employee', password },
+    })
+    expect(login.status()).toBe(200)
+    const identity: components['schemas']['IdentityResponse'] = await login.json()
+    expect(identity.branch_id).toBe(employee.branch_id)
+    await staff.addInitScript(
+      (id) =>
+        localStorage.setItem(
+          `loyaltysaas.preferences.v1.account.${id}`,
+          JSON.stringify({ language: 'en' }),
+        ),
+      identity.id,
+    )
+    await staff.goto('/employee/service')
+    await staff.getByRole('button', { name: 'Register customer', exact: true }).click()
+    const dialog = staff.getByRole('dialog')
+    await dialog.getByLabel('Full name').fill('Service fixture customer')
+    await dialog.getByLabel(/Phone/).fill('+12025550197')
+    const registration = staff.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && response.url().endsWith('/my/customers'),
+    )
+    await dialog.getByRole('button', { name: 'Register customer', exact: true }).click()
+    const registered = await registration
+    expect(registered.status()).toBe(201)
+    const customer: components['schemas']['CustomerResponse'] = await registered.json()
+    expect(customer.registration_branch_id).toBe(identity.branch_id)
+    await expect(dialog).toHaveCount(0)
+
+    const saved = await staff.request.get(`/api/v1/my/customers/${customer.id}`)
+    expect(saved.status()).toBe(200)
+    const { loyalty_code }: components['schemas']['CustomerDetail'] = await saved.json()
+    expect(loyalty_code).toMatch(/^[a-f0-9]{32}$/)
+    await staff.getByLabel('Customer card code').fill(loyalty_code ?? '')
+    await staff.getByRole('button', { name: 'Find customer', exact: true }).click()
+    await expect(staff.getByRole('heading', { name: 'Service fixture customer' })).toBeVisible()
+    await staff.getByRole('button', { name: 'Earn points', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Preview' }).click()
+    await expect(dialog.getByText(/Points to earn/)).toContainText('10')
+    await dialog.getByRole('button', { name: 'Confirm' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(staff.getByText(/Points available to redeem/)).toContainText('10')
+
+    await staff.getByRole('button', { name: 'Redeem points', exact: true }).click()
+    await dialog.getByRole('button', { name: /Service fixture reward/ }).click()
+    await dialog.getByRole('button', { name: 'Confirm' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(staff.getByText(/Points available to redeem/)).toContainText('5')
+    const transactions = await staff.request.get(
+      `/api/v1/my/loyalty/transactions?customer_id=${customer.id}`,
+    )
+    expect(transactions.status()).toBe(200)
+    const history: components['schemas']['TransactionsPage'] = await transactions.json()
+    expect(
+      history.items.map((row) => [row.transaction_type, row.branch_id, row.actor_user_id]),
+    ).toEqual([
+      ['REDEEM', identity.branch_id, identity.id],
+      ['EARN', identity.branch_id, identity.id],
+    ])
+  } finally {
+    await context.close()
+  }
+})

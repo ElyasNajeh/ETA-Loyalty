@@ -4,7 +4,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
-from app.features.users.schema import CurrentPassword, Email, PasswordReplacement, UserInput
+from app.features.users.schema import (
+    CurrentPassword,
+    Email,
+    PasswordReplacement,
+    UserInput,
+)
 from app.shared.fields import StrictInput
 
 
@@ -36,7 +41,12 @@ class EmailChangeReference(StrictInput):
 
 class VerifyEmailChange(EmailChangeReference):
     email: Email
-    code: Annotated[str, StringConstraints(strict=True, min_length=6, max_length=6, pattern=r"^[0-9]{6}$")]
+    code: Annotated[
+        str,
+        StringConstraints(
+            strict=True, min_length=6, max_length=6, pattern=r"^[0-9]{6}$"
+        ),
+    ]
 
 
 class EmailChangeSent(BaseModel):

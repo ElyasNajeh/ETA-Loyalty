@@ -28,8 +28,11 @@ def image_path(collection: str, merchant_id: UUID, reference: str) -> Path:
 def _encode_image(raw: bytes, label: str, max_dimension: int) -> bytes:
     try:
         with Image.open(BytesIO(raw), formats=_FORMATS) as original:
-            if (getattr(original, "is_animated", False) or max(original.size) > max_dimension
-                    or original.width * original.height > 16_000_000):
+            if (
+                getattr(original, "is_animated", False)
+                or max(original.size) > max_dimension
+                or original.width * original.height > 16_000_000
+            ):
                 raise ValueError
             original.verify()
         with Image.open(BytesIO(raw), formats=_FORMATS) as original:
@@ -38,20 +41,28 @@ def _encode_image(raw: bytes, label: str, max_dimension: int) -> bytes:
             output = BytesIO()
             clean.save(output, format="PNG")
     except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
-        raise HTTPException(422, f"Upload a valid, single-frame PNG or JPEG {label}.") from None
+        raise HTTPException(
+            422, f"Upload a valid, single-frame PNG or JPEG {label}."
+        ) from None
     if output.getbuffer().nbytes > MAX_IMAGE_BYTES:
         raise HTTPException(413, f"The processed {label} exceeds the size limit.")
     return output.getvalue()
 
 
-async def normalize_upload(file: UploadFile, label: str, *, max_dimension: int = 16_000_000) -> bytes:
+async def normalize_upload(
+    file: UploadFile, label: str, *, max_dimension: int = 16_000_000
+) -> bytes:
     raw = await file.read(MAX_IMAGE_BYTES + 1)
     if len(raw) > MAX_IMAGE_BYTES:
         raise HTTPException(413, f"The {label} exceeds the size limit.")
-    return await to_thread.run_sync(_encode_image, raw, label, max_dimension, limiter=_image_slots)
+    return await to_thread.run_sync(
+        _encode_image, raw, label, max_dimension, limiter=_image_slots
+    )
 
 
-def write_image(collection: str, merchant_id: UUID, reference: str, payload: bytes) -> None:
+def write_image(
+    collection: str, merchant_id: UUID, reference: str, payload: bytes
+) -> None:
     path = image_path(collection, merchant_id, reference)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("xb") as destination:

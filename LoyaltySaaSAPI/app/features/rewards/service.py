@@ -14,7 +14,13 @@ from app.features.loyalty.model import LoyaltyTransaction
 from app.features.loyalty.service import get_settings
 from app.features.rewards.model import Reward
 from app.features.rewards.schema import (
-    MONETARY_TYPES, NO_VALUE_TYPES, RewardCreate, RewardFilters, RewardPatch, RewardResponse, validate_reward_value,
+    MONETARY_TYPES,
+    NO_VALUE_TYPES,
+    RewardCreate,
+    RewardFilters,
+    RewardPatch,
+    RewardResponse,
+    validate_reward_value,
 )
 from app.shared import crud
 from app.shared.bilingual import bilingual_values, translated_search, translated_sort
@@ -25,10 +31,17 @@ _COLLECTION = "reward-images"
 
 
 async def scoped_reward(
-    db: AsyncSession, merchant_id: UUID, reward_id: UUID, *, active_only: bool = False,
-    lock: bool = False, update_lock: bool = False,
+    db: AsyncSession,
+    merchant_id: UUID,
+    reward_id: UUID,
+    *,
+    active_only: bool = False,
+    lock: bool = False,
+    update_lock: bool = False,
 ) -> Reward:
-    query = select(Reward).where(Reward.merchant_id == merchant_id, Reward.id == reward_id)
+    query = select(Reward).where(
+        Reward.merchant_id == merchant_id, Reward.id == reward_id
+    )
     if active_only:
         query = query.where(Reward.is_active.is_(True))
     if lock or update_lock:
@@ -39,54 +52,95 @@ async def scoped_reward(
     return reward
 
 
-async def list_rewards(db: AsyncSession, merchant_id: UUID, filters: RewardFilters) -> PaginatedResponse[RewardResponse]:
+async def list_rewards(
+    db: AsyncSession, merchant_id: UUID, filters: RewardFilters
+) -> PaginatedResponse[RewardResponse]:
     query = select(Reward).where(Reward.merchant_id == merchant_id)
     if filters.is_active is not None:
         query = query.where(Reward.is_active.is_(filters.is_active))
     if filters.reward_type is not None:
         query = query.where(Reward.reward_type == filters.reward_type)
     if filters.search:
-        query = query.where(translated_search(Reward, filters.search, "name", "description"))
-    sort = translated_sort(Reward, "name", filters.sort_language) if filters.sort_by == "name" else getattr(Reward, filters.sort_by)
+        query = query.where(
+            translated_search(Reward, filters.search, "name", "description")
+        )
+    sort = (
+        translated_sort(Reward, "name", filters.sort_language)
+        if filters.sort_by == "name"
+        else getattr(Reward, filters.sort_by)
+    )
     if filters.sort_direction == "asc":
         query = query.order_by(sort.asc().nulls_last(), Reward.id.asc())
     else:
         query = query.order_by(sort.desc().nulls_last(), Reward.id.desc())
-    return await paginate(db, query, RewardResponse, page=filters.page, page_size=filters.page_size)
+    return await paginate(
+        db, query, RewardResponse, page=filters.page, page_size=filters.page_size
+    )
 
 
-def audit_reward(db: AsyncSession, actor: UserSession, merchant_id: UUID, action: str, reward_id: UUID | None, **details) -> None:
+def audit_reward(
+    db: AsyncSession,
+    actor: UserSession,
+    merchant_id: UUID,
+    action: str,
+    reward_id: UUID | None,
+    **details,
+) -> None:
     record(
-        db, actor_user_id=actor.profile.id, merchant_id=merchant_id, branch_id=None,
-        action=f"reward.{action}", entity_type="reward" if reward_id is not None else "merchant",
-        entity_id=reward_id or merchant_id, details=details,
+        db,
+        actor_user_id=actor.profile.id,
+        merchant_id=merchant_id,
+        branch_id=None,
+        action=f"reward.{action}",
+        entity_type="reward" if reward_id is not None else "merchant",
+        entity_id=reward_id or merchant_id,
+        details=details,
     )
 
 
 def _audit_values(reward: Reward) -> dict:
-    return RewardResponse.model_validate(reward).model_dump(mode="json", exclude={"created_at", "updated_at"})
+    return RewardResponse.model_validate(reward).model_dump(
+        mode="json", exclude={"created_at", "updated_at"}
+    )
 
 
-async def create_reward(db: AsyncSession, actor: UserSession, merchant_id: UUID, data: RewardCreate) -> RewardResponse:
+async def create_reward(
+    db: AsyncSession, actor: UserSession, merchant_id: UUID, data: RewardCreate
+) -> RewardResponse:
     async with db.begin():
         await lock_owner_merchant(db, merchant_id, actor.claims)
         currency = None
         if data.reward_type in MONETARY_TYPES:
             currency = (await get_settings(db, merchant_id, lock=True)).currency
-        values = bilingual_values(data.model_dump(), required=("name",), optional=("description",))
-        reward = await crud.create(db, Reward(merchant_id=merchant_id, currency=currency, **values))
-        audit_reward(db, actor, merchant_id, "created", reward.id, new=_audit_values(reward))
+        values = bilingual_values(
+            data.model_dump(), required=("name",), optional=("description",)
+        )
+        reward = await crud.create(
+            db, Reward(merchant_id=merchant_id, currency=currency, **values)
+        )
+        audit_reward(
+            db, actor, merchant_id, "created", reward.id, new=_audit_values(reward)
+        )
         return RewardResponse.model_validate(reward)
 
 
 async def update_reward(
-    db: AsyncSession, actor: UserSession, merchant_id: UUID, reward_id: UUID, data: RewardPatch,
+    db: AsyncSession,
+    actor: UserSession,
+    merchant_id: UUID,
+    reward_id: UUID,
+    data: RewardPatch,
 ) -> RewardResponse:
     async with db.begin():
         await lock_owner_merchant(db, merchant_id, actor.claims)
         settings = await get_settings(db, merchant_id, lock=True)
         reward = await scoped_reward(db, merchant_id, reward_id, update_lock=True)
-        changes = bilingual_values(data.model_dump(exclude_unset=True), previous=reward, required=("name",), optional=("description",))
+        changes = bilingual_values(
+            data.model_dump(exclude_unset=True),
+            previous=reward,
+            required=("name",),
+            optional=("description",),
+        )
         kind = changes.get("reward_type", reward.reward_type)
         default_value = None if kind in NO_VALUE_TYPES else reward.reward_value
         amount = changes.get("reward_value", default_value)
@@ -95,44 +149,93 @@ async def update_reward(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
         changes["reward_value"] = amount
-        changes["currency"] = (reward.currency or settings.currency) if kind in MONETARY_TYPES else None
+        changes["currency"] = (
+            (reward.currency or settings.currency) if kind in MONETARY_TYPES else None
+        )
         if any(getattr(reward, name) != value for name, value in changes.items()):
             old = _audit_values(reward)
-            await crud.update(db, reward, changes, allowed_fields=(*RewardPatch.model_fields, "name", "description", "currency"))
-            audit_reward(db, actor, merchant_id, "updated", reward.id, old=old, new=_audit_values(reward))
+            await crud.update(
+                db,
+                reward,
+                changes,
+                allowed_fields=(
+                    *RewardPatch.model_fields,
+                    "name",
+                    "description",
+                    "currency",
+                ),
+            )
+            audit_reward(
+                db,
+                actor,
+                merchant_id,
+                "updated",
+                reward.id,
+                old=old,
+                new=_audit_values(reward),
+            )
         return RewardResponse.model_validate(reward)
 
 
-async def _remove_unreferenced(db: AsyncSession, merchant_id: UUID, reward_id: UUID, reference: str) -> None:
+async def _remove_unreferenced(
+    db: AsyncSession, merchant_id: UUID, reward_id: UUID, reference: str
+) -> None:
     try:
         async with db.begin():
-            current = await db.scalar(select(Reward.image_path).where(
-                Reward.merchant_id == merchant_id, Reward.id == reward_id,
-            ).with_for_update(read=True))
+            current = await db.scalar(
+                select(Reward.image_path)
+                .where(
+                    Reward.merchant_id == merchant_id,
+                    Reward.id == reward_id,
+                )
+                .with_for_update(read=True)
+            )
             if current != reference:
-                await to_thread.run_sync(remove_image, _COLLECTION, merchant_id, reference)
+                await to_thread.run_sync(
+                    remove_image, _COLLECTION, merchant_id, reference
+                )
     except Exception as exc:
-        log_event(logging.WARNING, "reward_image_cleanup_failed", error=type(exc).__name__)
+        log_event(
+            logging.WARNING, "reward_image_cleanup_failed", error=type(exc).__name__
+        )
 
 
-async def delete_reward(db: AsyncSession, actor: UserSession, merchant_id: UUID, reward_id: UUID) -> None:
+async def delete_reward(
+    db: AsyncSession, actor: UserSession, merchant_id: UUID, reward_id: UUID
+) -> None:
     async with db.begin():
         await lock_owner_merchant(db, merchant_id, actor.claims)
         reward = await scoped_reward(db, merchant_id, reward_id, update_lock=True)
-        has_redemptions = await db.scalar(select(select(LoyaltyTransaction.id).where(
-            LoyaltyTransaction.merchant_id == merchant_id, LoyaltyTransaction.reward_id == reward_id,
-        ).exists()))
+        has_redemptions = await db.scalar(
+            select(
+                select(LoyaltyTransaction.id)
+                .where(
+                    LoyaltyTransaction.merchant_id == merchant_id,
+                    LoyaltyTransaction.reward_id == reward_id,
+                )
+                .exists()
+            )
+        )
         if has_redemptions:
-            raise HTTPException(409, "A reward with redemption history cannot be deleted. Deactivate it instead.")
+            raise HTTPException(
+                409,
+                "A reward with redemption history cannot be deleted. Deactivate it instead.",
+            )
         reference = reward.image_path
-        audit_reward(db, actor, merchant_id, "deleted", reward.id, old=_audit_values(reward))
+        audit_reward(
+            db, actor, merchant_id, "deleted", reward.id, old=_audit_values(reward)
+        )
         await db.delete(reward)
     if reference is not None:
         await _remove_unreferenced(db, merchant_id, reward_id, reference)
 
 
 async def replace_reward_image(
-    db: AsyncSession, actor: UserSession, merchant_id: UUID, reward_id: UUID, file: UploadFile,
+    db: AsyncSession,
+    actor: UserSession,
+    merchant_id: UUID,
+    reward_id: UUID,
+    file: UploadFile,
 ) -> RewardResponse:
     normalized = await normalize_upload(file, "reward image")
     reference = f"{uuid4().hex}.png"
@@ -143,9 +246,21 @@ async def replace_reward_image(
             reward = await scoped_reward(db, merchant_id, reward_id, update_lock=True)
             old_reference = reward.image_path
             writing = True
-            await to_thread.run_sync(write_image, _COLLECTION, merchant_id, reference, normalized)
-            await crud.update(db, reward, {"image_path": reference}, allowed_fields={"image_path"})
-            audit_reward(db, actor, merchant_id, "image_replaced", reward.id, old=old_reference, new=reference)
+            await to_thread.run_sync(
+                write_image, _COLLECTION, merchant_id, reference, normalized
+            )
+            await crud.update(
+                db, reward, {"image_path": reference}, allowed_fields={"image_path"}
+            )
+            audit_reward(
+                db,
+                actor,
+                merchant_id,
+                "image_replaced",
+                reward.id,
+                old=old_reference,
+                new=reference,
+            )
     except Exception:
         if writing:
             await _remove_unreferenced(db, merchant_id, reward_id, reference)
@@ -155,24 +270,34 @@ async def replace_reward_image(
     return RewardResponse.model_validate(reward)
 
 
-async def clear_reward_image(db: AsyncSession, actor: UserSession, merchant_id: UUID, reward_id: UUID) -> None:
+async def clear_reward_image(
+    db: AsyncSession, actor: UserSession, merchant_id: UUID, reward_id: UUID
+) -> None:
     async with db.begin():
         await lock_owner_merchant(db, merchant_id, actor.claims)
         reward = await scoped_reward(db, merchant_id, reward_id, update_lock=True)
         reference = reward.image_path
         if reference is not None:
-            await crud.update(db, reward, {"image_path": None}, allowed_fields={"image_path"})
-            audit_reward(db, actor, merchant_id, "image_removed", reward.id, old=reference)
+            await crud.update(
+                db, reward, {"image_path": None}, allowed_fields={"image_path"}
+            )
+            audit_reward(
+                db, actor, merchant_id, "image_removed", reward.id, old=reference
+            )
     if reference is not None:
         await _remove_unreferenced(db, merchant_id, reward_id, reference)
 
 
-async def read_reward_image(db: AsyncSession, merchant_id: UUID, reward_id: UUID) -> bytes:
+async def read_reward_image(
+    db: AsyncSession, merchant_id: UUID, reward_id: UUID
+) -> bytes:
     # Keep the reference locked until its file is read so a concurrent replacement cannot unlink it first.
     reward = await scoped_reward(db, merchant_id, reward_id, lock=True)
     if reward.image_path is not None:
         try:
-            return await to_thread.run_sync(read_image, _COLLECTION, merchant_id, reward.image_path)
+            return await to_thread.run_sync(
+                read_image, _COLLECTION, merchant_id, reward.image_path
+            )
         except (OSError, ValueError):
             log_event(logging.WARNING, "reward_image_unavailable")
     raise HTTPException(404, "Reward image not found.")

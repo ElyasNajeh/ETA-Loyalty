@@ -5,13 +5,16 @@ from sqlalchemy import text
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 PREVIOUS = "0009_wallet_marketing"
-HEAD = "0018_branch_wallet_designs"
+HEAD = "0019_marketing_audience"
 
 
 async def test_populated_upgrade_and_disposable_round_trip(database, run_migration):
     name, engine = database
     await run_migration(name, "upgrade", PREVIOUS)
-    ids = {key: uuid4() for key in ("merchant", "branch", "customer", "apple", "class", "google")}
+    ids = {
+        key: uuid4()
+        for key in ("merchant", "branch", "customer", "apple", "class", "google")
+    }
     async with engine.begin() as db:
         for sql in (
             "INSERT INTO merchants (id, name, slug, business_type) VALUES (:merchant, 'Fixture', 'fixture', 'Retail')",
@@ -33,30 +36,62 @@ async def test_populated_upgrade_and_disposable_round_trip(database, run_migrati
         assert "No new upgrade operations" in await run_migration(name, "check")
         async with engine.connect() as db:
             assert await db.scalar(text("SELECT count(*) FROM subscriptions")) == 0
-            assert await db.scalar(text("SELECT count(*) FROM subscription_payments")) == 0
-            defaults = (await db.execute(text("""
+            assert (
+                await db.scalar(text("SELECT count(*) FROM subscription_payments")) == 0
+            )
+            defaults = (
+                await db.execute(
+                    text("""
                 SELECT annual_base_price, semiannual_base_price, annual_extra_branch_price, semiannual_extra_branch_price,
                        auto_pricing_max_branches, default_trial_days FROM subscription_settings
-            """))).one()
+            """)
+                )
+            ).one()
             assert defaults == (400, 250, 200, 150, 5, 14)
-            assert await db.scalar(text("SELECT registration_branch_id FROM customers")) == ids["branch"]
-            assert await db.scalar(text("SELECT serial_number FROM apple_wallet_passes")) == "a" * 32
-            assert await db.scalar(text("SELECT object_id FROM google_wallet_objects")) == "12.object-" + "c" * 32
-            assert await db.scalar(text("SELECT class_ref FROM google_wallet_objects")) == ids["class"]
-            assert await db.scalar(text("SELECT count(*) FROM wallet_update_jobs WHERE status = 'PENDING'")) == 2
+            assert (
+                await db.scalar(text("SELECT registration_branch_id FROM customers"))
+                == ids["branch"]
+            )
+            assert (
+                await db.scalar(text("SELECT serial_number FROM apple_wallet_passes"))
+                == "a" * 32
+            )
+            assert (
+                await db.scalar(text("SELECT object_id FROM google_wallet_objects"))
+                == "12.object-" + "c" * 32
+            )
+            assert (
+                await db.scalar(text("SELECT class_ref FROM google_wallet_objects"))
+                == ids["class"]
+            )
+            assert (
+                await db.scalar(
+                    text(
+                        "SELECT count(*) FROM wallet_update_jobs WHERE status = 'PENDING'"
+                    )
+                )
+                == 2
+            )
         await run_migration(name, "downgrade", PREVIOUS)
     await run_migration(name, "upgrade", HEAD)
     async with engine.begin() as db:
-        await db.execute(text("UPDATE subscription_settings SET default_trial_days = 21"))
+        await db.execute(
+            text("UPDATE subscription_settings SET default_trial_days = 21")
+        )
     rejected = await run_migration(name, "downgrade", PREVIOUS, succeeds=False)
     assert "discard history or changed settings" in rejected
 
 
-async def test_preserves_legacy_allocations_and_historical_payment(database, run_migration):
+async def test_preserves_legacy_allocations_and_historical_payment(
+    database, run_migration
+):
     name, engine = database
     previous = "0013_email_change"
     await run_migration(name, "upgrade", previous)
-    ids = {key: uuid4() for key in ("merchant", "first", "second", "admin", "period", "payment", "key")}
+    ids = {
+        key: uuid4()
+        for key in ("merchant", "first", "second", "admin", "period", "payment", "key")
+    }
     async with engine.begin() as db:
         for sql in (
             "INSERT INTO merchants (id, name, slug, business_type) VALUES (:merchant, 'Legacy Store', 'legacy-store', 'Retail')",
@@ -82,13 +117,31 @@ async def test_preserves_legacy_allocations_and_historical_payment(database, run
         await engine.dispose()
         assert "No new upgrade operations" in await run_migration(name, "check")
         async with engine.connect() as db:
-            allocations = (await db.execute(text("""
+            allocations = (
+                await db.execute(
+                    text("""
                 SELECT allocation.branch_id, allocation.starts_at = period.starts_at, allocation.expires_at = period.expires_at
                 FROM subscription_branches allocation JOIN subscriptions period ON period.id = allocation.subscription_id
-            """))).all()
-            assert set(allocations) == {(ids["first"], True, True), (ids["second"], True, True)}
-            row = (await db.execute(text("""
+            """)
+                )
+            ).all()
+            assert set(allocations) == {
+                (ids["first"], True, True),
+                (ids["second"], True, True),
+            }
+            row = (
+                await db.execute(
+                    text("""
                 SELECT id, branch_id, batch_id, original_amount, amount, pricing_snapshot FROM subscription_payments
-            """))).one()
-            assert tuple(row) == (ids["payment"], None, None, 600, 555, {"currency": "USD", "branch_count": 2})
+            """)
+                )
+            ).one()
+            assert tuple(row) == (
+                ids["payment"],
+                None,
+                None,
+                600,
+                555,
+                {"currency": "USD", "branch_count": 2},
+            )
         await run_migration(name, "downgrade", previous)

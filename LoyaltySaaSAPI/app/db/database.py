@@ -3,7 +3,12 @@ from typing import Annotated
 
 from fastapi import Depends
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.orm import DeclarativeBase
 
 from app.core.config import settings
@@ -24,7 +29,9 @@ SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 
 async def runtime_role_is_restricted(connection: AsyncConnection) -> bool:
-    return bool(await connection.scalar(text("""
+    return bool(
+        await connection.scalar(
+            text("""
         SELECT NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls
             OR has_database_privilege(current_database(), 'CREATE')
             OR has_schema_privilege('public', 'CREATE')
@@ -41,14 +48,18 @@ async def runtime_role_is_restricted(connection: AsyncConnection) -> bool:
                        (c.relkind IN ('r', 'p') AND has_table_privilege(c.oid, 'TRUNCATE, TRIGGER')))
             ))
         FROM pg_roles WHERE rolname = current_user
-    """)))
+    """)
+        )
+    )
 
 
 async def verify_runtime_role() -> None:
     if settings.APP_ENV == "production":
         async with engine.connect() as connection:
             if not await runtime_role_is_restricted(connection):
-                raise RuntimeError("Production requires a restricted database runtime role. See the deployment instructions.")
+                raise RuntimeError(
+                    "Production requires a restricted database runtime role. See the deployment instructions."
+                )
 
 
 async def get_db() -> AsyncIterator[AsyncSession]:

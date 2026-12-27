@@ -9,7 +9,10 @@ def test_valid_settings_and_disabled_wallets(config_data):
     assert config.DATABASE_URL.drivername == "postgresql+asyncpg"
     assert config.docs_enabled
     assert not config.APPLE_WALLET_ENABLED and config.APPLE_CERT_PATH is None
-    assert not config.GOOGLE_WALLET_ENABLED and config.GOOGLE_WALLET_CREDENTIALS_PATH is None
+    assert (
+        not config.GOOGLE_WALLET_ENABLED
+        and config.GOOGLE_WALLET_CREDENTIALS_PATH is None
+    )
 
 
 def test_missing_required_field(config_data, monkeypatch):
@@ -41,35 +44,42 @@ def test_dotenv_allows_compose_keys_but_rejects_typos(config_data, tmp_path):
         Settings(_env_file=path, **config_data)
 
 
-@pytest.mark.parametrize(("field", "value"), [
-    ("DATABASE_HOST", "http://db"),
-    ("DATABASE_PORT", "65536"),
-    ("REDIS_URL", "redis://localhost/invalid"),
-    ("SECRET_KEY", "too-short"),
-    ("ALGORITHM", "none"),
-    ("FORWARDED_ALLOW_IPS", "0.0.0.0/0"),
-    ("FORWARDED_ALLOW_IPS", "*"),
-    ("CORS_ORIGINS", "*"),
-    ("CORS_ORIGINS", "https://example.com/path"),
-    ("CORS_ORIGINS", "https://example.com:65536"),
-    ("LOGIN_IP_MAX_ATTEMPTS", "0"),
-    ("LOGIN_ACCOUNT_WINDOW_SECONDS", "99999999"),
-    ("UPLOAD_DIR", "/app/../uploads"),
-    ("COOKIE_SAMESITE", "none"),
-    ("APPLE_WALLET_ENABLED", "true"),
-    ("APPLE_APNS_ENABLED", "true"),
-    ("GOOGLE_WALLET_ENABLED", "true"),
-])
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("DATABASE_HOST", "http://db"),
+        ("DATABASE_PORT", "65536"),
+        ("REDIS_URL", "redis://localhost/invalid"),
+        ("SECRET_KEY", "too-short"),
+        ("ALGORITHM", "none"),
+        ("FORWARDED_ALLOW_IPS", "0.0.0.0/0"),
+        ("FORWARDED_ALLOW_IPS", "*"),
+        ("CORS_ORIGINS", "*"),
+        ("CORS_ORIGINS", "https://example.com/path"),
+        ("CORS_ORIGINS", "https://example.com:65536"),
+        ("LOGIN_IP_MAX_ATTEMPTS", "0"),
+        ("LOGIN_ACCOUNT_WINDOW_SECONDS", "99999999"),
+        ("UPLOAD_DIR", "/app/../uploads"),
+        ("COOKIE_SAMESITE", "none"),
+        ("APPLE_WALLET_ENABLED", "true"),
+        ("APPLE_APNS_ENABLED", "true"),
+        ("GOOGLE_WALLET_ENABLED", "true"),
+    ],
+)
 def test_invalid_settings(config_data, field, value):
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, **{**config_data, field: value, "COOKIE_SECURE": "false"})
+        Settings(
+            _env_file=None, **{**config_data, field: value, "COOKIE_SECURE": "false"}
+        )
 
 
 def test_production_configuration(config_data, monkeypatch):
     monkeypatch.delenv("API_DOCS_ENABLED", raising=False)
     config_data.update(
-        APP_ENV="production", COOKIE_SECURE="true",
-        PUBLIC_BASE_URL="https://loyalty.example.com", CORS_ORIGINS="https://loyalty.example.com",
+        APP_ENV="production",
+        COOKIE_SECURE="true",
+        PUBLIC_BASE_URL="https://loyalty.example.com",
+        CORS_ORIGINS="https://loyalty.example.com",
     )
     assert not Settings(_env_file=None, **config_data).docs_enabled
     for field, value in [

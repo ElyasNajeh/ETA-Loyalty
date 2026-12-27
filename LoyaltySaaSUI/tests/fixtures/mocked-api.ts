@@ -30,11 +30,30 @@ export async function mockDashboard(page: Page) {
     )
   }
   await mockOwnerDashboard(page)
+  await mockEmployeeDashboard(page)
 }
 
 export async function mockOwnerDashboard(page: Page) {
   await page.route(
     (url) => url.pathname === '/api/v1/analytics/merchant/dashboard',
     (route) => route.fulfill({ json: ownerDashboard }),
+  )
+}
+
+export async function mockEmployeeDashboard(page: Page) {
+  await page.route(
+    (url) => url.pathname === '/api/v1/analytics/employee/overview',
+    (route) =>
+      route.fulfill({
+        json: {
+          registrations: null,
+          transactions: null,
+          earned_points: null,
+          redeemed_points: null,
+          visits: null,
+          redemptions: null,
+          recent: [],
+        },
+      }),
   )
 }

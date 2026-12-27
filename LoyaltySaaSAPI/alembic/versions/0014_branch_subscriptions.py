@@ -28,8 +28,12 @@ def _check_period(payment_predicate: str) -> None:
 
 
 def upgrade() -> None:
-    op.add_column("subscription_branches", sa.Column("starts_at", sa.DateTime(timezone=True)))
-    op.add_column("subscription_branches", sa.Column("expires_at", sa.DateTime(timezone=True)))
+    op.add_column(
+        "subscription_branches", sa.Column("starts_at", sa.DateTime(timezone=True))
+    )
+    op.add_column(
+        "subscription_branches", sa.Column("expires_at", sa.DateTime(timezone=True))
+    )
     op.execute("DROP TRIGGER subscription_branches_history ON subscription_branches")
     op.execute("""
         UPDATE subscription_branches AS allocation
@@ -38,15 +42,31 @@ def upgrade() -> None:
     """)
     for column in ("starts_at", "expires_at"):
         op.alter_column("subscription_branches", column, nullable=False)
-    op.create_unique_constraint("uq_subscriptions_allocation_dates", "subscriptions", ["id", "starts_at", "expires_at"])
-    op.create_foreign_key("fk_subscription_branches_dates", "subscription_branches", "subscriptions",
-                          ["subscription_id", "starts_at", "expires_at"], ["id", "starts_at", "expires_at"], onupdate="CASCADE")
+    op.create_unique_constraint(
+        "uq_subscriptions_allocation_dates",
+        "subscriptions",
+        ["id", "starts_at", "expires_at"],
+    )
+    op.create_foreign_key(
+        "fk_subscription_branches_dates",
+        "subscription_branches",
+        "subscriptions",
+        ["subscription_id", "starts_at", "expires_at"],
+        ["id", "starts_at", "expires_at"],
+        onupdate="CASCADE",
+    )
     op.execute("""
         ALTER TABLE subscription_branches ADD CONSTRAINT ex_subscription_branches_period
           EXCLUDE USING gist (branch_id WITH =, tstzrange(starts_at, expires_at, '[)') WITH &&)
     """)
-    op.create_index("ix_subscription_branches_branch_start", "subscription_branches", ["branch_id", "starts_at", "subscription_id"])
-    op.execute("ALTER TABLE subscriptions DROP CONSTRAINT ex_subscriptions_merchant_period")
+    op.create_index(
+        "ix_subscription_branches_branch_start",
+        "subscription_branches",
+        ["branch_id", "starts_at", "subscription_id"],
+    )
+    op.execute(
+        "ALTER TABLE subscriptions DROP CONSTRAINT ex_subscriptions_merchant_period"
+    )
     op.execute("""
         CREATE FUNCTION subscription_allocation_history() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
@@ -67,15 +87,32 @@ def upgrade() -> None:
         CREATE TRIGGER subscription_branches_history BEFORE INSERT OR UPDATE OR DELETE ON subscription_branches
           FOR EACH ROW EXECUTE FUNCTION subscription_allocation_history()
     """)
-    op.drop_constraint("ck_subscription_payments_branch", "subscription_payments", type_="check")
-    op.create_check_constraint("ck_subscription_payments_branch", "subscription_payments",
-                               "payment_type <> 'BRANCH_UPGRADE' OR branch_id IS NOT NULL")
+    op.drop_constraint(
+        "ck_subscription_payments_branch", "subscription_payments", type_="check"
+    )
+    op.create_check_constraint(
+        "ck_subscription_payments_branch",
+        "subscription_payments",
+        "payment_type <> 'BRANCH_UPGRADE' OR branch_id IS NOT NULL",
+    )
     op.drop_index("uq_subscription_payments_period", table_name="subscription_payments")
-    op.drop_index("uq_subscription_payments_upgrade", table_name="subscription_payments")
-    op.create_index("uq_subscription_payments_period", "subscription_payments", ["subscription_id"],
-                    unique=True, postgresql_where=sa.text("payment_type <> 'BRANCH_UPGRADE'"))
-    op.create_index("uq_subscription_payments_upgrade", "subscription_payments", ["subscription_id", "branch_id"],
-                    unique=True, postgresql_where=sa.text("payment_type = 'BRANCH_UPGRADE'"))
+    op.drop_index(
+        "uq_subscription_payments_upgrade", table_name="subscription_payments"
+    )
+    op.create_index(
+        "uq_subscription_payments_period",
+        "subscription_payments",
+        ["subscription_id"],
+        unique=True,
+        postgresql_where=sa.text("payment_type <> 'BRANCH_UPGRADE'"),
+    )
+    op.create_index(
+        "uq_subscription_payments_upgrade",
+        "subscription_payments",
+        ["subscription_id", "branch_id"],
+        unique=True,
+        postgresql_where=sa.text("payment_type = 'BRANCH_UPGRADE'"),
+    )
     _check_period("payment_type <> 'BRANCH_UPGRADE'")
 
 
@@ -91,23 +128,48 @@ def downgrade() -> None:
         END $$
     """)
     _check_period("branch_id IS NULL")
-    op.drop_index("uq_subscription_payments_upgrade", table_name="subscription_payments")
+    op.drop_index(
+        "uq_subscription_payments_upgrade", table_name="subscription_payments"
+    )
     op.drop_index("uq_subscription_payments_period", table_name="subscription_payments")
-    op.create_index("uq_subscription_payments_period", "subscription_payments", ["subscription_id"],
-                    unique=True, postgresql_where=sa.text("branch_id IS NULL"))
-    op.create_index("uq_subscription_payments_upgrade", "subscription_payments", ["subscription_id", "branch_id"],
-                    unique=True, postgresql_where=sa.text("branch_id IS NOT NULL"))
-    op.drop_constraint("ck_subscription_payments_branch", "subscription_payments", type_="check")
-    op.create_check_constraint("ck_subscription_payments_branch", "subscription_payments",
-                               "(payment_type = 'BRANCH_UPGRADE') = (branch_id IS NOT NULL)")
+    op.create_index(
+        "uq_subscription_payments_period",
+        "subscription_payments",
+        ["subscription_id"],
+        unique=True,
+        postgresql_where=sa.text("branch_id IS NULL"),
+    )
+    op.create_index(
+        "uq_subscription_payments_upgrade",
+        "subscription_payments",
+        ["subscription_id", "branch_id"],
+        unique=True,
+        postgresql_where=sa.text("branch_id IS NOT NULL"),
+    )
+    op.drop_constraint(
+        "ck_subscription_payments_branch", "subscription_payments", type_="check"
+    )
+    op.create_check_constraint(
+        "ck_subscription_payments_branch",
+        "subscription_payments",
+        "(payment_type = 'BRANCH_UPGRADE') = (branch_id IS NOT NULL)",
+    )
     op.execute("""
         ALTER TABLE subscriptions ADD CONSTRAINT ex_subscriptions_merchant_period
           EXCLUDE USING gist (merchant_id WITH =, tstzrange(starts_at, expires_at, '[)') WITH &&)
     """)
-    op.drop_index("ix_subscription_branches_branch_start", table_name="subscription_branches")
-    op.execute("ALTER TABLE subscription_branches DROP CONSTRAINT ex_subscription_branches_period")
-    op.drop_constraint("fk_subscription_branches_dates", "subscription_branches", type_="foreignkey")
-    op.drop_constraint("uq_subscriptions_allocation_dates", "subscriptions", type_="unique")
+    op.drop_index(
+        "ix_subscription_branches_branch_start", table_name="subscription_branches"
+    )
+    op.execute(
+        "ALTER TABLE subscription_branches DROP CONSTRAINT ex_subscription_branches_period"
+    )
+    op.drop_constraint(
+        "fk_subscription_branches_dates", "subscription_branches", type_="foreignkey"
+    )
+    op.drop_constraint(
+        "uq_subscriptions_allocation_dates", "subscriptions", type_="unique"
+    )
     op.execute("DROP TRIGGER subscription_branches_history ON subscription_branches")
     op.execute("DROP FUNCTION subscription_allocation_history()")
     op.execute("""

@@ -28,7 +28,9 @@ class BranchAssignment(StrictInput):
     branch_id: UUID
 
 
-PermissionCode = Annotated[str, StringConstraints(max_length=120, pattern=PERMISSION_CODE_PATTERN)]
+PermissionCode = Annotated[
+    str, StringConstraints(max_length=120, pattern=PERMISSION_CODE_PATTERN)
+]
 
 
 class PermissionAssignment(StrictInput):

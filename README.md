@@ -115,7 +115,7 @@ Customers belong to a merchant and retain their original registration branch. Ow
 
 The phone parser interprets local numbers in the Palestinian numbering plan and accepts explicit international prefixes with `+` or `00`. Numbers are stored in E.164 format. Explicit country codes are kept distinct and format validation does not verify that a customer owns a number.
 
-Public and manual registration require a calendar birth date on or before the current Asia/Hebron date. Existing records can have no birth date. The API does not return birth dates in customer listings, Wallet responses or provider payloads. PostgreSQL enforces phone uniqueness per merchant, so concurrent equivalent registrations keep a single original record.
+Public and manual registration accept an optional birth date on or before the current Asia/Hebron date. The API does not return birth dates in customer listings, Wallet responses or provider payloads. PostgreSQL enforces phone uniqueness per merchant, so concurrent equivalent registrations keep a single original record.
 
 Enrollment and recovery writes require a trusted browser origin. Public limits use Redis and work with client addresses from trusted proxies. Only a fresh registration or successful recovery produces a valid encrypted HttpOnly customer proof, scoped to the public customer API and its merchant. Duplicate enrollment sets an indistinguishable placeholder with no authorization. There is no public lookup route for a customer's ID or phone. Staff must verify identity independently before delivering a recovery link.
 
@@ -318,6 +318,10 @@ Provider references include [loyalty classes](https://developers.google.com/wall
 
 ## Wallet proximity and marketing
 
+The Merchant Owner workspace at `/merchant/marketing` provides campaign management, audience estimates and notification history. Audience previews count active customers and separately show provider registration and current eligibility. Delivery rechecks consent, active coverage, saved-card status and provider approval. Birthday campaigns use recurring month and day in Asia/Hebron and recognize February 29 in leap years. No birthday values are returned in campaign responses.
+
+`APPLE_WALLET_BALANCE_NOTIFICATIONS` requests a localized alert through the actual changed balance field in an active pass. `GOOGLE_WALLET_BALANCE_NOTIFICATIONS` asks Google to notify when the balance on an active saved object changes. Both default to false. Wallet and device settings control visible alerts, sound and screen wake. Google limits notification requests for each pass, and acceptance records a provider outcome.
+
 Merchant owners configure proximity through `PATCH /api/v1/my/branches/{branch_id}` and inspect selection and synchronization with `GET /api/v1/my/merchant/proximity`. Super Admin support can inspect `GET /api/v1/merchants/{merchant_id}/proximity`. Proximity starts disabled. Enabling it requires coordinates. The default radius is 100 meters and the default Apple relevance text uses the merchant name. One card covers the merchant's eligible branches regardless of where the customer registered. The API reports omitted locations after selecting the first ten active, enabled branches by creation time and ID. When Apple selections have different radii, the pass uses the smallest selected radius. The proximity response evaluates `working_hours` in `Asia/Hebron`, including overnight periods, and reports unknown hours where no schedule exists. The providers receive locations for all selected branches throughout the week.
 
 | Capability | Apple Wallet | Google Wallet |
@@ -338,7 +342,7 @@ Target all active customers, active customers registered at one branch, or a ded
 
 Enrollment offers separate, unchecked, merchant-specific promotional consent. The stored record retains the initial choice, language, `promotional-v1` wording version, and timestamps. Existing and manually registered customers without a consent record are opted out. Customers can withdraw from their browser card. Campaign materialization, claiming, and dispatch check current consent. Withdrawal and dispatch share a bounded lock so a successful withdrawal prevents later dispatch; an earlier provider request may already be in flight. Google promotional dispatch also requires `GOOGLE_PROMOTIONAL_DELIVERY_ENABLED=true`, the merchant's enabled campaign policy, valid coverage, an active authorized creator, and current provider eligibility. Leave the setting off pending Merchant Owner end-to-end acceptance. A pending or ambiguous write can be reconciled with a provider read using the campaign message ID. [Google Wallet notification limits](https://developers.google.com/wallet/retail/loyalty-cards/use-cases/trigger-push-notifications) · [Google Wallet acceptable use policy](https://payments.developers.google.com/terms/aup)
 
-For a controlled real-device check, save the same test customer's card on iPhone and Android, enable the Wallet permissions each device requires, and approach a selected branch and an omitted branch. Change one selected branch's coordinates and Apple relevance text, verify synchronization, then disable the branch and observe the next device refresh. Record provider and device observations separately. Campaign device delivery requires a later approved authorization source and publishing setup.
+For a controlled real-device check, save the same test customer's card on iPhone and Android, enable the Wallet permissions each device requires, and approach a selected branch and an omitted branch. Change one selected branch's coordinates and Apple relevance text, verify synchronization, then disable the branch and observe the next device refresh. Record provider and device observations separately. For notification acceptance, use explicitly authorized test accounts and installed cards. Test while each phone is locked and unlocked with Wallet notifications enabled and disabled. Record card refresh, visible alert, sound and screen wake separately. For Google, also verify a consented campaign and a selected-customer message, and repeat with consent withdrawn. Use the provider consoles to confirm deployment eligibility before enabling live delivery.
 
 ## Super Admin dashboard
 
@@ -401,7 +405,11 @@ Owners can edit profile details and normalized logos, manage branch details, and
 
 Operational requests return HTTP 403 with `detail.code` set to `SUBSCRIPTION_REQUIRED`, `SUBSCRIPTION_EXPIRED`, or `BRANCH_NOT_COVERED` when applicable. Owners retain previously authorized reads and account access. Employee sessions require coverage for their assigned branch. Operational writes, public enrollment and recovery, Wallet issuance, and marketing require current coverage. Existing administrative deactivation and role restrictions continue to apply independently.
 
-### Wallet transitions and deployment
+#### Employee workspace
+
+`/employee` displays the signed-in employee’s assigned branch, permitted operations and personal daily activity. `/employee/settings` offers Account and Appearance. Employees can update their full name or verified email and manage their own password and preferences. Username and branch assignment are controlled by authorized administrators. Both merchant and employee workspaces use `/service` under their role prefix for QR identification and authorized customer service. The API enforces permissions, branch coverage and the merchant’s cross-branch redemption setting at confirmation.
+
+## Wallet transitions and deployment
 
 The Wallet Management and Marketing Management screens report provider observations, jobs, campaigns and branch proximity settings. Public enrollment and recovery lead to the existing provider issuance contracts. See the production Wallet runbook for provider configuration, host integration, and live verification. [Wallet production runbook](deploy/wallet-production.md)
 
@@ -514,6 +522,8 @@ Revision `0007_apple_wallet` adds `card_designs`, `apple_wallet_passes`, `apple_
 Revision `0008_google_wallet` adds `google_wallet_classes` and `google_wallet_objects` and extends `wallet_update_jobs` with two constrained Google targets. A job references exactly one Apple or Google resource. Migration preserves existing Apple identities and jobs and makes no external calls. A disposable database can downgrade when it has no Google identities.
 
 Revision `0009_wallet_marketing` adds two merchant policy fields, `marketing_campaigns`, and `marketing_campaign_recipients`. It reuses existing branch proximity columns, broadens branch proximity validation to permit a generated message, and queues existing configured locations through the existing Wallet tables. Campaigns and recipients have tenant-scoped references and indexes for history and work claims. Downgrade refuses campaign data, changed policies, or enabled proximity settings that are incompatible with the previous schema.
+
+Revision `0019_marketing_audience` adds an optional campaign name and a validated audience filter document. Existing campaigns and recipient history keep their identifiers and behavior. Downgrade rejects campaigns that use either new field so it cannot discard saved targeting rules.
 
 Revision `0012_bilingual_content` adds nullable Arabic and English column pairs after `0011_analytics_indexes`. Existing rows and historical snapshots retain their stored text. The API requires both values for new required text and enforces each edited pair against the row under lock. PostgreSQL checks that persisted pairs have two nonblank values within their limits and that the compatibility value equals English. Saving translated merchant or card branding uses the existing Wallet queues. Existing identifiers and provider registrations are preserved. Downgrade succeeds while all added columns are empty and refuses to discard any saved translations.
 

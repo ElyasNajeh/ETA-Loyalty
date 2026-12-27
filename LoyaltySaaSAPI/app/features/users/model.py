@@ -2,7 +2,17 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, func, text, true
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    func,
+    text,
+    true,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.database import Base
@@ -50,16 +60,24 @@ class User(Base):
     )
     role: Mapped["Role"] = relationship(back_populates="users", lazy="raise")
     permission_grants: Mapped[list["UserPermission"]] = relationship(
-        foreign_keys="UserPermission.user_id", back_populates="user", lazy="raise", passive_deletes="all",
+        foreign_keys="UserPermission.user_id",
+        back_populates="user",
+        lazy="raise",
+        passive_deletes="all",
     )
     permissions_granted: Mapped[list["UserPermission"]] = relationship(
-        foreign_keys="UserPermission.granted_by", back_populates="grantor", lazy="raise", passive_deletes="all",
+        foreign_keys="UserPermission.granted_by",
+        back_populates="grantor",
+        lazy="raise",
+        passive_deletes="all",
     )
 
     __table_args__ = (
         ForeignKeyConstraint(
-            ["merchant_id", "branch_id"], ["branches.merchant_id", "branches.id"],
-            name="fk_users_merchant_branch", ondelete="RESTRICT",
+            ["merchant_id", "branch_id"],
+            ["branches.merchant_id", "branches.id"],
+            name="fk_users_merchant_branch",
+            ondelete="RESTRICT",
         ),
         CheckConstraint(
             f"(role_id = '{SUPER_ADMIN_ROLE}' AND merchant_id IS NULL AND branch_id IS NULL) OR "
@@ -68,7 +86,9 @@ class User(Base):
             name="ck_users_role_scope",
         ),
         Index(
-            "uq_users_primary_merchant_owner", "merchant_id", unique=True,
+            "uq_users_primary_merchant_owner",
+            "merchant_id",
+            unique=True,
             postgresql_where=text(f"role_id = '{OWNER_ROLE}'"),
         ),
         Index("ix_users_merchant_branch", "merchant_id", "branch_id"),
@@ -90,6 +110,13 @@ class User(Base):
 
 
 USER_PROFILE_COLUMNS = (
-    User.id, User.full_name, User.username, User.email, User.is_active, User.created_at, User.updated_at,
-    User.merchant_id, User.branch_id,
+    User.id,
+    User.full_name,
+    User.username,
+    User.email,
+    User.is_active,
+    User.created_at,
+    User.updated_at,
+    User.merchant_id,
+    User.branch_id,
 )

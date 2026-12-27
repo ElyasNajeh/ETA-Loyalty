@@ -509,11 +509,20 @@ function EnrollmentForm({ info, code }: { info: EnrollmentPage; code: string }) 
           'monitor.phoneFormat',
         ),
       ),
-      date_of_birth: z.iso
-        .date({ error: 'monitor.birthDateInvalid' })
-        .check(
-          z.refine((value) => value >= '0001-01-01' && value <= today, 'monitor.birthDateInvalid'),
-        ),
+      date_of_birth: z.union(
+        [
+          z.literal(''),
+          z.iso
+            .date({ error: 'monitor.birthDateInvalid' })
+            .check(
+              z.refine(
+                (value) => value >= '0001-01-01' && value <= today,
+                'monitor.birthDateInvalid',
+              ),
+            ),
+        ],
+        'monitor.birthDateInvalid',
+      ),
       promotional_consent: z.boolean(),
     }),
     { full_name: '', phone: '', date_of_birth: '', promotional_consent: false },
@@ -568,6 +577,7 @@ function EnrollmentForm({ info, code }: { info: EnrollmentPage; code: string }) 
               try {
                 const data: components['schemas']['EnrollmentInput'] = {
                   ...draft,
+                  date_of_birth: draft.date_of_birth || undefined,
                   consent_language: language,
                   consent_version: info.consent_version,
                 }
@@ -605,7 +615,6 @@ function EnrollmentForm({ info, code }: { info: EnrollmentPage; code: string }) 
             label={t('monitor.birthDate')}
             field={form.register('date_of_birth')}
             error={form.formState.errors.date_of_birth?.message}
-            required
             type="date"
             max={today}
             autoComplete="bday"

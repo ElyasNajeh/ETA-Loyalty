@@ -279,3 +279,89 @@ test('private browser card shows reward progress and does not offer self-redempt
   await expect(page.getByText('1 more point needed')).toBeVisible()
   await expect(page.getByRole('button', { name: /redeem/i })).toHaveCount(0)
 })
+
+test('birthday campaign reviews the backend audience and preserves a draft while delivery is disabled', async ({
+  page,
+}) => {
+  await workspace(page)
+  const campaignId = '321fa443-d8a8-42bc-9ade-333c781d77cb'
+  const stamp = '2026-12-27T09:00:00Z'
+  let saves = 0
+  let attemptedDelivery = false
+  await page.route('**/api/v1/my/marketing/policy', (route) =>
+    route.fulfill({
+      json: {
+        marketing_enabled: true,
+        google_wallet_enabled: false,
+        google_delivery_blocker: 'GOOGLE_WALLET_DISABLED',
+      },
+    }),
+  )
+  await page.route('**/api/v1/my/marketing/audience/preview', (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({
+      target_type: 'ALL_CUSTOMERS',
+      audience_filters: { birthday: 'UPCOMING', upcoming_days: 7 },
+    })
+    return route.fulfill({
+      json: {
+        targeted_customers: 3,
+        apple_registered_customers: 1,
+        google_reported_saved_customers: 1,
+        google_marketing_eligible_customers: 0,
+        google_delivery_blocker: 'GOOGLE_WALLET_DISABLED',
+      },
+    })
+  })
+  await page.route('**/api/v1/my/marketing/campaigns', (route) => {
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postDataJSON()).toMatchObject({
+      name: 'December birthday offer',
+      audience_filters: { birthday: 'UPCOMING', upcoming_days: 7 },
+    })
+    saves++
+    return route.fulfill({ status: 201, json: { id: campaignId } })
+  })
+  await page.route(`**/api/v1/my/marketing/campaigns/${campaignId}`, (route) =>
+    route.fulfill({
+      json: {
+        id: campaignId,
+        name: 'December birthday offer',
+        title: 'Birthday offer',
+        status: 'DRAFT',
+        created_at: stamp,
+        updated_at: stamp,
+        target_type: 'ALL_CUSTOMERS',
+        selected_customer_ids: [],
+      },
+    }),
+  )
+  await page.route(`**/api/v1/my/marketing/campaigns/${campaignId}/submit`, async (route) => {
+    attemptedDelivery = true
+    await route.abort()
+  })
+  await page.setViewportSize({ width: 320, height: 850 })
+  await page.goto('/merchant/marketing/new')
+  await page.getByLabel('Campaign name').fill('December birthday offer')
+  await page.getByLabel('Title in Arabic').fill('عرض عيد الميلاد')
+  await page.getByLabel('Title in English').fill('Birthday offer')
+  await page.getByLabel('Message in Arabic').fill('عرض لأسبوع عيد الميلاد')
+  await page.getByLabel('Message in English').fill('An offer for your birthday week')
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await page.getByLabel('Audience segment').selectOption('birthday')
+  await page.getByLabel('Birthday period').selectOption('UPCOMING')
+  await page.getByLabel('Number of days including today').fill('7')
+  await page.getByRole('button', { name: 'Estimate audience' }).click()
+  await expect(page.getByText('Eligible for Google notifications')).toBeVisible()
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Confirm delivery' })).toBeDisabled()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  expect(
+    (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+      .violations,
+  ).toEqual([])
+  await page.getByRole('button', { name: 'Save draft' }).click()
+  await expect(page.getByRole('heading', { name: 'December birthday offer' })).toBeVisible()
+  expect(saves).toBe(1)
+  expect(attemptedDelivery).toBe(false)
+})

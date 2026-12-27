@@ -125,6 +125,8 @@
     "new_customers": "العملاء الجدد",
     "transactions_earn": "معاملات الكسب",
     "transactions_redeem": "معاملات الاستبدال",
-    "transactions_reversal": "المعاملات المعكوسة"
+    "transactions_reversal": "المعاملات المعكوسة",
+    "marketing_accepted": "قبِل المزود",
+    "marketing_failed": "فشل المزود"
   }
 }

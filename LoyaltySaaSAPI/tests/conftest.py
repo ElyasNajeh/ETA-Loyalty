@@ -30,29 +30,32 @@ def config_data() -> dict[str, str]:
 def pytest_configure() -> None:
     if os.environ.get("LOYALTYSAAS_RUN_INTEGRATION") == "1":
         if os.environ.get("APP_ENV") != "test":
-            raise pytest.UsageError("Integration tests require APP_ENV=test and disposable services.")
+            raise pytest.UsageError(
+                "Integration tests require APP_ENV=test and disposable services."
+            )
         return
     # Override the local dotenv before test modules import application settings.
-    os.environ.update({
-        "APP_NAME": "LoyaltySaaS test",
-        "APP_ENV": "test",
-        "DATABASE_HOST": "localhost",
-        "DATABASE_PORT": "5432",
-        "DATABASE_USER": "test",
-        "DATABASE_PASSWORD": "disposable-db",
-        "DATABASE_NAME": "test",
-        "REDIS_URL": "redis://localhost:6379/0",
-        "SECRET_KEY": "synthetic-jwt-key-for-unit-tests-only",
-        "ACCESS_TOKEN_EXPIRE_MINUTES": "30",
-        "REFRESH_TOKEN_EXPIRE_DAYS": "1",
-        "CORS_ORIGINS": "http://localhost:5173",
-        "COOKIE_SECURE": "false",
-        "COOKIE_SAMESITE": "strict",
-        "APPLE_WALLET_ENABLED": "false",
-        "APPLE_APNS_ENABLED": "false",
-        "GOOGLE_WALLET_ENABLED": "false",
-    })
-
+    os.environ.update(
+        {
+            "APP_NAME": "LoyaltySaaS test",
+            "APP_ENV": "test",
+            "DATABASE_HOST": "localhost",
+            "DATABASE_PORT": "5432",
+            "DATABASE_USER": "test",
+            "DATABASE_PASSWORD": "disposable-db",
+            "DATABASE_NAME": "test",
+            "REDIS_URL": "redis://localhost:6379/0",
+            "SECRET_KEY": "synthetic-jwt-key-for-unit-tests-only",
+            "ACCESS_TOKEN_EXPIRE_MINUTES": "30",
+            "REFRESH_TOKEN_EXPIRE_DAYS": "1",
+            "CORS_ORIGINS": "http://localhost:5173",
+            "COOKIE_SECURE": "false",
+            "COOKIE_SAMESITE": "strict",
+            "APPLE_WALLET_ENABLED": "false",
+            "APPLE_APNS_ENABLED": "false",
+            "GOOGLE_WALLET_ENABLED": "false",
+        }
+    )
 
 
 @pytest_asyncio.fixture
@@ -64,7 +67,9 @@ async def database():
 
     origin = settings.DATABASE_URL
     maintenance = create_async_engine(
-        origin.set(database="postgres"), isolation_level="AUTOCOMMIT", hide_parameters=True,
+        origin.set(database="postgres"),
+        isolation_level="AUTOCOMMIT",
+        hide_parameters=True,
     )
     created = False
     try:
@@ -107,9 +112,13 @@ async def redis(monkeypatch):
 
 async def alembic(name: str, *args: str, succeeds: bool = True) -> str:
     process = await asyncio.create_subprocess_exec(
-        sys.executable, "-m", "alembic", *args,
+        sys.executable,
+        "-m",
+        "alembic",
+        *args,
         env={**os.environ, "DATABASE_NAME": name},
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
     )
     try:
         output, _ = await asyncio.wait_for(process.communicate(), timeout=30)
@@ -120,7 +129,6 @@ async def alembic(name: str, *args: str, succeeds: bool = True) -> str:
     result = output.decode()
     assert (process.returncode == 0) is succeeds, result
     return result
-
 
 
 @pytest.fixture
@@ -151,7 +159,8 @@ async def browser(factory, redis):
 
     def new_client():
         return AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://localhost",
+            transport=ASGITransport(app=app),
+            base_url="http://localhost",
             headers={"Origin": settings.cors_origins[0]},
         )
 
@@ -165,6 +174,7 @@ async def browser(factory, redis):
 @pytest.fixture(scope="session")
 def sample_hash():
     from argon2 import PasswordHasher
+
     return PasswordHasher(memory_cost=8192, parallelism=1).hash("initial test password")
 
 
@@ -175,14 +185,22 @@ def cover_trial_branches():
     from app.features.subscriptions.model import CoveredBranch, Plan, Subscription
 
     async def cover(db, merchant_id, branches):
-        period = await db.scalar(select(Subscription).where(
-            Subscription.merchant_id == merchant_id, Subscription.subscription_type == Plan.TRIAL,
-            Subscription.expires_at > func.statement_timestamp(),
-        ))
+        period = await db.scalar(
+            select(Subscription).where(
+                Subscription.merchant_id == merchant_id,
+                Subscription.subscription_type == Plan.TRIAL,
+                Subscription.expires_at > func.statement_timestamp(),
+            )
+        )
         assert period is not None
         period.branch_count += len(branches)
         await db.flush()
-        db.add_all(CoveredBranch(merchant_id=merchant_id, subscription_id=period.id, branch_id=branch.id) for branch in branches)
+        db.add_all(
+            CoveredBranch(
+                merchant_id=merchant_id, subscription_id=period.id, branch_id=branch.id
+            )
+            for branch in branches
+        )
 
     return cover
 
@@ -197,10 +215,16 @@ def make_tenant(factory, sample_hash):
     from app.features.users.model import SUPER_ADMIN_ROLE, User
 
     async def create(name="Test Merchant", *, subscribed=True):
-        merchant = Merchant(id=uuid4(), name=name, slug=f"fixture-{uuid4().hex}", business_type="Retail")
+        merchant = Merchant(
+            id=uuid4(), name=name, slug=f"fixture-{uuid4().hex}", business_type="Retail"
+        )
         branches = [
-            Branch(merchant_id=merchant.id, name=f"Branch {number}", address=f"{number} Test Street",
-                   created_at=datetime.now(timezone.utc) + timedelta(microseconds=number))
+            Branch(
+                merchant_id=merchant.id,
+                name=f"Branch {number}",
+                address=f"{number} Test Street",
+                created_at=datetime.now(timezone.utc) + timedelta(microseconds=number),
+            )
             for number in (1, 2)
         ]
         async with factory.begin() as db:
@@ -209,17 +233,37 @@ def make_tenant(factory, sample_hash):
             db.add_all(branches)
             if subscribed:
                 fixture_id = uuid4().hex
-                admin = User(username=f"billing-fixture-{fixture_id}", full_name="Billing Fixture",
-                             email=f"{fixture_id}@example.test", password_hash=sample_hash, role_id=SUPER_ADMIN_ROLE)
+                admin = User(
+                    username=f"billing-fixture-{fixture_id}",
+                    full_name="Billing Fixture",
+                    email=f"{fixture_id}@example.test",
+                    password_hash=sample_hash,
+                    role_id=SUPER_ADMIN_ROLE,
+                )
                 db.add(admin)
                 await db.flush()
                 now = datetime.now(timezone.utc) - timedelta(seconds=1)
-                period = Subscription(merchant_id=merchant.id, subscription_type=Plan.TRIAL, starts_at=now,
-                                      expires_at=now + timedelta(days=14), branch_count=len(branches), original_price=0,
-                                      final_price=0, pricing_snapshot={"currency": "USD", "trial_days": 14}, created_by=admin.id)
+                period = Subscription(
+                    merchant_id=merchant.id,
+                    subscription_type=Plan.TRIAL,
+                    starts_at=now,
+                    expires_at=now + timedelta(days=14),
+                    branch_count=len(branches),
+                    original_price=0,
+                    final_price=0,
+                    pricing_snapshot={"currency": "USD", "trial_days": 14},
+                    created_by=admin.id,
+                )
                 db.add(period)
                 await db.flush()
-                db.add_all(CoveredBranch(merchant_id=merchant.id, subscription_id=period.id, branch_id=branch.id) for branch in branches)
+                db.add_all(
+                    CoveredBranch(
+                        merchant_id=merchant.id,
+                        subscription_id=period.id,
+                        branch_id=branch.id,
+                    )
+                    for branch in branches
+                )
         return merchant, branches
 
     return create
@@ -231,7 +275,9 @@ def make_user(factory, sample_hash, make_tenant):
     from app.features.users.model import User
     from app.features.users.schema import normalize_username
 
-    async def create(username, *, role=RoleName.EMPLOYEE, active=True, tenant=None, branch_index=0):
+    async def create(
+        username, *, role=RoleName.EMPLOYEE, active=True, tenant=None, branch_index=0
+    ):
         merchant_id, branch_id = None, None
         if role != RoleName.SUPER_ADMIN:
             merchant, branches = tenant if tenant is not None else await make_tenant()
@@ -239,8 +285,13 @@ def make_user(factory, sample_hash, make_tenant):
             if role == RoleName.EMPLOYEE:
                 branch_id = branches[branch_index].id
         user = User(
-            username=normalize_username(username), full_name="Test User", email=f"{uuid4().hex}@example.com",
-            password_hash=sample_hash, role_id=ROLE_IDS[role], is_active=active, merchant_id=merchant_id,
+            username=normalize_username(username),
+            full_name="Test User",
+            email=f"{uuid4().hex}@example.com",
+            password_hash=sample_hash,
+            role_id=ROLE_IDS[role],
+            is_active=active,
+            merchant_id=merchant_id,
             branch_id=branch_id,
         )
         async with factory.begin() as db:
@@ -253,6 +304,8 @@ def make_user(factory, sample_hash, make_tenant):
 @pytest.fixture
 def login():
     async def sign_in(client, username, password="initial test password"):
-        return await client.post("/api/v1/auth/login", json={"username": username, "password": password})
+        return await client.post(
+            "/api/v1/auth/login", json={"username": username, "password": password}
+        )
 
     return sign_in

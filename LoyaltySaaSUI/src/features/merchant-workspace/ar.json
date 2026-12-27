@@ -1,4 +1,14 @@
 {
+  "customerDetails": "تفاصيل العميل",
+  "nextCustomer": "مسح بطاقة العميل التالي",
+  "redeemableBalance": "النقاط المتاحة للاستبدال",
+  "dailyActivity": "نشاط اليوم",
+  "employeeMetric": {
+    "registrations": "العملاء المسجلون",
+    "transactions": "المعاملات",
+    "earned_points": "النقاط الممنوحة",
+    "redemptions": "المكافآت المستبدلة"
+  },
   "profile": "ملف التاجر",
   "overview": "نظرة عامة على النشاط",
   "branch": "الفرع",

@@ -12,8 +12,18 @@ depends_on = None
 def upgrade() -> None:
     op.create_table(
         "email_change_challenges",
-        sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
-        sa.Column("session_id", sa.Uuid(), sa.ForeignKey("auth_sessions.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "user_id",
+            sa.Uuid(),
+            sa.ForeignKey("users.id", ondelete="CASCADE"),
+            primary_key=True,
+        ),
+        sa.Column(
+            "session_id",
+            sa.Uuid(),
+            sa.ForeignKey("auth_sessions.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("challenge_id", sa.Uuid(), nullable=False),
         sa.Column("email", sa.String(255), nullable=False),
         sa.Column("code_hash", sa.String(64), nullable=False),
@@ -26,8 +36,16 @@ def upgrade() -> None:
         sa.CheckConstraint("attempts BETWEEN 0 AND 5", name="ck_email_change_attempts"),
         sa.CheckConstraint("expires_at > created_at", name="ck_email_change_lifetime"),
     )
-    op.create_index("ix_email_change_challenges_session_id", "email_change_challenges", ["session_id"])
-    op.create_index("ix_email_change_challenges_expires_at", "email_change_challenges", ["expires_at"])
+    op.create_index(
+        "ix_email_change_challenges_session_id",
+        "email_change_challenges",
+        ["session_id"],
+    )
+    op.create_index(
+        "ix_email_change_challenges_expires_at",
+        "email_change_challenges",
+        ["expires_at"],
+    )
 
 
 def downgrade() -> None:

@@ -25,7 +25,9 @@ async def publish_heartbeat(redis: Redis, stop: asyncio.Event) -> None:
                 async with SessionLocal() as db:
                     await db.execute(text("SELECT 1"))
                 timestamp = datetime.now(timezone.utc)
-                await redis.set(heartbeat_key(), timestamp.isoformat(), ex=HEARTBEAT_TTL)
+                await redis.set(
+                    heartbeat_key(), timestamp.isoformat(), ex=HEARTBEAT_TTL
+                )
                 HEARTBEAT_FILE.touch()
         except (OSError, RedisError, SQLAlchemyError, TimeoutError):
             pass

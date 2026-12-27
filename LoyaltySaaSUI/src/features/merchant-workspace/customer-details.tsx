@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useParams } from 'react-router'
 import { AsyncContent } from '@/components/shared/async-content'
 import { Button } from '@/components/ui/button'
+import { useIdentity } from '@/features/auth/context'
+import { staffCan } from './staff-access'
 import { validEntityId } from '@/features/auth/contracts'
 import { QuerySection } from '@/features/subscriptions/list-ui'
 import type { ApiError } from '@/lib/api/errors'
@@ -40,6 +42,9 @@ function CustomerDetails({ customerId }: { customerId: string }) {
   const { t } = useTranslation()
   const api = useOwnerApi()
   const branch = useOwnerBranch()
+  const identity = useIdentity()
+  const canRecover = staffCan(identity, 'recover')
+  const canReadHistory = staffCan(identity, 'transactions')
   const location = useLocation()
   const listState: { listSearch?: unknown } | null = location.state
   const returnParams = new URLSearchParams(
@@ -58,7 +63,10 @@ function CustomerDetails({ customerId }: { customerId: string }) {
     <div className="grid min-w-0 gap-4">
       <Link
         className="justify-self-start text-link underline"
-        to={{ pathname: '/merchant/customers', search: returnParams.toString() }}
+        to={{
+          pathname: api.employee ? '/employee/customers' : '/merchant/customers',
+          search: returnParams.toString(),
+        }}
       >
         {t('owner.backToCustomers')}
       </Link>
@@ -69,7 +77,13 @@ function CustomerDetails({ customerId }: { customerId: string }) {
               <bdi>{data.full_name}</bdi>
             </h1>
             <WorkspaceTabs
-              items={tabs}
+              items={tabs.filter((tab) =>
+                tab === 'transactions'
+                  ? canReadHistory
+                  : tab === 'balances'
+                    ? data.loyalty != null
+                    : true,
+              )}
               initial="overview"
               label="owner.viewCustomer"
               tabLabel={(tab) => t(`owner.customerTab.${tab}`)}
@@ -113,6 +127,21 @@ function CustomerDetails({ customerId }: { customerId: string }) {
                         {data.is_active && (
                           <ContextActions actions={['earn', 'redeem']} customer={data} />
                         )}
+                        {data.is_active && !api.employee && (
+                          <Button asChild variant="outline">
+                            <Link
+                              to={{
+                                pathname: '/merchant/marketing/new',
+                                search: new URLSearchParams({
+                                  customer: data.id,
+                                  ...(branch.branchId && { branch: branch.branchId }),
+                                }).toString(),
+                              }}
+                            >
+                              {t('marketingOwner.individual')}
+                            </Link>
+                          </Button>
+                        )}
                       </>
                     )}
                     {tab === 'balances' && data.loyalty && (
@@ -144,7 +173,7 @@ function CustomerDetails({ customerId }: { customerId: string }) {
                       <>
                         <p>{t(data.is_active ? 'owner.cardActive' : 'owner.cardInactive')}</p>
                         <CustomerWalletStatus customerId={data.id} />
-                        {data.is_active && data.loyalty_code && (
+                        {data.is_active && canRecover && (
                           <Button
                             className="justify-self-start"
                             variant="outline"
@@ -159,7 +188,7 @@ function CustomerDetails({ customerId }: { customerId: string }) {
                 )
               }
             </WorkspaceTabs>
-            {recovery && (
+            {recovery && canRecover && (
               <Suspense fallback={<AsyncContent state="loading" />}>
                 <RecoveryDialog customer={data} close={() => setRecovery(false)} />
               </Suspense>

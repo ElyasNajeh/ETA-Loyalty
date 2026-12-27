@@ -11,13 +11,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.logging import log_event
-from app.core.security import TokenClaims, hash_password, hash_token, password_needs_rehash, verify_password, verify_token
+from app.core.security import (
+    TokenClaims,
+    hash_password,
+    hash_token,
+    password_needs_rehash,
+    verify_password,
+    verify_token,
+)
 from app.features.auth.dependency import load_identity
 from app.features.auth.model import AuthSession
 from app.features.auth.rate_limit import login_slot
 from app.features.auth.schema import LoginRequest
 from app.features.auth.sessions import (
-    SessionTokens, authentication_failed, issue_tokens, lock_live_session, revoke_user_sessions,
+    SessionTokens,
+    authentication_failed,
+    issue_tokens,
+    lock_live_session,
+    revoke_user_sessions,
 )
 from app.features.authorization.tenant import lock_active_scope
 from app.features.subscriptions.access import require_coverage
@@ -39,7 +50,11 @@ def _client_address(value: str) -> str | None:
 
 
 async def login(
-    db: AsyncSession, redis: Redis, client_ip: str, user_agent: str | None, data: LoginRequest,
+    db: AsyncSession,
+    redis: Redis,
+    client_ip: str,
+    user_agent: str | None,
+    data: LoginRequest,
 ) -> tuple[SessionTokens, IdentityResponse]:
     account_key = normalize("NFC", normalize("NFC", data.username.strip()).casefold())
     try:
@@ -47,36 +62,74 @@ async def login(
     except ValueError:
         username = None
 
-    async with login_slot(redis, _client_address(client_ip) or "unknown", account_key) as finish:
+    async with login_slot(
+        redis, _client_address(client_ip) or "unknown", account_key
+    ) as finish:
         username_matches = func.lower(User.username.collate(CASE_COLLATION)) == username
         async with db.begin():
-            candidate = None if username is None else (await db.execute(
-                select(User.id, User.password_hash, User.is_active, User.merchant_id, User.branch_id)
-                .where(username_matches)
-            )).one_or_none()
+            candidate = (
+                None
+                if username is None
+                else (
+                    await db.execute(
+                        select(
+                            User.id,
+                            User.password_hash,
+                            User.is_active,
+                            User.merchant_id,
+                            User.branch_id,
+                        ).where(username_matches)
+                    )
+                ).one_or_none()
+            )
 
         current_hash = candidate.password_hash if candidate else ""
         supported = current_hash.startswith("$argon2id$")
         password = data.password.get_secret_value()
-        verified = await verify_password(password, current_hash if supported else _DUMMY_PASSWORD_HASH)
-        if candidate is None or not supported or not verified or not candidate.is_active:
+        verified = await verify_password(
+            password, current_hash if supported else _DUMMY_PASSWORD_HASH
+        )
+        if (
+            candidate is None
+            or not supported
+            or not verified
+            or not candidate.is_active
+        ):
             await finish(False)
-            raise authentication_failed("Invalid username or password.", code="INVALID_CREDENTIALS")
+            raise authentication_failed(
+                "Invalid username or password.", code="INVALID_CREDENTIALS"
+            )
 
-        replacement = await hash_password(password) if password_needs_rehash(current_hash) else None
+        replacement = (
+            await hash_password(password)
+            if password_needs_rehash(current_hash)
+            else None
+        )
         async with db.begin():
-            if not await lock_active_scope(db, candidate.merchant_id, candidate.branch_id):
+            if not await lock_active_scope(
+                db, candidate.merchant_id, candidate.branch_id
+            ):
                 await finish(False)
-                raise authentication_failed("Invalid username or password.", code="INVALID_CREDENTIALS")
-            user = await db.scalar(select(User).where(
-                User.id == candidate.id, User.password_hash == current_hash,
-                User.is_active.is_(True), username_matches,
-                User.merchant_id.is_not_distinct_from(candidate.merchant_id),
-                User.branch_id.is_not_distinct_from(candidate.branch_id),
-            ).with_for_update())
+                raise authentication_failed(
+                    "Invalid username or password.", code="INVALID_CREDENTIALS"
+                )
+            user = await db.scalar(
+                select(User)
+                .where(
+                    User.id == candidate.id,
+                    User.password_hash == current_hash,
+                    User.is_active.is_(True),
+                    username_matches,
+                    User.merchant_id.is_not_distinct_from(candidate.merchant_id),
+                    User.branch_id.is_not_distinct_from(candidate.branch_id),
+                )
+                .with_for_update()
+            )
             if user is None:
                 await finish(False)
-                raise authentication_failed("Invalid username or password.", code="INVALID_CREDENTIALS")
+                raise authentication_failed(
+                    "Invalid username or password.", code="INVALID_CREDENTIALS"
+                )
             if user.role_id == EMPLOYEE_ROLE:
                 await require_coverage(db, user.merchant_id, user.branch_id)
             if replacement is not None:
@@ -84,10 +137,15 @@ async def login(
 
             now = datetime.now(timezone.utc).replace(microsecond=0)
             session = AuthSession(
-                id=uuid4(), user_id=user.id, refresh_generation=0,
+                id=uuid4(),
+                user_id=user.id,
+                refresh_generation=0,
                 expires_at=now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
-                last_used_at=now, ip_address=_client_address(client_ip),
-                user_agent="".join(ch for ch in user_agent[:512] if ch.isprintable()) if user_agent else None,
+                last_used_at=now,
+                ip_address=_client_address(client_ip),
+                user_agent="".join(ch for ch in user_agent[:512] if ch.isprintable())
+                if user_agent
+                else None,
             )
             tokens = issue_tokens(session)
             db.add(session)
@@ -98,7 +156,9 @@ async def login(
     return tokens, profile
 
 
-async def refresh(db: AsyncSession, token: str | None) -> tuple[SessionTokens, IdentityResponse]:
+async def refresh(
+    db: AsyncSession, token: str | None
+) -> tuple[SessionTokens, IdentityResponse]:
     claims = verify_token(token, "refresh") if token else None
     if claims is None or claims.refresh_generation is None or token is None:
         raise authentication_failed()
@@ -131,7 +191,9 @@ async def refresh(db: AsyncSession, token: str | None) -> tuple[SessionTokens, I
     return tokens, profile
 
 
-async def logout(db: AsyncSession, access: str | None, refresh_token: str | None) -> None:
+async def logout(
+    db: AsyncSession, access: str | None, refresh_token: str | None
+) -> None:
     access_claims = verify_token(access, "access") if access else None
     refresh_claims = verify_token(refresh_token, "refresh") if refresh_token else None
     claims = access_claims or refresh_claims
@@ -143,11 +205,14 @@ async def logout(db: AsyncSession, access: str | None, refresh_token: str | None
             return
         _, session = locked
         if access_claims is None and (
-            refresh_token is None or claims.refresh_generation is None
+            refresh_token is None
+            or claims.refresh_generation is None
             or claims.refresh_generation > session.refresh_generation
             or (
                 claims.refresh_generation == session.refresh_generation
-                and not compare_digest(session.refresh_token_hash, hash_token(refresh_token))
+                and not compare_digest(
+                    session.refresh_token_hash, hash_token(refresh_token)
+                )
             )
         ):
             return

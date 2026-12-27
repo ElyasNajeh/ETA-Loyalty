@@ -9,7 +9,9 @@ PREVIOUS = "0010_subscriptions"
 INDEX_REVISION = "0011_analytics_indexes"
 
 
-async def test_populated_index_upgrade_and_concurrent_round_trip(database, run_migration):
+async def test_populated_index_upgrade_and_concurrent_round_trip(
+    database, run_migration
+):
     name, engine = database
     await run_migration(name, "upgrade", PREVIOUS)
     ids = {key: uuid4() for key in ("merchant", "branch", "person", "actor", "ledger")}
@@ -28,22 +30,49 @@ async def test_populated_index_upgrade_and_concurrent_round_trip(database, run_m
         ):
             await db.execute(text(sql), ids)
     await engine.dispose()
-    await asyncio.gather(run_migration(name, "upgrade", INDEX_REVISION), run_migration(name, "upgrade", INDEX_REVISION))
+    await asyncio.gather(
+        run_migration(name, "upgrade", INDEX_REVISION),
+        run_migration(name, "upgrade", INDEX_REVISION),
+    )
     for _ in range(2):
         await run_migration(name, "upgrade", "head")
         assert "No new upgrade operations" in await run_migration(name, "check")
         async with engine.connect() as db:
-            assert (await db.execute(text("SELECT id,customer_id,purchase_amount,currency FROM loyalty_transactions"))).one() == (
-                ids["ledger"], ids["person"], 17, "USD",
+            assert (
+                await db.execute(
+                    text(
+                        "SELECT id,customer_id,purchase_amount,currency FROM loyalty_transactions"
+                    )
+                )
+            ).one() == (
+                ids["ledger"],
+                ids["person"],
+                17,
+                "USD",
             )
-            assert await db.scalar(text("""
+            assert (
+                await db.scalar(
+                    text("""
                 SELECT count(*) FROM pg_index WHERE indisvalid AND indexrelid IN
                     ('ix_loyalty_transactions_reporting_date'::regclass, 'ix_loyalty_transactions_merchant_actor_date'::regclass)
-            """)) == 2
+            """)
+                )
+                == 2
+            )
         await engine.dispose()
         await run_migration(name, "downgrade", PREVIOUS)
         async with engine.connect() as db:
-            assert await db.scalar(text("SELECT to_regclass('ix_loyalty_transactions_reporting_date')")) is None
-            assert await db.scalar(text("SELECT count(*) FROM loyalty_transaction_allocations")) == 1
+            assert (
+                await db.scalar(
+                    text("SELECT to_regclass('ix_loyalty_transactions_reporting_date')")
+                )
+                is None
+            )
+            assert (
+                await db.scalar(
+                    text("SELECT count(*) FROM loyalty_transaction_allocations")
+                )
+                == 1
+            )
         await engine.dispose()
         await run_migration(name, "upgrade", INDEX_REVISION)

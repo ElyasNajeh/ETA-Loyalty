@@ -48,15 +48,23 @@ async def lifespan(app: FastAPI):
     configure_logging()
     await verify_runtime_role()
     app.state.customer_report_admission = CustomerReportAdmission()
-    app.state.wallet_credentials = load_credentials() if settings.APPLE_WALLET_ENABLED else None
-    app.state.google_wallet = GoogleWallet(load_google_credentials()) if settings.GOOGLE_WALLET_ENABLED else None
+    app.state.wallet_credentials = (
+        load_credentials() if settings.APPLE_WALLET_ENABLED else None
+    )
+    app.state.google_wallet = (
+        GoogleWallet(load_google_credentials())
+        if settings.GOOGLE_WALLET_ENABLED
+        else None
+    )
     app.state.redis = create_redis()
     # Provider GET query parameters can contain business text or a company contact address.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     app.state.provider_http = httpx.AsyncClient(
-        timeout=httpx.Timeout(5, connect=3), limits=httpx.Limits(max_connections=12, max_keepalive_connections=4),
-        follow_redirects=False, trust_env=False,
+        timeout=httpx.Timeout(5, connect=3),
+        limits=httpx.Limits(max_connections=12, max_keepalive_connections=4),
+        follow_redirects=False,
+        trust_env=False,
     )
     loop = get_running_loop()
     previous_handler = loop.get_exception_handler()
@@ -97,7 +105,11 @@ async def liveness() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/health/ready", tags=["Health"], responses={503: {"description": "Dependency unavailable"}})
+@app.get(
+    "/health/ready",
+    tags=["Health"],
+    responses={503: {"description": "Dependency unavailable"}},
+)
 async def readiness(
     db: Annotated[AsyncSession, Depends(get_db)],
     redis: Annotated[Redis, Depends(get_redis)],
@@ -110,8 +122,15 @@ async def readiness(
             dependency = "redis"
             await redis.ping()
     except (RedisError, SQLAlchemyError, PostgresError, OSError, TimeoutError) as exc:
-        log_event(logging.WARNING, "readiness_dependency_failed", dependency=dependency, error=type(exc).__name__)
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Service is not ready.") from None
+        log_event(
+            logging.WARNING,
+            "readiness_dependency_failed",
+            dependency=dependency,
+            error=type(exc).__name__,
+        )
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Service is not ready."
+        ) from None
     return {"status": "ok"}
 
 
@@ -122,19 +141,27 @@ async def redact_validation_input(
     if request.url.path.startswith("/apple-wallet/v1/"):
         return Response(status_code=400)
     issues = exc.errors()
-    invalid_keys = {error["loc"][:-1] for error in issues if error["loc"][-1:] == ("[key]",)}
+    invalid_keys = {
+        error["loc"][:-1] for error in issues if error["loc"][-1:] == ("[key]",)
+    }
     errors = []
     for error in issues:
         kind = error["type"]
         location = error["loc"][:1] if kind == "extra_forbidden" else error["loc"]
         for index in range(len(location)):
-            if location[:index + 1] in invalid_keys:
+            if location[: index + 1] in invalid_keys:
                 location = location[:index]
                 break
         message = "Invalid value." if kind == "value_error" else error["msg"]
         errors.append({"type": kind, "loc": location, "msg": message})
-    fields = [FieldError(field=".".join(str(part) for part in error["loc"][1:]),
-                         code=error["type"], message=error["msg"]) for error in errors]
+    fields = [
+        FieldError(
+            field=".".join(str(part) for part in error["loc"][1:]),
+            code=error["type"],
+            message=error["msg"],
+        )
+        for error in errors
+    ]
     return error_response(request, HTTPException(422, errors), fields=fields)
 
 

@@ -12,14 +12,38 @@ PREVIOUS = "0011_analytics_indexes"
 REVISION = "0012_bilingual_content"
 
 
-async def test_legacy_text_wallet_identity_and_reward_snapshot_survive_round_trip(database, run_migration):
+async def test_legacy_text_wallet_identity_and_reward_snapshot_survive_round_trip(
+    database, run_migration
+):
     name, engine = database
     await run_migration(name, "upgrade", PREVIOUS)
-    ids = {key: uuid4() for key in ("merchant", "branch", "customer", "user", "reward", "ledger", "pass", "campaign", "job")}
-    params = {**ids, "snapshot": json.dumps({
-        "name": "قهوة", "description": None, "points_required": 1,
-        "reward_type": "FREE_ITEM", "reward_value": None, "currency": None,
-    })}
+    ids = {
+        key: uuid4()
+        for key in (
+            "merchant",
+            "branch",
+            "customer",
+            "user",
+            "reward",
+            "ledger",
+            "pass",
+            "campaign",
+            "job",
+        )
+    }
+    params = {
+        **ids,
+        "snapshot": json.dumps(
+            {
+                "name": "قهوة",
+                "description": None,
+                "points_required": 1,
+                "reward_type": "FREE_ITEM",
+                "reward_value": None,
+                "currency": None,
+            }
+        ),
+    }
     async with engine.begin() as db:
         for statement in (
             "INSERT INTO merchants (id,name,slug,business_type) VALUES (:merchant,'متجر قديم','legacy','Retail')",
@@ -42,22 +66,46 @@ async def test_legacy_text_wallet_identity_and_reward_snapshot_survive_round_tri
                VALUES (:campaign,:merchant,:user,'Legacy Offer','Old terms','ALL_CUSTOMERS','SENDING',:job,now())""",
         ):
             await db.execute(text(statement), params)
-        snapshot = await db.scalar(text("SELECT reward_snapshot FROM loyalty_transactions"))
+        snapshot = await db.scalar(
+            text("SELECT reward_snapshot FROM loyalty_transactions")
+        )
         branding = await db.scalar(text("SELECT card_title FROM card_designs"))
     await engine.dispose()
     for _ in range(2):
         await run_migration(name, "upgrade", REVISION)
         async with engine.connect() as db:
-            assert (await db.execute(text("SELECT id,name,name_ar,name_en FROM merchants"))).one() == (
-                ids["merchant"], "متجر قديم", None, None,
+            assert (
+                await db.execute(text("SELECT id,name,name_ar,name_en FROM merchants"))
+            ).one() == (
+                ids["merchant"],
+                "متجر قديم",
+                None,
+                None,
             )
-            assert (await db.execute(text("SELECT card_title,card_title_ar,card_title_en FROM card_designs"))).one() == (
-                branding, None, None,
+            assert (
+                await db.execute(
+                    text(
+                        "SELECT card_title,card_title_ar,card_title_en FROM card_designs"
+                    )
+                )
+            ).one() == (
+                branding,
+                None,
+                None,
             )
-            assert (await db.execute(text("SELECT serial_number,authentication_token FROM apple_wallet_passes"))).one() == (
-                "a" * 32, "synthetic",
+            assert (
+                await db.execute(
+                    text(
+                        "SELECT serial_number,authentication_token FROM apple_wallet_passes"
+                    )
+                )
+            ).one() == (
+                "a" * 32,
+                "synthetic",
             )
-            stored = await db.scalar(text("SELECT reward_snapshot FROM loyalty_transactions"))
+            stored = await db.scalar(
+                text("SELECT reward_snapshot FROM loyalty_transactions")
+            )
             assert stored == snapshot and "name_ar" not in stored
             parsed = RewardSnapshot.model_validate(stored)
             assert parsed.name == "قهوة" and parsed.name_ar is parsed.name_en is None
@@ -67,17 +115,35 @@ async def test_legacy_text_wallet_identity_and_reward_snapshot_survive_round_tri
     async with engine.begin() as db:
         for sql, error in (
             ("UPDATE rewards SET name_ar = 'قهوة'", "ck_rewards_name_translations"),
-            ("UPDATE rewards SET name_ar = '   ', name_en = 'قهوة'", "ck_rewards_name_translations"),
-            ("UPDATE rewards SET name_ar = 'قهوة', name_en = 'Coffee'", "ck_rewards_name_translations"),
-            ("UPDATE marketing_campaigns SET title_ar = 'عرض', title_en = 'Legacy Offer'", "sending marketing campaign"),
+            (
+                "UPDATE rewards SET name_ar = '   ', name_en = 'قهوة'",
+                "ck_rewards_name_translations",
+            ),
+            (
+                "UPDATE rewards SET name_ar = 'قهوة', name_en = 'Coffee'",
+                "ck_rewards_name_translations",
+            ),
+            (
+                "UPDATE marketing_campaigns SET title_ar = 'عرض', title_en = 'Legacy Offer'",
+                "sending marketing campaign",
+            ),
         ):
             with pytest.raises(IntegrityError, match=error):
                 async with db.begin_nested():
                     await db.execute(text(sql))
-        await db.execute(text("UPDATE rewards SET name = 'Coffee', name_en = 'Coffee', name_ar = 'قهوة'"))
-        assert await db.scalar(text("SELECT reward_snapshot FROM loyalty_transactions")) == snapshot
+        await db.execute(
+            text(
+                "UPDATE rewards SET name = 'Coffee', name_en = 'Coffee', name_ar = 'قهوة'"
+            )
+        )
+        assert (
+            await db.scalar(text("SELECT reward_snapshot FROM loyalty_transactions"))
+            == snapshot
+        )
     await engine.dispose()
-    assert "discard persisted translations" in await run_migration(name, "downgrade", PREVIOUS, succeeds=False)
+    assert "discard persisted translations" in await run_migration(
+        name, "downgrade", PREVIOUS, succeeds=False
+    )
     assert REVISION in await run_migration(name, "current")
     await run_migration(name, "upgrade", "head")
     assert "No new upgrade operations" in await run_migration(name, "check")

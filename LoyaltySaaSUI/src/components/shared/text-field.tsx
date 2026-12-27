@@ -7,6 +7,7 @@ export function TextField({
   field,
   error,
   required,
+  readOnly,
   multiline,
   type = 'text',
   autoComplete,
@@ -18,6 +19,7 @@ export function TextField({
   field: UseFormRegisterReturn
   error?: string
   required?: boolean
+  readOnly?: boolean
   multiline?: boolean
   type?: string
   autoComplete?: string
@@ -30,6 +32,7 @@ export function TextField({
     ...field,
     id,
     required,
+    readOnly,
     dir,
     autoComplete,
     inputMode,

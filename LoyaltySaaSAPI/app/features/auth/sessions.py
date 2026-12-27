@@ -22,23 +22,33 @@ class SessionTokens:
     refresh_expires_at: datetime
 
 
-def authentication_failed(detail: str = "Invalid or expired authentication.", *, code: str = "AUTHENTICATION_REQUIRED") -> HTTPException:
+def authentication_failed(
+    detail: str = "Invalid or expired authentication.",
+    *,
+    code: str = "AUTHENTICATION_REQUIRED",
+) -> HTTPException:
     return APIError(401, code, detail)
 
 
 def issue_tokens(session: AuthSession) -> SessionTokens:
     access_expiration = min(
-        datetime.now(timezone.utc).replace(microsecond=0) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+        datetime.now(timezone.utc).replace(microsecond=0)
+        + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
         session.expires_at,
     )
     refresh = create_token(
-        session.user_id, session.id, session.expires_at, "refresh",
+        session.user_id,
+        session.id,
+        session.expires_at,
+        "refresh",
         refresh_generation=session.refresh_generation,
     )
     session.refresh_token_hash = hash_token(refresh)
     return SessionTokens(
         create_token(session.user_id, session.id, access_expiration, "access"),
-        access_expiration, refresh, session.expires_at,
+        access_expiration,
+        refresh,
+        session.expires_at,
     )
 
 
@@ -51,37 +61,58 @@ def live_session_conditions(claims: TokenClaims):
     )
 
 
-async def lock_live_session(db: AsyncSession, claims: TokenClaims, *, read: bool = False) -> tuple[User, AuthSession] | None:
-    scope = (await db.execute(
-        select(User.merchant_id, User.branch_id).where(User.id == claims.user_id, User.is_active.is_(True))
-    )).one_or_none()
-    if scope is None or not await lock_active_scope(db, scope.merchant_id, scope.branch_id):
+async def lock_live_session(
+    db: AsyncSession, claims: TokenClaims, *, read: bool = False
+) -> tuple[User, AuthSession] | None:
+    scope = (
+        await db.execute(
+            select(User.merchant_id, User.branch_id).where(
+                User.id == claims.user_id, User.is_active.is_(True)
+            )
+        )
+    ).one_or_none()
+    if scope is None or not await lock_active_scope(
+        db, scope.merchant_id, scope.branch_id
+    ):
         return None
-    user = await db.scalar(select(User).where(
-        User.id == claims.user_id, User.is_active.is_(True),
-        User.merchant_id.is_not_distinct_from(scope.merchant_id),
-        User.branch_id.is_not_distinct_from(scope.branch_id),
-    ).with_for_update(read=read))
+    user = await db.scalar(
+        select(User)
+        .where(
+            User.id == claims.user_id,
+            User.is_active.is_(True),
+            User.merchant_id.is_not_distinct_from(scope.merchant_id),
+            User.branch_id.is_not_distinct_from(scope.branch_id),
+        )
+        .with_for_update(read=read)
+    )
     if user is None:
         return None
-    session = await db.scalar(select(AuthSession).where(*live_session_conditions(claims)).with_for_update(read=read))
+    session = await db.scalar(
+        select(AuthSession)
+        .where(*live_session_conditions(claims))
+        .with_for_update(read=read)
+    )
     return (user, session) if session is not None else None
 
 
 async def revoke_user_sessions(db: AsyncSession, user_id: UUID) -> None:
     # Caller holds the user lock, so concurrent logins cannot escape revocation.
     await db.execute(
-        update(AuthSession).where(AuthSession.user_id == user_id, AuthSession.revoked_at.is_(None))
+        update(AuthSession)
+        .where(AuthSession.user_id == user_id, AuthSession.revoked_at.is_(None))
         .values(revoked_at=func.statement_timestamp())
     )
 
 
-async def revoke_scope_sessions(db: AsyncSession, merchant_id: UUID, *, branch_id: UUID | None = None) -> None:
+async def revoke_scope_sessions(
+    db: AsyncSession, merchant_id: UUID, *, branch_id: UUID | None = None
+) -> None:
     # Caller holds the exclusive merchant or branch row lock.
     users = select(User.id).where(User.merchant_id == merchant_id)
     if branch_id is not None:
         users = users.where(User.branch_id == branch_id)
     await db.execute(
-        update(AuthSession).where(AuthSession.user_id.in_(users), AuthSession.revoked_at.is_(None))
+        update(AuthSession)
+        .where(AuthSession.user_id.in_(users), AuthSession.revoked_at.is_(None))
         .values(revoked_at=func.statement_timestamp())
     )

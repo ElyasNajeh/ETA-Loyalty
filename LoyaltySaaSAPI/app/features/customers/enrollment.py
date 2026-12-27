@@ -18,7 +18,11 @@ from app.features.authorization.tenant import lock_active_scope
 from app.features.branches.model import Branch
 from app.features.authorization.staff import staff_scope
 from app.features.customers.model import Customer, CustomerMarketingConsent
-from app.features.customers.schema import EnrollmentInput, EnrollmentPage, RegistrationLink
+from app.features.customers.schema import (
+    EnrollmentInput,
+    EnrollmentPage,
+    RegistrationLink,
+)
 from app.features.customers.service import register
 from app.features.merchants.logos import read_merchant_logo_asset
 from app.features.merchants.model import Merchant
@@ -26,14 +30,27 @@ from app.features.subscriptions.access import require_coverage
 
 
 async def _enrollment_branch(db: AsyncSession, code: str) -> Row:
-    row = (await db.execute(select(
-        Branch.id, Branch.merchant_id, Branch.name.label("branch_name"), Merchant.name.label("merchant_name"),
-        Branch.name_ar.label("branch_name_ar"), Branch.name_en.label("branch_name_en"),
-        Merchant.name_ar.label("merchant_name_ar"), Merchant.name_en.label("merchant_name_en"),
-        Merchant.logo.is_not(None).label("has_merchant_logo"),
-    ).join(Merchant, Merchant.id == Branch.merchant_id).where(
-        Branch.registration_code == code, Branch.is_active.is_(True), Merchant.is_active.is_(True),
-    ))).one_or_none()
+    row = (
+        await db.execute(
+            select(
+                Branch.id,
+                Branch.merchant_id,
+                Branch.name.label("branch_name"),
+                Merchant.name.label("merchant_name"),
+                Branch.name_ar.label("branch_name_ar"),
+                Branch.name_en.label("branch_name_en"),
+                Merchant.name_ar.label("merchant_name_ar"),
+                Merchant.name_en.label("merchant_name_en"),
+                Merchant.logo.is_not(None).label("has_merchant_logo"),
+            )
+            .join(Merchant, Merchant.id == Branch.merchant_id)
+            .where(
+                Branch.registration_code == code,
+                Branch.is_active.is_(True),
+                Merchant.is_active.is_(True),
+            )
+        )
+    ).one_or_none()
     if row is None:
         raise HTTPException(404, "Enrollment link not available.")
     return row
@@ -43,8 +60,12 @@ async def enrollment_page(db: AsyncSession, code: str) -> EnrollmentPage:
     branch = await _enrollment_branch(db, code)
     await require_coverage(db, branch.merchant_id, branch.id)
     return EnrollmentPage(
-        merchant_name=branch.merchant_name, merchant_name_ar=branch.merchant_name_ar, merchant_name_en=branch.merchant_name_en,
-        branch_name=branch.branch_name, branch_name_ar=branch.branch_name_ar, branch_name_en=branch.branch_name_en,
+        merchant_name=branch.merchant_name,
+        merchant_name_ar=branch.merchant_name_ar,
+        merchant_name_en=branch.merchant_name_en,
+        branch_name=branch.branch_name,
+        branch_name_ar=branch.branch_name_ar,
+        branch_name_en=branch.branch_name_en,
         has_merchant_logo=branch.has_merchant_logo,
     )
 
@@ -55,25 +76,44 @@ async def enrollment_logo(db: AsyncSession, code: str) -> bytes:
         if not await lock_active_scope(db, branch.merchant_id, branch.id):
             raise HTTPException(404, "Enrollment link not available.")
         await require_coverage(db, branch.merchant_id, branch.id)
-        reference = await db.scalar(select(Merchant.logo).where(Merchant.id == branch.merchant_id))
+        reference = await db.scalar(
+            select(Merchant.logo).where(Merchant.id == branch.merchant_id)
+        )
         return await read_merchant_logo_asset(branch.merchant_id, reference)
 
 
-async def enroll(db: AsyncSession, redis: Redis, code: str, data: EnrollmentInput) -> tuple[Customer | None, int]:
+async def enroll(
+    db: AsyncSession, redis: Redis, code: str, data: EnrollmentInput
+) -> tuple[Customer | None, int]:
     async with db.begin():
         branch = await _enrollment_branch(db, code)
-        await limit_request(redis, "enrollment_phone", f"{branch.merchant_id}:{data.phone}", 5, window_seconds=300)
+        await limit_request(
+            redis,
+            "enrollment_phone",
+            f"{branch.merchant_id}:{data.phone}",
+            5,
+            window_seconds=300,
+        )
         if not await lock_active_scope(db, branch.merchant_id, branch.id):
             raise HTTPException(404, "Enrollment link not available.")
         await require_coverage(db, branch.merchant_id, branch.id)
-        version = await db.scalar(select(Merchant.customer_proof_version).where(Merchant.id == branch.merchant_id))
+        version = await db.scalar(
+            select(Merchant.customer_proof_version).where(
+                Merchant.id == branch.merchant_id
+            )
+        )
         assert version is not None
         customer = await register(db, branch.merchant_id, branch.id, data)
         if customer is not None:
-            db.add(CustomerMarketingConsent(
-                merchant_id=customer.merchant_id, customer_id=customer.id, granted=data.promotional_consent,
-                terms_version=data.consent_version, language=data.consent_language,
-            ))
+            db.add(
+                CustomerMarketingConsent(
+                    merchant_id=customer.merchant_id,
+                    customer_id=customer.id,
+                    granted=data.promotional_consent,
+                    terms_version=data.consent_version,
+                    language=data.consent_language,
+                )
+            )
         return customer, version
 
 
@@ -83,15 +123,22 @@ def qr_data_uri(value: str) -> str:
     return "data:image/png;base64," + b64encode(output.getvalue()).decode("ascii")
 
 
-async def registration_link(db: AsyncSession, actor: UserSession, branch_id: UUID) -> RegistrationLink:
+async def registration_link(
+    db: AsyncSession, actor: UserSession, branch_id: UUID
+) -> RegistrationLink:
     scope = staff_scope(actor, CUSTOMERS_CREATE)
     if scope.branch_id is not None and scope.branch_id != branch_id:
         raise HTTPException(404, "Branch not found.")
     async with db.begin():
-        code = await db.scalar(select(Branch.registration_code).where(
-            Branch.id == branch_id, Branch.merchant_id == scope.merchant_id,
-        ))
+        code = await db.scalar(
+            select(Branch.registration_code).where(
+                Branch.id == branch_id,
+                Branch.merchant_id == scope.merchant_id,
+            )
+        )
     if code is None:
         raise HTTPException(404, "Branch not found.")
     url = f"{settings.PUBLIC_BASE_URL.rstrip('/')}/enroll/{code}"
-    return RegistrationLink(url=url, qr_code_data_uri=await to_thread.run_sync(qr_data_uri, url))
+    return RegistrationLink(
+        url=url, qr_code_data_uri=await to_thread.run_sync(qr_data_uri, url)
+    )

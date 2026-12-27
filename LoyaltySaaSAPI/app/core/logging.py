@@ -12,13 +12,17 @@ _logger = logging.getLogger("app")
 
 class _EventFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
-        return json.dumps({
-            "timestamp": datetime.fromtimestamp(record.created, timezone.utc).isoformat(),
-            "level": record.levelname,
-            "event": record.getMessage(),
-            "request_id": getattr(record, "request_id", None),
-            **getattr(record, "fields", {}),
-        })
+        return json.dumps(
+            {
+                "timestamp": datetime.fromtimestamp(
+                    record.created, timezone.utc
+                ).isoformat(),
+                "level": record.levelname,
+                "event": record.getMessage(),
+                "request_id": getattr(record, "request_id", None),
+                **getattr(record, "fields", {}),
+            }
+        )
 
 
 def configure_logging() -> None:
@@ -37,4 +41,8 @@ def log_event(level: int, event: str, **fields: Any) -> None:
 def log_async_failure(loop: AbstractEventLoop, context: dict[str, Any]) -> None:
     # Task/future representations and exception text can include raw connection details.
     error = context.get("exception")
-    log_event(logging.ERROR, "async_operation_failed", error=type(error).__name__ if error else None)
+    log_event(
+        logging.ERROR,
+        "async_operation_failed",
+        error=type(error).__name__ if error else None,
+    )
