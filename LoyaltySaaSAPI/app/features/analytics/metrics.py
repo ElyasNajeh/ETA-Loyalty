@@ -16,7 +16,12 @@ from app.features.analytics.schema import (
     Series,
 )
 from app.features.loyalty.history import reverses
-from app.features.loyalty.model import LoyaltyTransaction, TransactionType
+from app.features.loyalty.model import (
+    LoyaltySettings,
+    LoyaltyTransaction,
+    ProgramType,
+    TransactionType,
+)
 
 CHART_SIZE = 120
 ZERO = Decimal("0")
@@ -62,6 +67,17 @@ def change(current: int | Decimal, previous: int | Decimal | None) -> Change:
     )
 
 
+def report_unit(scope: Scope):
+    if scope.merchant is None:
+        return ProgramType.POINTS
+    return func.coalesce(
+        select(LoyaltySettings.program_type)
+        .where(LoyaltySettings.merchant_id == scope.merchant)
+        .scalar_subquery(),
+        ProgramType.POINTS,
+    )
+
+
 def ledger(
     scope: Scope,
     period: Period,
@@ -82,6 +98,7 @@ def ledger(
         else period.current.contains(tx.c.created_at)
     )
     effective = literal(True) if effective_kinds else reversal.c.id.is_(None)
+    unit = report_unit(scope)
     query = select(
         tx.c.id,
         tx.c.merchant_id,
@@ -91,7 +108,11 @@ def ledger(
         tx.c.currency,
         tx.c.transaction_type,
         tx.c.created_at,
-        tx.c.points_delta,
+        case((tx.c.program_type == unit, tx.c.points_delta), else_=0).label(
+            "points_delta"
+        ),
+        tx.c.points_delta.label("original_delta"),
+        tx.c.program_type,
         tx.c.purchase_amount,
         tx.c.reward_id,
         effective.label("effective"),
@@ -176,6 +197,7 @@ def activity(row, period: Period) -> Activity:
             )
             for name in fields
         },
+        program_type=row.get("program_type", ProgramType.POINTS),
         customers_served=row["customers_served"] or 0,
         last_activity=row["last_activity"],
     )
@@ -188,7 +210,12 @@ async def activity_totals(
     row = (
         (
             await db.execute(
-                select(*activity_columns(entries.c, period)).select_from(entries)
+                select(
+                    *activity_columns(entries.c, period),
+                    literal(report_unit(scope)).label("program_type")
+                    if scope.merchant is None
+                    else report_unit(scope).label("program_type"),
+                ).select_from(entries)
             )
         )
         .mappings()

@@ -10,7 +10,9 @@ from app.features.branches.model import Branch
 from app.features.customers.model import Customer
 from app.features.loyalty.balances import show_allocations, transaction_allocations
 from app.features.loyalty.model import (
+    LoyaltySettings,
     LoyaltyTransaction,
+    ProgramType,
     LoyaltyTransactionAllocation,
     TransactionType,
 )
@@ -113,6 +115,8 @@ async def list_transactions(
                     filters.search.lower(), autoescape=True
                 )
             )
+    if filters.program_type is not None:
+        query = query.where(LoyaltyTransaction.program_type == filters.program_type)
     if filters.transaction_type is not None:
         query = query.where(
             LoyaltyTransaction.transaction_type == filters.transaction_type
@@ -122,7 +126,20 @@ async def list_transactions(
     if filters.created_before is not None:
         query = query.where(LoyaltyTransaction.created_at < filters.created_before)
     query = query.where(*filters.date_predicates(LoyaltyTransaction.created_at))
-    summary = await summarize(db, query) if filters.include_summary else None
+    summary = None
+    if filters.include_summary:
+        unit = (
+            filters.program_type
+            or await db.scalar(
+                select(LoyaltySettings.program_type).where(
+                    LoyaltySettings.merchant_id == merchant_id
+                )
+            )
+            or ProgramType.POINTS
+        )
+        summary = await summarize(
+            db, query.where(LoyaltyTransaction.program_type == unit), unit
+        )
     sort = {
         "created_at": LoyaltyTransaction.created_at,
         "points_delta": LoyaltyTransaction.points_delta,
@@ -155,7 +172,7 @@ async def list_transactions(
 
 
 async def summarize(
-    db: AsyncSession, query: Select[tuple[LoyaltyTransaction]]
+    db: AsyncSession, query: Select[tuple[LoyaltyTransaction]], unit: ProgramType
 ) -> TransactionSummary:
     tx = (
         query.with_only_columns(
@@ -189,7 +206,10 @@ async def summarize(
         )
     ).one()
     return TransactionSummary(
-        earned_points=int(earned), redeemed_points=int(redeemed), net_points=int(net)
+        earned_points=int(earned),
+        redeemed_points=int(redeemed),
+        net_points=int(net),
+        program_type=unit,
     )
 
 
@@ -275,8 +295,14 @@ async def statistics(
         LoyaltyTransaction.branch_id,
         LoyaltyTransaction.created_at,
         LoyaltyTransaction.points_delta,
+        LoyaltyTransaction.program_type,
         LoyaltyTransaction.purchase_amount,
     ).subquery()
+    unit = (
+        select(LoyaltySettings.program_type)
+        .where(LoyaltySettings.merchant_id == merchant_id)
+        .scalar_subquery()
+    )
     rows = (
         await db.execute(
             select(
@@ -284,7 +310,12 @@ async def statistics(
                 entries.c.currency,
                 func.count().label("visits"),
                 func.max(entries.c.created_at).label("last_visit"),
-                func.sum(entries.c.points_delta).label("points"),
+                func.coalesce(
+                    func.sum(entries.c.points_delta).filter(
+                        entries.c.program_type == unit
+                    ),
+                    0,
+                ).label("points"),
                 func.count(entries.c.purchase_amount).label("purchases"),
                 func.sum(entries.c.purchase_amount).label("total_amount"),
                 func.round(func.avg(entries.c.purchase_amount), 4).label(

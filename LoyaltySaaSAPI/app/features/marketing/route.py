@@ -23,12 +23,13 @@ from app.features.auth.dependency import UserSession
 from app.features.authorization.registry import RoleName
 from app.features.authorization.staff import lock_owner_merchant, lock_role_session
 from app.features.authorization.tenant import lock_merchant
-from app.features.marketing import service
+from app.features.marketing import birthday, service
 from app.features.marketing.model import Campaign, CampaignRecipient
 from app.features.merchants.model import Merchant
 from app.features.marketing.schema import (
     AudienceInput,
     AudiencePreview,
+    BirthdaySettings,
     CampaignDetail,
     CampaignEdit,
     CampaignFilters,
@@ -50,6 +51,41 @@ support_router = APIRouter(
     prefix="/merchants/{merchant_id}/marketing", tags=["Wallet marketing support"]
 )
 Filters = Annotated[CampaignFilters, Query()]
+
+
+@owner_router.get("/birthday")
+async def birthday_settings(owner: MerchantOwner, db: DB) -> BirthdaySettings | None:
+    async with db.begin():
+        merchant = await lock_owner_merchant(
+            db, merchant_scope(owner), owner.claims, operational=False
+        )
+        return await birthday.read(db, merchant.id)
+
+
+@owner_router.put("/birthday", dependencies=WRITE)
+async def update_birthday_settings(
+    data: BirthdaySettings,
+    owner: MerchantOwner,
+    db: DB,
+    redis: Annotated[Redis, Depends(get_redis)],
+) -> BirthdaySettings:
+    await limit_request(redis, "marketing-birthday-settings", str(owner.profile.id), 15)
+    async with db.begin():
+        merchant = await lock_owner_merchant(
+            db, merchant_scope(owner), owner.claims, exclusive=True
+        )
+        await birthday.save(db, merchant.id, owner.profile.id, data)
+        record(
+            db,
+            actor_user_id=owner.profile.id,
+            merchant_id=merchant.id,
+            branch_id=None,
+            action="marketing.birthday_settings_updated",
+            entity_type="merchant",
+            entity_id=merchant.id,
+            details={"enabled": data.enabled, "days_before": data.days_before},
+        )
+    return data
 
 
 @owner_router.get("/policy")

@@ -13,6 +13,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.features.loyalty.model import ProgramType
 from app.features.rewards.model import RewardType
 from app.shared.bilingual import Language, blank_as_none, validate_optional_pairs
 from app.shared.fields import (
@@ -97,6 +98,7 @@ class RewardPatch(StrictInput):
 
 
 class RewardSnapshot(BaseModel):
+    program_type: ProgramType = ProgramType.POINTS
     model_config = ConfigDict(from_attributes=True)
 
     name: str

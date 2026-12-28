@@ -142,6 +142,7 @@ def criteria(tenant: UUID, filters: AudienceFilters, instant: datetime):
                 Reward.merchant_id == tenant,
                 Reward.id == filters.eligible_reward_id,
                 Reward.is_active,
+                Reward.program_type == LoyaltySettings.program_type,
                 Reward.points_required <= available,
             )
             .correlate(Customer)

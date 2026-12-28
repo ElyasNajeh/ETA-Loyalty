@@ -1,8 +1,8 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { createMemoryRouter } from 'react-router'
-import { beforeAll, expect, test } from 'vitest'
+import { beforeAll, expect, test, vi } from 'vitest'
 import { routes } from '@/app/router'
 import { SessionApp } from '@/app/session-app'
 import { AuthProvider } from '@/features/auth/provider'
@@ -56,75 +56,93 @@ function open(path: string) {
   return router
 }
 
-test('Wallet shows an already-queued conflict without leaking provider details and refreshes the job list', async () => {
-  let requested = 0
-  const filters: URLSearchParams[] = []
-  server.use(
-    http.get(`${base}/admin/wallet/summary`, () =>
-      HttpResponse.json({
-        ...dashboard['/admin/wallet/summary'],
-        apple_records: 2,
-        google_links: 2,
-        google_reported_saved: 1,
-        completed: 0,
-      }),
-    ),
-    http.get(`${base}/admin/wallet/records`, () =>
-      HttpResponse.json(
-        page([
-          {
-            ...row,
-            customer_id: dashboardBranch,
-            provider: 'GOOGLE',
-            observation: 'NOT_REPORTED',
-            class_review: 'UNDER_REVIEW',
-            save_link_generated: true,
-          },
-        ]),
+test.each([
+  { layout: 'mobile', desktop: false, role: 'list' },
+  { layout: 'desktop', desktop: true, role: 'table' },
+] as const)(
+  'Wallet shows a queued conflict and refreshes update history on $layout',
+  async ({ desktop, role }) => {
+    const small = Object.assign(new EventTarget(), { matches: false })
+    const large = Object.assign(new EventTarget(), { matches: desktop })
+    vi.stubGlobal('matchMedia', (query: string) => (query === '(min-width: 64rem)' ? large : small))
+    let requested = 0
+    const filters: URLSearchParams[] = []
+    server.use(
+      http.get(`${base}/admin/wallet/summary`, () =>
+        HttpResponse.json({
+          ...dashboard['/admin/wallet/summary'],
+          apple_records: 2,
+          google_links: 2,
+          google_reported_saved: 1,
+          completed: 0,
+        }),
       ),
-    ),
-    http.get(`${base}/admin/wallet/jobs`, ({ request }) => {
-      filters.push(new URL(request.url).searchParams)
-      return HttpResponse.json(
-        page([
-          {
-            ...row,
-            provider: 'GOOGLE',
-            kind: 'OBJECT_SYNC',
-            status: requested ? 'PENDING' : 'FAILED',
-            attempts: 2,
-            next_attempt_at: timestamp,
-            can_retry: !requested,
-            error: requested ? null : 'Internal provider payload',
-          },
-        ]),
-      )
-    }),
-    http.post(`${base}/admin/wallet/jobs/${dashboardPayment}/retry`, () => {
-      requested++
-      return HttpResponse.json(problem('WALLET_RETRY_UNAVAILABLE'), { status: 409 })
-    }),
-  )
-  const router = open('/admin/wallet?page=2')
-  const user = userEvent.setup()
-  expect(await screen.findByText('Class review · In review')).toBeVisible()
-  await user.click(await screen.findByRole('button', { name: 'Update history' }))
-  const table = await screen.findByRole('list', { name: 'Update jobs' }, { timeout: 4000 })
-  expect(within(table).getByText('Wallet update failed.')).toBeVisible()
-  expect(screen.queryByText('Internal provider payload')).toBeNull()
-  await user.click(within(table).getByRole('button', { name: 'Try again' }))
-  expect(requested).toBe(0)
-  await user.click(
-    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Try again' }),
-  )
-  expect(await screen.findByRole('alert')).toBeVisible()
-  expect(await within(table).findByText('Queued')).toBeVisible()
-  expect(requested).toBe(1)
-  expect(filters.at(-1)?.get('record_id')).toBe(dashboardPayment)
-  expect(filters.at(-1)?.get('page')).toBe('1')
-  expect(new URLSearchParams(router.state.location.search).get('view')).toBe('jobs')
-  expect(within(table).queryByRole('button', { name: 'Try again' })).toBeNull()
-})
+      http.get(`${base}/admin/wallet/records`, ({ request }) => {
+        const requestedPage = Number(new URL(request.url).searchParams.get('page') ?? '1')
+        return HttpResponse.json({
+          ...page([
+            {
+              ...row,
+              customer_id: dashboardBranch,
+              provider: 'GOOGLE',
+              observation: 'NOT_REPORTED',
+              class_review: 'UNDER_REVIEW',
+              save_link_generated: true,
+            },
+          ]),
+          page: requestedPage,
+          total: 21,
+          total_pages: 2,
+        })
+      }),
+      http.get(`${base}/admin/wallet/jobs`, ({ request }) => {
+        filters.push(new URL(request.url).searchParams)
+        return HttpResponse.json(
+          page([
+            {
+              ...row,
+              provider: 'GOOGLE',
+              kind: 'OBJECT_SYNC',
+              status: requested ? 'PENDING' : 'FAILED',
+              attempts: 2,
+              next_attempt_at: timestamp,
+              can_retry: !requested,
+              error: requested ? null : 'Internal provider payload',
+            },
+          ]),
+        )
+      }),
+      http.post(`${base}/admin/wallet/jobs/${dashboardPayment}/retry`, () => {
+        requested++
+        return HttpResponse.json(problem('WALLET_RETRY_UNAVAILABLE'), { status: 409 })
+      }),
+    )
+    const router = open('/admin/wallet?page=2')
+    const user = userEvent.setup()
+    expect(await screen.findByText('Class review · In review')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Update history' }))
+    await waitFor(() => {
+      const params = new URLSearchParams(router.state.location.search)
+      expect(params.get('view')).toBe('jobs')
+      expect(params.get('record_id')).toBe(dashboardPayment)
+    })
+    const jobs = () => within(screen.getByRole(role, { name: 'Update jobs' }))
+    await waitFor(() => expect(jobs().getByText('Wallet update failed.')).toBeVisible())
+    expect(screen.queryByText('Internal provider payload')).toBeNull()
+    await user.click(jobs().getByRole('button', { name: 'Try again' }))
+    expect(requested).toBe(0)
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Try again' }),
+    )
+    expect(await screen.findByRole('alert')).toBeVisible()
+    await waitFor(() => expect(jobs().getByText('Queued')).toBeVisible())
+    expect(requested).toBe(1)
+    expect(filters.at(-1)?.get('record_id')).toBe(dashboardPayment)
+    expect(filters.at(-1)?.get('page')).toBe('1')
+    expect(new URLSearchParams(router.state.location.search).get('view')).toBe('jobs')
+    expect(jobs().queryByRole('button', { name: 'Try again' })).toBeNull()
+  },
+)
 
 test('Marketing preserves campaign detail errors separately and explains uncovered proximity', async () => {
   const campaign = {

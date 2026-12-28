@@ -1,4 +1,17 @@
 {
+  "birthdayTitle": "Automatic birthday notifications",
+  "birthdayHelp": "Send an annual birthday message through Google Wallet to consenting customers with eligible saved passes. Send time uses Asia/Hebron.",
+  "birthdayDeliveryUnavailable": "Google Wallet promotional delivery is currently unavailable. New messages will wait for a future eligible occurrence.",
+  "birthdayEnabled": "Enable automatic birthday notifications",
+  "birthdayDays": "Days before birthday (0 sends on the day)",
+  "birthdayTime": "Local send time",
+  "birthdayMessageAr": "Birthday message in Arabic",
+  "birthdayMessageEn": "Birthday message in English",
+  "birthdaySave": "Save birthday settings",
+  "birthdaySaved": "Birthday notification settings saved.",
+  "birthdayDaysInvalid": "Enter a whole number from 0 to 366.",
+  "birthdayTimeInvalid": "Enter a valid local time.",
+  "birthdayMessageLength": "Enter at most 500 characters.",
   "applePreview": "Apple Wallet balance alert preview",
   "applePreviewMessage": "Your loyalty balance is now [current balance] points.",
   "estimateAudience": "Estimate audience",
@@ -64,6 +77,7 @@
   "comparisonValue": "{{targeted}} targeted · {{accepted}} accepted · {{failed}} failed",
   "individual": "Prepare Wallet notification",
   "tab": {
+    "birthday": "Birthdays",
     "overview": "Overview",
     "campaigns": "Campaigns",
     "notifications": "Notifications"

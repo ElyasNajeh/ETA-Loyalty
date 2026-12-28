@@ -11,7 +11,13 @@ from pydantic import (
     model_validator,
 )
 
-from app.features.loyalty.schema import MAX_RULE_POINTS, CustomerIdentity, LoyaltyCode
+from app.features.loyalty.model import ProgramType
+from app.features.loyalty.schema import (
+    MAX_RULE_POINTS,
+    CustomerIdentity,
+    LoyaltyCode,
+    PhoneLookup,
+)
 from app.features.rewards.schema import RewardResponse
 from app.shared.fields import ExactInteger, Search, StrictInput
 from app.shared.pagination import Page, PageSize, PaginatedResponse
@@ -19,14 +25,23 @@ from app.shared.pagination import Page, PageSize, PaginatedResponse
 
 class RedemptionLookup(StrictInput):
     loyalty_code: LoyaltyCode | None = None
+    phone: PhoneLookup | None = None
     search: Search | None = None
     page: Page = 1
     page_size: PageSize = 20
 
     @model_validator(mode="after")
     def validate_identifier(self) -> Self:
-        if bool(self.loyalty_code) == bool(self.search):
-            raise ValueError("Provide one loyalty code or customer search term.")
+        if (
+            sum(
+                value is not None
+                for value in (self.loyalty_code, self.phone, self.search)
+            )
+            != 1
+        ):
+            raise ValueError(
+                "Provide a card code, phone number, or customer search term."
+            )
         return self
 
 
@@ -60,6 +75,7 @@ class RewardEligibility(RewardResponse):
 
 
 class RedemptionPreview(BaseModel):
+    program_type: ProgramType = ProgramType.POINTS
     customer: CustomerIdentity
     branch_id: UUID
     points_balance: ExactInteger

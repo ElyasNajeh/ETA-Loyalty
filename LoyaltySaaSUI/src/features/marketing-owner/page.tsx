@@ -26,9 +26,10 @@ import {
   useMarketingReport,
   type Campaign,
 } from './api'
+import { BirthdaySettings } from './birthday'
 import { MarketingMetrics, ProviderPolicy } from './summary'
 
-const tabs = ['overview', 'campaigns', 'notifications'] as const
+const tabs = ['overview', 'campaigns', 'notifications', 'birthday'] as const
 const sorts = ['created_at', 'scheduled_at', 'title'] as const
 const notificationSort = ['updated_at'] as const
 
@@ -58,6 +59,8 @@ export function Component() {
             <Campaigns key={branch.selected} />
           ) : item === 'notifications' ? (
             <Notifications key={branch.selected} />
+          ) : item === 'birthday' ? (
+            <BirthdaySettings />
           ) : (
             <Overview key={branch.selected} />
           )

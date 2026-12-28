@@ -79,6 +79,9 @@ Application paths in the table are relative to `/api/v1`. Health and Apple Walle
 | `DELETE /public/customers/wallet-session/promotional-consent` | Customer proof | — | Proof customer and merchant | Live account, trusted origin and rate limit | `204` |
 | `GET /my/loyalty/settings` | Owner | — | Own merchant | Live owner / authorized history | `SettingsResponse` |
 | `PATCH /my/loyalty/settings` | Owner | — | Own merchant | Live owner / operational coverage | `SettingsResponse` |
+| `POST /my/loyalty/settings/program` | Owner | — | Own merchant | Operational coverage, matching settings version, all balances zero | `SettingsResponse` |
+| `GET /my/loyalty/products` | Owner / Employee | `loyalty.earn` | Own merchant, assigned branch for employees | Live account, employee coverage, covered branch for earning | `PaginatedResponse[ProductResponse]` |
+| `POST /my/loyalty/products`, `PUT /my/loyalty/products/{id}` | Owner | — | Own merchant | Operational coverage, active stamp program | `ProductResponse` |
 | `POST /my/loyalty/customer-lookup` | Owner / Employee | `loyalty.earn` | Own merchant | Live account / employee coverage | `CustomerIdentity` |
 | `POST /my/loyalty/earn/preview` | Owner / Employee | `loyalty.earn` | Own merchant / employee branch | Live account / employee coverage | `PreviewResponse` |
 | `POST /my/loyalty/transactions` | Owner / Employee | `loyalty.earn` | Own merchant / employee branch | Live account / employee coverage | `TransactionResponse` |
@@ -126,8 +129,12 @@ Application paths in the table are relative to `/api/v1`. Health and Apple Walle
 | `GET /public/wallet/capabilities` | Public | — | Public response | Public policy | `WalletCapabilities` |
 | `POST /public/customers/google-wallet/{slug}` | Customer proof | — | Customer + merchant proof + coverage | Flow eligibility | `GoogleSaveResponse` |
 | `GET /public/merchants/{slug}/wallet-assets/{kind}/{version}` | Public | — | Named public merchant asset | Public policy | `PNG` |
+| `GET /public/merchants/{slug}/program` | Public | — | Named active merchant, active covered branches | Public rate limit | `PublicProgram` |
+| `GET /public/merchants/{slug}/program/logo` | Public | — | Named active merchant branding | Public rate limit | `PNG` |
 | `GET /public/merchants/{slug}/rewards` | Public | — | Named public merchant asset | Public policy | `PaginatedResponse[PublicReward]` |
 | `GET /public/merchants/{slug}/rewards/images/{image_key}` | Public | — | Named public merchant asset | Public policy | `PNG` |
+| `GET /my/marketing/birthday` | Owner | — | Own merchant | Live owner / authorized settings read | `BirthdaySettings or null` |
+| `PUT /my/marketing/birthday` | Owner | — | Own merchant | Live owner / operational coverage / CSRF / rate limit | `BirthdaySettings` |
 | `GET /my/marketing/policy` | Owner | — | Own merchant | Live owner / authorized history | `MarketingPolicy` |
 | `GET /my/marketing/campaigns` | Owner | — | Own merchant | Live owner / authorized history | `PaginatedResponse[CampaignView]` |
 | `POST /my/marketing/campaigns` | Owner | — | Own merchant | Live owner / operational coverage | `CampaignDetail` |

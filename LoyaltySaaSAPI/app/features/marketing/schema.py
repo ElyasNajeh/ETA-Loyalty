@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
@@ -74,6 +74,24 @@ MinimumPoints = Annotated[
     BeforeValidator(parse_integer_string, json_schema_input_type=int | IntegerString),
     PlainSerializer(exact_integer, return_type=int | IntegerString, when_used="json"),
 ]
+
+
+class BirthdaySettings(StrictInput):
+    enabled: StrictBool
+    days_before: Annotated[int, Field(strict=True, ge=0, le=366)]
+    local_time: time
+    message_ar: Message
+    message_en: Message
+
+    @model_validator(mode="after")
+    def validate_time(self) -> Self:
+        if (
+            self.local_time.tzinfo is not None
+            or self.local_time.second
+            or self.local_time.microsecond
+        ):
+            raise ValueError("Use a local time with hour and minute.")
+        return self
 
 
 class AudienceFilters(StrictInput):
@@ -206,6 +224,7 @@ class WalletOperationCounts(BaseModel):
 
 
 class CampaignView(BaseModel):
+    birthday_occurrence: date | None = None
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID

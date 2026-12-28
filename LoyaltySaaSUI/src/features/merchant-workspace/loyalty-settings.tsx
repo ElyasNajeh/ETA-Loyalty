@@ -8,6 +8,7 @@ import { FormField } from '@/components/shared/form-field'
 import { LoadingButton } from '@/components/shared/loading-button'
 import { TextField } from '@/components/shared/text-field'
 import { UnsavedChanges } from '@/components/shared/unsaved-changes'
+import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/alert-dialog'
 import { FormFailure } from '@/features/auth/form-controls'
 import { QuerySection } from '@/features/subscriptions/list-ui'
@@ -23,6 +24,7 @@ import {
   useOwnerEntitlement,
   type Schema,
 } from './api'
+import { EligibleProducts } from './eligible-products'
 import { amountUnits, validPurchaseAmount, validRulePoints } from './loyalty-input'
 import { CoverageStatus, InvalidBranch } from './presentation'
 import { WorkspaceTabs } from './workspace-tabs'
@@ -130,12 +132,20 @@ export function Component() {
               ) : (
                 <QuerySection query={entitlement}>
                   {(coverage) => (
-                    <SettingsForm
-                      key={`${tab}/${branch.branchId ?? ''}`}
-                      tab={tab}
-                      settings={settings}
-                      readOnly={!hasCoverage(coverage.status)}
-                    />
+                    <>
+                      <SettingsForm
+                        key={`${tab}/${branch.branchId ?? ''}/${settings.program_type ?? 'POINTS'}`}
+                        tab={tab}
+                        settings={settings}
+                        readOnly={!hasCoverage(coverage.status)}
+                      />
+                      {tab === 'earning' && settings.program_type === 'STAMPS' && (
+                        <EligibleProducts
+                          key={branch.branchId}
+                          readOnly={!hasCoverage(coverage.status)}
+                        />
+                      )}
+                    </>
                   )}
                 </QuerySection>
               )
@@ -192,6 +202,7 @@ function SettingsForm({
   const { errors, dirtyFields, isDirty, isValid } = form.formState
   const [problem, setProblem] = useState<ApiError>()
   const [pending, setPending] = useState(false)
+  const [switching, setSwitching] = useState(false)
   const [crossBranch, setCrossBranch] = useState<boolean>()
   const [earningChange, setEarningChange] =
     useState<Schema['app__features__loyalty__schema__SettingsPatch']>()
@@ -200,6 +211,44 @@ function SettingsForm({
   const roundingId = useId()
   const purchase = values.earning_mode === 'PURCHASE_BASED'
   const manual = values.earning_mode === 'MANUAL'
+  const unit = settings.program_type ?? 'POINTS'
+  const nextUnit = unit === 'POINTS' ? 'STAMPS' : 'POINTS'
+
+  async function switchProgram() {
+    await lock(async () => {
+      setPending(true)
+      setProblem(undefined)
+      try {
+        const updated = await api.request<Schema['SettingsResponse']>(
+          '/my/loyalty/settings/program',
+          {
+            method: 'POST',
+            data: { program_type: nextUnit, expected_version: settings.version },
+          },
+        )
+        cache.setQueryData([...api.key, 'loyalty-settings'], updated)
+        for (const resource of [
+          'rewards',
+          'reward-preview',
+          'transactions',
+          'analytics',
+          'dashboard',
+          'customers',
+          'card-design',
+          'wallet',
+        ]) {
+          void cache.invalidateQueries({ queryKey: [...api.key, resource] })
+        }
+        form.reset(toDraft(updated))
+        toast.success(t('owner.loyaltySaved'))
+      } catch (cause) {
+        const issue = normalizeApiError(cause)
+        if (issue.kind !== 'cancelled') setProblem(issue)
+      } finally {
+        setPending(false)
+      }
+    })
+  }
 
   async function save(patch: Schema['app__features__loyalty__schema__SettingsPatch']) {
     await lock(async () => {
@@ -258,6 +307,18 @@ function SettingsForm({
     <section className="workspace-panel grid gap-4">
       <h2 className="text-lg font-semibold">{t(`owner.loyaltyTab.${tab}`)}</h2>
       {readOnly && <p role="status">{t('owner.readOnly')}</p>}
+      {tab === 'general' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3">
+          <p>{t('owner.activeUnit', { unit: t(`owner.unit.${unit}`) })}</p>
+          <Button
+            variant="outline"
+            disabled={readOnly || isDirty || pending}
+            onClick={() => setSwitching(true)}
+          >
+            {t('owner.switchUnit', { unit: t(`owner.unit.${nextUnit}`) })}
+          </Button>
+        </div>
+      )}
       <UnsavedChanges dirty={isDirty} pending={pending} watchSearch />
       <form className="grid gap-3" noValidate onSubmit={form.handleSubmit(submit)}>
         <fieldset disabled={readOnly || pending} className="grid min-w-0 gap-4">
@@ -323,7 +384,13 @@ function SettingsForm({
                 .map((name) => (
                   <TextField
                     key={name}
-                    label={t(`owner.rule.${name}`)}
+                    label={t(
+                      unit === 'STAMPS' && name === 'points_per_rule'
+                        ? 'owner.stampsPerRule'
+                        : unit === 'STAMPS' && name === 'maximum_points_per_transaction'
+                          ? 'owner.maximumStamps'
+                          : `owner.rule.${name}`,
+                    )}
                     field={form.register(name)}
                     error={errors[name]?.message}
                     required={name !== 'maximum_points_per_transaction'}
@@ -331,7 +398,7 @@ function SettingsForm({
                     dir="ltr"
                   />
                 ))}
-              <EarningExample values={values} language={api.language} />
+              <EarningExample values={values} language={api.language} unit={unit} />
             </div>
           )}
           {tab === 'crossBranch' && (
@@ -365,6 +432,17 @@ function SettingsForm({
         </LoadingButton>
       </form>
       <ConfirmDialog
+        open={switching}
+        title={t('owner.switchUnit', { unit: t(`owner.unit.${nextUnit}`) })}
+        description={t('owner.switchUnitHelp')}
+        confirmLabel={t('owner.confirm')}
+        onCancel={() => setSwitching(false)}
+        onConfirm={() => {
+          setSwitching(false)
+          void switchProgram()
+        }}
+      />
+      <ConfirmDialog
         open={earningChange !== undefined}
         title={t('owner.rule.earning_mode')}
         description={t('owner.earningChangeHelp')}
@@ -395,8 +473,10 @@ function SettingsForm({
 function EarningExample({
   values,
   language,
+  unit,
 }: {
   values: Partial<Draft>
+  unit: Schema['ProgramType']
   language: ReturnType<typeof useOwnerApi>['language']
 }) {
   const { t } = useTranslation()
@@ -419,13 +499,15 @@ function EarningExample({
   return (
     <p className="rounded-md bg-muted px-3 py-2 text-sm sm:col-span-2">
       {t(
-        quantity
-          ? 'owner.quantityExample'
-          : manual
-            ? 'owner.manualExample'
-            : purchase
-              ? 'owner.purchaseExample'
-              : 'owner.visitExample',
+        unit === 'STAMPS'
+          ? 'owner.stampExample'
+          : quantity
+            ? 'owner.quantityExample'
+            : manual
+              ? 'owner.manualExample'
+              : purchase
+                ? 'owner.purchaseExample'
+                : 'owner.visitExample',
         {
           amount: formatCurrency(amount, data.currency, language),
           points: formatInteger(awarded, language),

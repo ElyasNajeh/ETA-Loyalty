@@ -18,7 +18,7 @@ from app.core.config import API_V1_PREFIX, settings
 from app.features.branches.model import Branch
 from app.features.customers.model import Customer
 from app.features.customers.proof import resolve_customer_proof
-from app.features.loyalty.model import LoyaltySettings
+from app.features.loyalty.model import LoyaltySettings, ProgramType
 from app.features.merchants.model import Merchant
 from app.features.wallet.google import (
     AMBIGUOUS_ERRORS,
@@ -26,6 +26,7 @@ from app.features.wallet.google import (
     GoogleWallet,
     localized_string,
     review_status,
+    class_review_failure,
 )
 from app.features.wallet.identities import ensure_google_class
 from app.features.wallet.model import (
@@ -97,8 +98,13 @@ def class_content(
         else ("strip", design.strip_image_path)
     )
     appearance = custom or design
+    earning_label = (
+        "Earning stamps"
+        if program.program_type == ProgramType.STAMPS
+        else "Earning points"
+    )
     details = [
-        {"id": "earning", "header": "Earning points", "body": earning_rules(program)}
+        {"id": "earning", "header": earning_label, "body": earning_rules(program)}
     ]
     if merchant.description:
         about = {"id": "about", "header": "About"}
@@ -143,7 +149,11 @@ def class_content(
 
 
 def object_content(
-    identity: GoogleObject, program: GoogleClass, customer: Customer, active: bool
+    identity: GoogleObject,
+    program: GoogleClass,
+    customer: Customer,
+    active: bool,
+    unit: ProgramType = ProgramType.POINTS,
 ) -> dict:
     return {
         "id": identity.object_id,
@@ -152,7 +162,12 @@ def object_content(
         "accountName": customer.full_name,
         "barcode": {"type": "QR_CODE", "value": customer.loyalty_code},
         "loyaltyPoints": {
-            "label": "Points",
+            "label": "Stamps" if unit == ProgramType.STAMPS else "Points",
+            **(
+                {"localizedLabel": localized_string("Stamps", "الأختام")}
+                if unit == ProgramType.STAMPS
+                else {}
+            ),
             "balance": {"string": str(customer.points_balance)},
         },
     }
@@ -217,7 +232,7 @@ async def _snapshot(
             subscribed,
             subscribed and merchant.is_active,
         )
-    identity, program, customer, merchant_active, subscribed = (
+    identity, program, customer, merchant_active, subscribed, unit = (
         await db.execute(
             select(
                 GoogleObject,
@@ -225,6 +240,7 @@ async def _snapshot(
                 Customer,
                 Merchant.is_active,
                 _customer_coverage(),
+                LoyaltySettings.program_type,
             )
             .join(GoogleClass, GoogleClass.id == GoogleObject.class_ref)
             .join(
@@ -233,13 +249,16 @@ async def _snapshot(
                 & (Customer.merchant_id == GoogleObject.merchant_id),
             )
             .join(Merchant, Merchant.id == GoogleObject.merchant_id)
+            .join(
+                LoyaltySettings, LoyaltySettings.merchant_id == GoogleObject.merchant_id
+            )
             .where(GoogleObject.id == target)
         )
     ).one()
     return (
         identity,
         object_content(
-            identity, program, customer, merchant_active and customer.is_active
+            identity, program, customer, merchant_active and customer.is_active, unit
         ),
         program.id,
         subscribed,
@@ -282,6 +301,7 @@ async def sync_resource(
     *,
     issuing: bool = False,
 ) -> SyncResult:
+    stage = "class_sync" if model is GoogleClass else "object_sync"
     key = google_resource_key(target)
     try:
         async with redis.lock(key, timeout=120, blocking_timeout=2):
@@ -377,10 +397,16 @@ async def sync_resource(
             if latest is None:
                 raise GoogleError("GOOGLE_NEWER_REVISION", retry_after=0)
             return SyncResult(desired["id"], review, class_target)
+    except GoogleError as exc:
+        if exc.stage is None:
+            exc.stage = stage
+        raise
     except LockError:
-        raise GoogleError("GOOGLE_RESOURCE_BUSY", retry_after=2) from None
+        raise GoogleError("GOOGLE_RESOURCE_BUSY", retry_after=2, stage=stage) from None
     except RedisError:
-        raise GoogleError("GOOGLE_COORDINATION_UNAVAILABLE", retry_after=15) from None
+        raise GoogleError(
+            "GOOGLE_COORDINATION_UNAVAILABLE", retry_after=15, stage=stage
+        ) from None
 
 
 def google_resource_key(target: UUID) -> str:
@@ -431,7 +457,7 @@ async def issue(
         db, client, redis, GoogleClass, class_target, issuing=True
     )
     if program.review != "APPROVED":
-        raise GoogleError("GOOGLE_CLASS_REVIEW_REQUIRED", status=409)
+        raise class_review_failure(program.review)
     async with db.begin():
         if await _proof(db, slug, proof) != (merchant, customer):
             raise HTTPException(401, _INVALID_PROOF)

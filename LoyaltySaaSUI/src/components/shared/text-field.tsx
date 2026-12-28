@@ -13,6 +13,8 @@ export function TextField({
   autoComplete,
   inputMode,
   max,
+  min,
+  description,
   dir = 'auto',
 }: {
   label: string
@@ -25,6 +27,8 @@ export function TextField({
   autoComplete?: string
   inputMode?: 'tel' | 'decimal' | 'email' | 'numeric'
   max?: string
+  min?: string
+  description?: string
   dir?: 'auto' | 'ltr'
 }) {
   const id = useId()
@@ -37,14 +41,26 @@ export function TextField({
     autoComplete,
     inputMode,
     'aria-invalid': Boolean(error) || undefined,
-    'aria-describedby': error ? `${id}-error` : undefined,
+    'aria-describedby':
+      [description && `${id}-help`, error && `${id}-error`].filter(Boolean).join(' ') || undefined,
   }
   return (
     <FormField id={id} label={label} required={required} error={error} reserveErrorSpace>
       {multiline ? (
         <textarea {...props} rows={3} className="auth-input py-2.5" />
       ) : (
-        <input {...props} type={type} max={max} className="auth-input" />
+        <input
+          {...props}
+          type={type}
+          min={min}
+          max={max}
+          className={type === 'date' ? 'auth-input min-w-0 max-w-full' : 'auth-input'}
+        />
+      )}
+      {description && (
+        <p id={`${id}-help`} className="text-sm text-muted-foreground">
+          {description}
+        </p>
       )}
     </FormField>
   )

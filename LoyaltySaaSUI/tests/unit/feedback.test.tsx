@@ -96,6 +96,7 @@ test('route error fallback renders translated guidance instead of internal detai
       loader: () => {
         throw new Error('private diagnostic details')
       },
+      Component: () => null,
       ErrorBoundary: RouteError,
       HydrateFallback: () => null,
     },

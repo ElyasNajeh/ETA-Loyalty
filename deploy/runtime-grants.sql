@@ -33,4 +33,6 @@ GRANT SELECT, INSERT, UPDATE ON branch_card_designs TO :"runtime_role";
 GRANT SELECT, INSERT ON customer_marketing_consent TO :"runtime_role";
 GRANT UPDATE (withdrawn_at) ON customer_marketing_consent TO :"runtime_role";
 
+GRANT SELECT, INSERT, UPDATE ON loyalty_products, marketing_birthday_schedules TO :"runtime_role";
+
 COMMIT;

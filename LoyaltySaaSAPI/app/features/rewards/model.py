@@ -19,6 +19,7 @@ from sqlalchemy.dialects.postgresql import ENUM
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.database import Base
+from app.features.loyalty.model import ProgramType, program_type_column
 from app.shared.bilingual import translation_constraint
 
 
@@ -77,6 +78,9 @@ class Reward(Base):
         ENUM(RewardType, name="reward_type")
     )
     image_path: Mapped[str | None] = mapped_column(String(36))
+    program_type: Mapped[ProgramType] = mapped_column(
+        program_type_column, server_default="POINTS"
+    )
     points_required: Mapped[int] = mapped_column(BigInteger)
     reward_value: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
     currency: Mapped[str | None] = mapped_column(String(3))

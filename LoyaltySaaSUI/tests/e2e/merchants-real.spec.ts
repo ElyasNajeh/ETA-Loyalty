@@ -250,7 +250,7 @@ test('real merchant birthday drafts and employee permission boundaries through t
   baseURL,
 }) => {
   const origin = baseURL ?? 'http://localhost:5173'
-  await signIn(page, 'authfixture-active-owner')
+  await signIn(page, 'authfixture-birthday-owner')
   const branchResponse = await page.request.get('/api/v1/my/branches')
   expect(branchResponse.status()).toBe(200)
   const branch = (await branchResponse.json()).items[0]
@@ -298,7 +298,7 @@ test('real merchant birthday drafts and employee permission boundaries through t
   })
   try {
     const employee = await context.newPage()
-    await signIn(employee, 'authfixture-active-employee')
+    await signIn(employee, 'authfixture-birthday-employee')
     await expect(
       employee.getByRole('main').getByText('Fixture branch', { exact: true }),
     ).toBeVisible()

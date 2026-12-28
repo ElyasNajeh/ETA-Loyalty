@@ -1,8 +1,21 @@
+from uuid import UUID
+
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal, localcontext
 
 from fastapi import HTTPException
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.features.loyalty.model import EarningMode, LoyaltySettings, RoundingMode
+from app.core.errors import APIError
+
+from app.features.loyalty.model import (
+    EarningMode,
+    EligibleProduct,
+    LoyaltySettings,
+    ProgramType,
+    RoundingMode,
+)
+from app.features.loyalty.schema import MAX_RULE_POINTS, PreviewInput, PurchasedProduct
 
 _ROUNDING = {
     RoundingMode.FLOOR: ROUND_FLOOR,
@@ -52,3 +65,55 @@ def calculate_points(
     if settings.maximum_points_per_transaction is not None:
         points = min(points, settings.maximum_points_per_transaction)
     return points
+
+
+async def resolve_purchase(
+    db: AsyncSession, settings: LoyaltySettings, branch_id: UUID, data: PreviewInput
+) -> tuple[int | None, list[PurchasedProduct]]:
+    use_products = (
+        settings.program_type == ProgramType.STAMPS
+        and settings.earning_mode == EarningMode.QUANTITY_BASED
+    )
+    if not use_products:
+        if data.products:
+            raise HTTPException(
+                422, "Products apply only to quantity-based stamp earning."
+            )
+        return data.purchase_quantity, []
+    if not data.products or data.purchase_quantity is not None:
+        raise HTTPException(
+            422, "Select eligible products and enter their purchased quantities."
+        )
+    ids = {line.product_id for line in data.products}
+    quantity = sum(line.quantity for line in data.products)
+    if len(ids) != len(data.products) or quantity > MAX_RULE_POINTS:
+        raise HTTPException(
+            422, "Choose each product once and use a supported total quantity."
+        )
+    rows = await db.scalars(
+        select(EligibleProduct).where(
+            EligibleProduct.merchant_id == settings.merchant_id,
+            EligibleProduct.id.in_(ids),
+            EligibleProduct.is_active.is_(True),
+            or_(
+                EligibleProduct.branch_id.is_(None),
+                EligibleProduct.branch_id == branch_id,
+            ),
+        )
+    )
+    products = {row.id: row for row in rows}
+    if len(products) != len(ids):
+        raise APIError(
+            422,
+            "LOYALTY_PRODUCT_UNAVAILABLE",
+            "A selected product is unavailable for this branch.",
+        )
+    return quantity, [
+        PurchasedProduct(
+            name=products[line.product_id].name,
+            name_ar=products[line.product_id].name_ar,
+            name_en=products[line.product_id].name_en,
+            **line.model_dump(),
+        )
+        for line in data.products
+    ]

@@ -69,6 +69,30 @@ test('Wallet rewards page uses server pagination and retains legacy names and po
   const requests: string[] = []
   writePreferences({ ...defaults, language: 'en' })
   server.use(
+    http.get(`${base}/merchants/cedar-market/program`, () =>
+      HttpResponse.json({
+        name: 'Cedar Market',
+        has_logo: false,
+        program_type: 'POINTS',
+        currency: 'ILS',
+        earning_mode: 'VISIT_BASED',
+        points_per_rule: 2,
+        purchase_amount_per_rule: '10.00',
+        minimum_purchase_amount: '0.00',
+        maximum_points_per_transaction: null,
+        allow_cross_branch_redemption: false,
+        branches: {
+          items: [
+            {
+              name: 'Central Shop',
+              address: 'Market Street',
+              working_hours: { mon: [{ opens: '17:00', closes: '01:00' }] },
+            },
+          ],
+          total_pages: 1,
+        },
+      }),
+    ),
     http.get(`${base}/merchants/cedar-market/rewards`, ({ request }) => {
       const page = new URL(request.url).searchParams.get('page') ?? '1'
       requests.push(page)
@@ -98,6 +122,8 @@ test('Wallet rewards page uses server pagination and retains legacy names and po
   )
   expect(await screen.findByRole('heading', { name: 'Legacy reward' })).toBeVisible()
   expect(screen.getByText('In-store gift')).toBeVisible()
+  expect(await screen.findByRole('heading', { name: 'Cedar Market' })).toBeVisible()
+  expect(screen.getByText('17:00–01:00 (next day)')).toBeVisible()
   expect(screen.getByText('Points required: 9,007,199,254,740,993')).toBeVisible()
   await userEvent.click(screen.getByRole('button', { name: 'Next' }))
   expect(await screen.findByText('There are no available rewards.')).toBeVisible()
@@ -126,6 +152,7 @@ test('an Android device gets the Google badge by default and can correct the pla
     .spyOn(window.navigator, 'userAgent', 'get')
     .mockReturnValue('Mozilla/5.0 (Linux; Android 15)')
   writePreferences({ ...defaults, language: 'en' })
+  let requests = 0
   server.use(
     http.get(`${base}/customers/wallet-session`, () =>
       HttpResponse.json({
@@ -140,7 +167,10 @@ test('an Android device gets the Google badge by default and can correct the pla
       HttpResponse.json({ apple_available: true, google_available: true }),
     ),
     http.post(`${base}/customers/google-wallet/cedar-market`, () =>
-      HttpResponse.json(problem('GOOGLE_CLASS_REVIEW_REQUIRED'), { status: 409 }),
+      HttpResponse.json(
+        problem(++requests === 1 ? 'GOOGLE_CLASS_REVIEW_REQUIRED' : 'GOOGLE_CLASS_REJECTED'),
+        { status: 409 },
+      ),
     ),
   )
   try {
@@ -156,6 +186,11 @@ test('an Android device gets the Google badge by default and can correct the pla
     expect(screen.queryByRole('button', { name: 'Add to Apple Wallet' })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Add to Google Wallet' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('still being prepared')
+    await user.click(screen.getByRole('button', { name: 'Add to Google Wallet' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This card is currently unavailable in Google Wallet.',
+    )
+    expect(screen.getByRole('alert')).not.toHaveTextContent('GOOGLE_CLASS_REJECTED')
     await user.selectOptions(platform, 'apple')
     expect(screen.queryByRole('alert')).toBeNull()
     expect(
@@ -307,3 +342,72 @@ test('enrollment retains the customer draft after invalid input and keeps the ca
     },
   ])
 }, 20_000)
+
+test('stamp wallet displays the full balance and bounds reward grids for large thresholds', async () => {
+  writePreferences({ ...defaults, language: 'en' })
+  server.use(
+    http.get(`${base}/customers/wallet-session`, () =>
+      HttpResponse.json({
+        merchant_slug: 'cedar-market',
+        merchant_name: 'Cedar Market',
+        program_type: 'STAMPS',
+        points: '13',
+        promotional_consent: false,
+        qr_code_data_uri: 'data:image/png;base64,AA==',
+      }),
+    ),
+    http.get(`${base}/wallet/capabilities`, () =>
+      HttpResponse.json({ apple_available: false, google_available: false }),
+    ),
+    http.get(`${base}/customers/wallet-session/rewards`, () =>
+      HttpResponse.json({
+        program_type: 'STAMPS',
+        redeemable_balance: 13,
+        rewards: {
+          items: [
+            {
+              id: 'small',
+              name: 'Coffee',
+              program_type: 'STAMPS',
+              points_required: 10,
+              remaining_points: 0,
+              eligible: true,
+            },
+            {
+              id: 'large',
+              name: 'Catering',
+              program_type: 'STAMPS',
+              points_required: '9007199254740993',
+              remaining_points: '9007199254740980',
+              eligible: false,
+            },
+          ],
+          total: 2,
+          total_pages: 1,
+          page: 1,
+          page_size: 20,
+        },
+      }),
+    ),
+  )
+  render(
+    <AppProviders locale={createI18n('en')}>
+      <RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/wallet'] })} />
+    </AppProviders>,
+  )
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Continue to your card' }))
+  expect(await screen.findByText('Stamp balance: 13')).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Loyalty program' })).toHaveAttribute(
+    'href',
+    '/rewards/cedar-market',
+  )
+  await user.click(screen.getByRole('button', { name: 'Available rewards' }))
+  expect(await screen.findByText('13 stamps collected · reward at 10')).toBeVisible()
+  expect(screen.getByText('3 stamps would remain after redemption.')).toBeVisible()
+  expect(
+    screen.getByRole('progressbar', {
+      name: '13 stamps collected · reward at 9,007,199,254,740,993',
+    }),
+  ).toBeVisible()
+})

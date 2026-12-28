@@ -3,6 +3,8 @@ from decimal import Decimal
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
+from app.features.loyalty.model import ProgramType
+
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
 from app.features.analytics.period import DateFilters, Grain, Period, Preset
@@ -157,6 +159,7 @@ class Purchases(BaseModel):
 
 
 class Activity(BaseModel):
+    program_type: ProgramType = ProgramType.POINTS
     visits: Change
     earned_points: Change
     redeemed_points: Change
@@ -167,6 +170,7 @@ class Activity(BaseModel):
 
 
 class RecentActivity(BaseModel):
+    program_type: ProgramType | None = None
     id: UUID
     at: datetime
     kind: str
@@ -203,6 +207,7 @@ class MerchantDashboardTransaction(BaseModel):
     branch_name_en: str | None
     transaction_type: TransactionType
     points_delta: ExactInteger
+    program_type: ProgramType = ProgramType.POINTS
     created_at: datetime
 
 
@@ -218,6 +223,7 @@ class MerchantDashboardBranch(BaseModel):
 
 
 class MerchantDashboard(BaseModel):
+    program_type: ProgramType = ProgramType.POINTS
     period: Period
     total_customers: int
     new_customers: int

@@ -46,7 +46,7 @@ async def seed():
             user(name, SUPER_ADMIN_ROLE)
         user("disabled", SUPER_ADMIN_ROLE, active=False)
         await db.flush()
-        for name in ("active", "expired", "disabled-merchant", "disabled-branch", "uncovered"):
+        for name in ("active", "expired", "disabled-merchant", "disabled-branch", "uncovered", "quick-service", "birthday", "stamps"):
             merchant = Merchant(name=f"Fixture {name}", slug=f"authfixture-{name}", business_type="Retail",
                                 is_active=name != "disabled-merchant")
             db.add(merchant)

@@ -105,12 +105,12 @@ function Overview({ data, branchId }: { data: Dashboard; branchId?: string }) {
               icon: UserRoundPlus,
             },
             {
-              label: t('owner.earned'),
+              label: t(data.program_type === 'STAMPS' ? 'owner.earnedStamps' : 'owner.earned'),
               value: formatInteger(data.earned_points, language),
               icon: Coins,
             },
             {
-              label: t('owner.redeemed'),
+              label: t(data.program_type === 'STAMPS' ? 'owner.redeemedStamps' : 'owner.redeemed'),
               value: formatInteger(data.redeemed_points, language),
               icon: Gift,
             },
@@ -126,7 +126,10 @@ function Overview({ data, branchId }: { data: Dashboard; branchId?: string }) {
             },
           ]}
         />
-        <p className="text-xs text-muted-foreground">{t('owner.metricScope')}</p>
+        <p className="text-xs text-muted-foreground">
+          {t('owner.metricScope')}{' '}
+          {t('owner.summaryUnit', { unit: t(`owner.unit.${data.program_type ?? 'POINTS'}`) })}
+        </p>
       </Panel>
       <Panel title={t('owner.quickActions')}>
         <OperationActions branchId={branchId} operational={Boolean(operational)} />
@@ -134,7 +137,7 @@ function Overview({ data, branchId }: { data: Dashboard; branchId?: string }) {
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Panel title={t('owner.activity')}>
           <Suspense fallback={<AsyncContent state="loading" />}>
-            <Trend series={data.charts} />
+            <Trend series={data.charts} unit={data.program_type} />
           </Suspense>
         </Panel>
         <Panel title={t('owner.subscriptionAlerts')}>
@@ -178,7 +181,8 @@ function Overview({ data, branchId }: { data: Dashboard; branchId?: string }) {
               >
                 <bdi className="wrap-anywhere font-semibold">{row.customer_name}</bdi>
                 <bdi className="text-end font-semibold tabular-nums sm:col-start-3">
-                  {formatInteger(row.points_delta, language)}
+                  {formatInteger(row.points_delta, language)}{' '}
+                  {t(`owner.unit.${row.program_type ?? 'POINTS'}`)}
                 </bdi>
                 <bdi className="wrap-anywhere text-muted-foreground sm:row-start-1 sm:col-start-2">
                   {branchName(row, language)}

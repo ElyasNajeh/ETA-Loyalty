@@ -10,7 +10,7 @@ from app.core.logging import log_event
 from app.features.audit.service import record
 from app.features.auth.dependency import UserSession
 from app.features.authorization.staff import lock_owner_merchant
-from app.features.loyalty.model import LoyaltyTransaction
+from app.features.loyalty.model import LoyaltySettings, LoyaltyTransaction, ProgramType
 from app.features.loyalty.service import get_settings
 from app.features.rewards.model import Reward
 from app.features.rewards.schema import (
@@ -38,10 +38,13 @@ async def scoped_reward(
     active_only: bool = False,
     lock: bool = False,
     update_lock: bool = False,
+    program_type: ProgramType | None = None,
 ) -> Reward:
     query = select(Reward).where(
         Reward.merchant_id == merchant_id, Reward.id == reward_id
     )
+    if program_type is not None:
+        query = query.where(Reward.program_type == program_type)
     if active_only:
         query = query.where(Reward.is_active.is_(True))
     if lock or update_lock:
@@ -55,7 +58,14 @@ async def scoped_reward(
 async def list_rewards(
     db: AsyncSession, merchant_id: UUID, filters: RewardFilters
 ) -> PaginatedResponse[RewardResponse]:
-    query = select(Reward).where(Reward.merchant_id == merchant_id)
+    current = (
+        select(LoyaltySettings.program_type)
+        .where(LoyaltySettings.merchant_id == merchant_id)
+        .scalar_subquery()
+    )
+    query = select(Reward).where(
+        Reward.merchant_id == merchant_id, Reward.program_type == current
+    )
     if filters.is_active is not None:
         query = query.where(Reward.is_active.is_(filters.is_active))
     if filters.reward_type is not None:
@@ -109,14 +119,19 @@ async def create_reward(
 ) -> RewardResponse:
     async with db.begin():
         await lock_owner_merchant(db, merchant_id, actor.claims)
-        currency = None
-        if data.reward_type in MONETARY_TYPES:
-            currency = (await get_settings(db, merchant_id, lock=True)).currency
+        settings = await get_settings(db, merchant_id, lock=True)
+        currency = settings.currency if data.reward_type in MONETARY_TYPES else None
         values = bilingual_values(
             data.model_dump(), required=("name",), optional=("description",)
         )
         reward = await crud.create(
-            db, Reward(merchant_id=merchant_id, currency=currency, **values)
+            db,
+            Reward(
+                merchant_id=merchant_id,
+                program_type=settings.program_type,
+                currency=currency,
+                **values,
+            ),
         )
         audit_reward(
             db, actor, merchant_id, "created", reward.id, new=_audit_values(reward)

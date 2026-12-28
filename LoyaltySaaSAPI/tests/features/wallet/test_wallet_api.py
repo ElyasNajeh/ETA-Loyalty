@@ -979,3 +979,81 @@ async def test_branch_branding_updates_only_matching_signed_apple_passes(
                 )
             ).all()
         assert serials == [original["serialNumber"]]
+
+
+async def test_stamp_branch_art_and_public_program_preserve_wallet_identity(
+    wallet_browser, make_tenant, make_user, login
+):
+    tenant = await make_tenant("Stamp Bakery")
+    merchant, branches = tenant
+    member_branch = branches[0]
+    await make_user("stamp-owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
+    design = f"{API}/my/branches/{member_branch.id}/card-design"
+    async with (
+        wallet_browser() as owner,
+        wallet_browser() as customer,
+        wallet_browser() as public,
+    ):
+        assert (await login(owner, "stamp-owner")).is_success
+        await enroll(customer, member_branch)
+        previous, _ = package(await issue(customer, merchant))
+        settings_path = f"{API}/my/loyalty/settings"
+        version = (await owner.get(settings_path)).json()["version"]
+        result = await owner.post(
+            f"{settings_path}/program",
+            json={"program_type": "STAMPS", "expected_version": version},
+        )
+        assert result.is_success, result.text
+        reward = await owner.post(
+            f"{API}/my/rewards",
+            json={
+                "name_en": "Free bread",
+                "name_ar": "خبز مجاني",
+                "points_required": 10,
+                "reward_type": "FREE_ITEM",
+            },
+        )
+        assert reward.status_code == 201, reward.text
+
+        style = {
+            "icons": ["croissant", "stamp"],
+            "earned_color": "#1E3A5F",
+            "unearned_color": "#64748B",
+        }
+        original = image_file()
+        saved = await owner.put(
+            design,
+            data={"data": json.dumps({"stamp_style": style})},
+            files={"stamp": original["file"]},
+        )
+        assert saved.is_success, saved.text
+        assert (
+            saved.json()["stamp_style"] == style
+            and saved.json()["stamp_threshold"] == 10
+        )
+        assert saved.json()["has_stamp_image"] is True
+        assert (await owner.get(f"{design}/images/stamp")).headers[
+            "content-type"
+        ] == "image/png"
+        proof_art = f"{API}/public/customers/wallet-session/design/stamp"
+        assert (await public.get(proof_art)).status_code == 401
+        assert (await customer.get(proof_art)).is_success
+        session = (await customer.get(f"{API}/public/customers/wallet-session")).json()
+        assert session["appearance"]["stamp_style"] == style
+        assert session["program_type"] == "STAMPS"
+
+        assert (
+            await owner.put(f"{API}/my/merchant/logo", files=image_file("green"))
+        ).is_success
+        page = f"{API}/public/merchants/{merchant.slug}/program"
+        result = await public.get(page, params={"page_size": 1})
+        assert result.is_success, result.text
+        info = result.json()
+        assert info["name"] == merchant.name and info["program_type"] == "STAMPS"
+        assert info["has_logo"] is True
+        assert (await public.get(f"{page}/logo")).headers["content-type"] == "image/png"
+        assert len(info["branches"]["items"]) == 1
+        assert "registration_code" not in info["branches"]["items"][0]
+        updated, _ = package(await issue(customer, merchant))
+        assert previous["serialNumber"] == updated["serialNumber"]
+        assert updated["storeCard"]["headerFields"][0]["label"] == "wallet.stamps"

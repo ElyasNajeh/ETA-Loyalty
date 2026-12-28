@@ -22,7 +22,7 @@ from app.features.authorization.registry import (
     RoleName,
 )
 from app.features.authorization.staff import lock_staff_scope, staff_scope
-from app.features.loyalty import history, service
+from app.features.loyalty import history, products, service
 from app.features.loyalty.schema import (
     CustomerIdentity,
     CustomerLookup,
@@ -30,6 +30,10 @@ from app.features.loyalty.schema import (
     LoyaltyStatistics,
     PreviewInput,
     PreviewResponse,
+    ProgramSwitch,
+    ProductFilters,
+    ProductInput,
+    ProductResponse,
     ReversalInput,
     SettingsPatch,
     SettingsResponse,
@@ -78,14 +82,48 @@ async def update_settings(
     return await service.change_settings(db, owner, data)
 
 
+@staff_router.post("/settings/program", dependencies=WRITE)
+async def switch_program(
+    data: ProgramSwitch,
+    owner: MerchantOwner,
+    db: DB,
+    redis: Cache,
+) -> SettingsResponse:
+    await limit_request(redis, "loyalty_settings", str(owner.profile.id), 30)
+    return await service.switch_program(db, owner, data)
+
+
+@staff_router.get("/products")
+async def eligible_products(
+    filters: Annotated[ProductFilters, Query()], actor: ActiveUser, db: DB
+) -> PaginatedResponse[ProductResponse]:
+    return await products.catalog(db, staff_scope(actor, LOYALTY_EARN), filters)
+
+
+@staff_router.post("/products", status_code=201, dependencies=WRITE)
+async def create_product(
+    data: ProductInput, owner: MerchantOwner, db: DB
+) -> ProductResponse:
+    return await products.save_product(db, owner, merchant_scope(owner), data)
+
+
+@staff_router.put("/products/{product_id}", dependencies=WRITE)
+async def replace_product(
+    product_id: UUID, data: ProductInput, owner: MerchantOwner, db: DB
+) -> ProductResponse:
+    return await products.save_product(
+        db, owner, merchant_scope(owner), data, product_id
+    )
+
+
 @staff_router.post("/customer-lookup", dependencies=WRITE)
 async def lookup_customer(
     data: CustomerLookup, actor: ActiveUser, db: DB, redis: Cache
 ) -> CustomerIdentity:
-    """Identify an active merchant customer using an opaque loyalty code."""
+    """Identify an active merchant customer using a card code or an exact phone number."""
     scope = staff_scope(actor, LOYALTY_EARN)
     await limit_request(redis, "loyalty_lookup", str(scope.user_id), 60)
-    return await service.lookup(db, scope, data.loyalty_code)
+    return await service.lookup(db, scope, data.loyalty_code, phone=data.phone)
 
 
 @staff_router.post("/earn/preview", dependencies=WRITE)

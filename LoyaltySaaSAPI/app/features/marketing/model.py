@@ -1,13 +1,15 @@
-from datetime import datetime
+from datetime import date, datetime, time
 from enum import StrEnum
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    Time,
     String,
     Text,
     UniqueConstraint,
@@ -125,6 +127,7 @@ class Campaign(Base):
         ENUM(TargetType, name="marketing_target_type")
     )
     target_branch_id: Mapped[UUID | None]
+    birthday_occurrence: Mapped[date | None] = mapped_column(Date)
     status: Mapped[CampaignStatus] = mapped_column(
         ENUM(CampaignStatus, name="marketing_campaign_status"), server_default="DRAFT"
     )
@@ -169,6 +172,14 @@ class CampaignRecipient(Base):
         ),
         Index("ix_marketing_recipient_customer", "merchant_id", "customer_id"),
         Index(
+            "uq_marketing_recipient_birthday",
+            "merchant_id",
+            "customer_id",
+            "birthday_occurrence",
+            unique=True,
+            postgresql_where=text("birthday_occurrence IS NOT NULL"),
+        ),
+        Index(
             "ix_marketing_recipient_due",
             "next_attempt_at",
             "campaign_id",
@@ -180,6 +191,7 @@ class CampaignRecipient(Base):
     campaign_id: Mapped[UUID] = mapped_column(primary_key=True)
     customer_id: Mapped[UUID] = mapped_column(primary_key=True)
     merchant_id: Mapped[UUID]
+    birthday_occurrence: Mapped[date | None] = mapped_column(Date)
     google_status: Mapped[RecipientStatus | None] = mapped_column(
         ENUM(RecipientStatus, name="marketing_recipient_status")
     )
@@ -195,3 +207,29 @@ class CampaignRecipient(Base):
         server_default=func.now(),
         onupdate=func.statement_timestamp(),
     )
+
+
+class BirthdaySchedule(Base):
+    __tablename__ = "marketing_birthday_schedules"
+    __table_args__ = (
+        CheckConstraint(
+            "days_before BETWEEN 0 AND 366", name="ck_birthday_days_before"
+        ),
+        Index(
+            "ix_birthday_schedule_due",
+            "next_run_at",
+            "merchant_id",
+            postgresql_where=text("enabled"),
+        ),
+    )
+
+    merchant_id: Mapped[UUID] = mapped_column(
+        ForeignKey("merchants.id", ondelete="RESTRICT"), primary_key=True
+    )
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    enabled: Mapped[bool]
+    days_before: Mapped[int]
+    local_time: Mapped[time] = mapped_column(Time)
+    message_ar: Mapped[str] = mapped_column(Text)
+    message_en: Mapped[str] = mapped_column(Text)
+    next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

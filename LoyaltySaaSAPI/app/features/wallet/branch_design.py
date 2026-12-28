@@ -15,12 +15,15 @@ from app.features.auth.dependency import UserSession
 from app.features.authorization.staff import lock_owner_merchant
 from app.features.branches.service import branch_for_merchant
 from app.features.merchants.model import Merchant
+from app.features.loyalty.model import ProgramType, LoyaltySettings
+from app.features.rewards.model import Reward
 from app.features.subscriptions.access import require_coverage
 from app.features.wallet.google_service import _enqueue
 from app.features.wallet.identities import ensure_google_class
 from app.features.wallet.model import (
     BRANCH_LOGOS,
     BRANCH_STRIPS,
+    BRANCH_STAMPS,
     BranchCardDesign,
     CardDesign,
     GoogleClass,
@@ -34,7 +37,11 @@ from app.features.wallet.service import STRIPS, _read_asset
 from app.shared.bilingual import bilingual_values
 from app.shared.images import normalize_upload, remove_image, write_image
 
-_ASSETS = {"logo_path": BRANCH_LOGOS, "strip_image_path": BRANCH_STRIPS}
+_ASSETS = {
+    "logo_path": BRANCH_LOGOS,
+    "strip_image_path": BRANCH_STRIPS,
+    "stamp_image_path": BRANCH_STAMPS,
+}
 
 _QUEUE_APPLE = text("""
 WITH revision AS MATERIALIZED (SELECT wallet_next_update_tag() AS tag), affected AS (
@@ -90,7 +97,10 @@ async def effective_design(
 
 
 def _response(
-    merchant: Merchant, design: CardDesign, custom: BranchCardDesign | None
+    merchant: Merchant,
+    design: CardDesign,
+    custom: BranchCardDesign | None,
+    progress: tuple[ProgramType, int | None],
 ) -> BranchDesignResponse:
     base = DesignResponse.from_design(custom or design)
     return BranchDesignResponse(
@@ -102,23 +112,52 @@ def _response(
         ),
         has_custom_logo=bool(custom and custom.logo_path),
         has_custom_strip=bool(custom and custom.strip_image_path),
+        has_stamp_image=bool(custom and custom.stamp_image_path),
+        stamp_style=custom.stamp_style if custom else None,
+        program_type=progress[0],
+        stamp_threshold=progress[1],
     )
+
+
+async def stamp_progress(
+    db: AsyncSession, merchant_id: UUID
+) -> tuple[ProgramType, int | None]:
+    threshold = (
+        select(func.min(Reward.points_required))
+        .where(
+            Reward.merchant_id == merchant_id,
+            Reward.is_active,
+            Reward.program_type == ProgramType.STAMPS,
+        )
+        .scalar_subquery()
+    )
+    unit, value = (
+        await db.execute(
+            select(LoyaltySettings.program_type, threshold).where(
+                LoyaltySettings.merchant_id == merchant_id
+            )
+        )
+    ).one()
+    return unit, value if unit == ProgramType.STAMPS else None
 
 
 async def read(
     db: AsyncSession, actor: UserSession, merchant: UUID, branch: UUID
 ) -> BranchDesignResponse:
     async with db.begin():
-        return _response(*await _snapshot(db, actor, merchant, branch, write=False))
+        snapshot = await _snapshot(db, actor, merchant, branch, write=False)
+        return _response(*snapshot, await stamp_progress(db, merchant))
 
 
 async def design_image(
     shop: Merchant,
     design: CardDesign,
     custom: BranchCardDesign | None,
-    kind: Literal["logo", "strip"],
+    kind: Literal["logo", "strip", "stamp"],
 ) -> bytes:
-    if kind == "logo":
+    if kind == "stamp":
+        collection, ref = BRANCH_STAMPS, custom.stamp_image_path if custom else None
+    elif kind == "logo":
         collection, ref = (
             (BRANCH_LOGOS, custom.logo_path)
             if custom and custom.logo_path
@@ -141,7 +180,7 @@ async def asset(
     actor: UserSession,
     merchant: UUID,
     branch: UUID,
-    kind: Literal["logo", "strip"],
+    kind: Literal["logo", "strip", "stamp"],
 ) -> bytes:
     async with db.begin():
         shop, design, custom = await _snapshot(db, actor, merchant, branch, write=False)
@@ -177,14 +216,23 @@ async def save(
     changes: BranchDesignChanges,
     logo: UploadFile | None,
     strip: UploadFile | None,
+    stamp: UploadFile | None = None,
 ) -> BranchDesignResponse:
-    uploads = {"logo_path": logo, "strip_image_path": strip}
+    uploads = {"logo_path": logo, "strip_image_path": strip, "stamp_image_path": stamp}
     payloads = {
-        field: await normalize_upload(file, "card image", max_dimension=4096)
+        field: await normalize_upload(
+            file,
+            "card image",
+            max_dimension=512 if field == "stamp_image_path" else 4096,
+        )
         for field, file in uploads.items()
         if file is not None
     }
-    if (logo and changes.remove_logo) or (strip and changes.remove_strip):
+    if (
+        (logo and changes.remove_logo)
+        or (strip and changes.remove_strip)
+        or (stamp and changes.remove_stamp)
+    ):
         raise HTTPException(422, "Choose either replacement or reset for each image.")
     added: dict[str, str] = {}
     replaced: dict[str, str] = {}
@@ -196,7 +244,8 @@ async def save(
             old = custom or default
             values = bilingual_values(
                 changes.model_dump(
-                    exclude_unset=True, exclude={"remove_logo", "remove_strip"}
+                    exclude_unset=True,
+                    exclude={"remove_logo", "remove_strip", "remove_stamp"},
                 ),
                 previous=old,
                 required=("card_title",),
@@ -204,11 +253,12 @@ async def save(
             updated = {
                 field: value
                 for field, value in values.items()
-                if getattr(old, field) != value
+                if getattr(old, field, None) != value
             }
             for field, reset in (
                 ("logo_path", changes.remove_logo),
                 ("strip_image_path", changes.remove_strip),
+                ("stamp_image_path", changes.remove_stamp),
             ):
                 previous = getattr(custom, field) if custom else None
                 if field in payloads:
@@ -271,7 +321,7 @@ async def save(
                     entity_id=branch,
                     details={"fields": sorted(updated)},
                 )
-            return _response(shop, default, custom)
+            return _response(shop, default, custom, await stamp_progress(db, merchant))
     except BaseException:
         with CancelScope(shield=True):
             await _cleanup(db, merchant, branch, added)

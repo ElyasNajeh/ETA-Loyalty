@@ -1202,3 +1202,170 @@ async def test_employee_service_respects_live_settings_and_cross_branch_redempti
         )
     ).status_code == 200
     assert (await shop.clerk.get(SETTINGS)).status_code == 403
+
+
+async def test_stamp_switch_preserves_history_and_redeems_whole_units(shop):
+    owner = shop.owner
+    initial = (await owner.get(SETTINGS)).json()
+    old = await make_reward(owner, points=7)
+    before = await earn(shop.second, shop.customer, 7)
+    switch = f"{SETTINGS}/program"
+    request = {"program_type": "STAMPS", "expected_version": initial["version"]}
+    blocked = await owner.post(switch, json=request)
+    assert blocked.status_code == 409
+    assert blocked.json()["code"] == "LOYALTY_BALANCES_OUTSTANDING"
+    _, redemption = await prepare(shop.second, shop.customer, old)
+    assert (await shop.second.post(CONFIRM, json=redemption)).is_success
+
+    switched = await owner.post(switch, json=request)
+    assert switched.is_success, switched.text
+    assert switched.json()["program_type"] == "STAMPS"
+    assert (
+        await owner.post(switch, json={**request, "program_type": "POINTS"})
+    ).status_code == 409
+    configured = await owner.patch(
+        SETTINGS, json={"earning_mode": "QUANTITY_BASED", "points_per_rule": 1}
+    )
+    assert configured.is_success, configured.text
+
+    products = f"{LOYALTY}/products"
+    local = await owner.post(
+        products, json={"name_en": "Tea", "name_ar": "شاي", "branch_id": shop.other}
+    )
+    assert local.status_code == 201, local.text
+    product = local.json()
+    available = await shop.second.get(products)
+    assert [item["id"] for item in available.json()["items"]] == [product["id"]]
+    assert not (await shop.clerk.get(products)).json()["items"]
+
+    lookup = f"{LOYALTY}/customer-lookup"
+    phone = {"phone": "+1 (202) 555-0143"}
+    assert (await shop.second.post(lookup, json=phone)).json()["id"] == shop.customer
+    assert (await shop.clerk.post(lookup, json=phone)).status_code == 404
+    purchase = {
+        "customer_id": shop.customer,
+        "branch_id": shop.other,
+        "products": [{"product_id": product["id"], "quantity": 13}],
+    }
+    path = f"{LOYALTY}/earn/preview"
+    for bad_items in (
+        [],
+        purchase["products"] * 2,
+        [{"product_id": str(uuid4()), "quantity": 13}],
+    ):
+        assert (
+            await owner.post(path, json={**purchase, "products": bad_items})
+        ).status_code == 422
+    assert (
+        await owner.post(path, json={**purchase, "branch_id": shop.branch})
+    ).status_code == 422
+    preview = await shop.second.post(path, json=purchase)
+    assert preview.is_success, preview.text
+    assert preview.json()["calculated_points"] == 13
+    payload = {
+        **purchase,
+        "settings_version": preview.json()["settings_version"],
+        "expected_balance_before": "0",
+        "idempotency_key": str(uuid4()),
+    }
+    stamped = await shop.second.post(TRANSACTIONS, json=payload)
+    assert stamped.status_code == 201, stamped.text
+    assert stamped.json()["program_type"] == "STAMPS"
+    assert (await shop.second.post(TRANSACTIONS, json=payload)).json()[
+        "id"
+    ] == stamped.json()["id"]
+
+    assert (
+        await shop.second.post(
+            PREVIEW,
+            json={
+                "customer_id": shop.customer,
+                "reward_id": old["id"],
+            },
+        )
+    ).status_code == 404
+    new = await make_reward(owner, points=10)
+    assert new["program_type"] == "STAMPS"
+    _, redemption = await prepare(shop.second, shop.customer, new)
+    redeemed = await shop.second.post(CONFIRM, json=redemption)
+    assert redeemed.is_success, redeemed.text
+    assert redeemed.json()["balance_after"] == 3
+    history = await owner.get(TRANSACTIONS, params={"include_summary": True})
+    assert history.is_success, history.text
+    assert history.json()["summary"] == {
+        "program_type": "STAMPS",
+        "earned_points": 13,
+        "redeemed_points": 10,
+        "net_points": 3,
+    }
+    original = await owner.get(TRANSACTIONS, params={"program_type": "POINTS"})
+    assert {row["program_type"] for row in original.json()["items"]} == {"POINTS"}
+    assert before["id"] in {row["id"] for row in original.json()["items"]}
+
+
+async def test_editing_eligible_products_invalidates_pending_stamp_previews_and_restores_points_rules(
+    shop,
+):
+    owner = shop.owner
+    products = f"{LOYALTY}/products"
+    payload = {"name_en": "Tea", "name_ar": "شاي", "branch_id": shop.other}
+    assert (await owner.post(products, json=payload)).status_code == 409
+    original = await owner.patch(
+        SETTINGS, json={"earning_mode": "VISIT_BASED", "points_per_rule": 3}
+    )
+    assert original.is_success
+    changed = await owner.post(
+        f"{SETTINGS}/program",
+        json={"program_type": "STAMPS", "expected_version": original.json()["version"]},
+    )
+    assert changed.is_success, changed.text
+    assert (
+        await owner.patch(SETTINGS, json={"earning_mode": "QUANTITY_BASED"})
+    ).is_success
+    created = await owner.post(products, json=payload)
+    assert created.status_code == 201, created.text
+    product = created.json()
+    product_path = f"{products}/{product['id']}"
+    assert (await shop.second.put(product_path, json=payload)).status_code == 403
+    assert (await owner.put(f"{products}/{uuid4()}", json=payload)).status_code == 404
+    selected = await owner.get(
+        products,
+        params={
+            "search": "شاي",
+            "branch_id": shop.other,
+            "is_active": True,
+            "sort_direction": "desc",
+        },
+    )
+    assert [item["id"] for item in selected.json()["items"]] == [product["id"]]
+    date = (await owner.get(SETTINGS)).json()["version"]
+    assert (await owner.put(product_path, json=payload)).is_success
+    assert (await owner.get(SETTINGS)).json()["version"] == date
+    earned = {
+        "customer_id": shop.customer,
+        "branch_id": shop.other,
+        "products": [{"product_id": product["id"], "quantity": 5}],
+    }
+    preview = await owner.post(f"{LOYALTY}/earn/preview", json=earned)
+    assert preview.is_success, preview.text
+    inactive = await owner.put(product_path, json={**payload, "is_active": False})
+    assert inactive.is_success and inactive.json()["is_active"] is False
+    stale = await owner.post(
+        TRANSACTIONS,
+        json={
+            **earned,
+            "settings_version": preview.json()["settings_version"],
+            "expected_balance_before": preview.json()["balance_before"],
+            "idempotency_key": str(uuid4()),
+        },
+    )
+    assert stale.status_code == 409 and stale.json()["code"] == "STALE_PREVIEW"
+    assert (await owner.post(f"{LOYALTY}/earn/preview", json=earned)).status_code == 422
+    settings = (await owner.get(SETTINGS)).json()
+    restored = await owner.post(
+        f"{SETTINGS}/program",
+        json={"program_type": "POINTS", "expected_version": settings["version"]},
+    )
+    assert restored.is_success, restored.text
+    assert restored.json()["earning_mode"] == "VISIT_BASED"
+    assert restored.json()["points_per_rule"] == 3

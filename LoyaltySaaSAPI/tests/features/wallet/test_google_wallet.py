@@ -26,6 +26,7 @@ from app.features.wallet.google import (
     GoogleError,
     GoogleWallet,
     TOKEN_URL,
+    _differences,
     load_google_credentials,
 )
 from app.features.wallet.model import GoogleClass, GoogleObject, JobStatus, WalletJob
@@ -41,6 +42,20 @@ class Provider:
         self.objects = {}
         self.calls = []
         self.failure = None
+        self.normalize_class = False
+
+    def response_resource(self, kind, resource):
+        if not self.normalize_class or kind != "loyaltyClass":
+            return resource
+        normalized = resource.copy()
+        for plain, localized in (
+            ("issuerName", "localizedIssuerName"),
+            ("programName", "localizedProgramName"),
+        ):
+            if localized in normalized:
+                del normalized[plain]
+        normalized["hexBackgroundColor"] = normalized["hexBackgroundColor"].lower()
+        return normalized
 
     async def request(self, request):
         assert request.url.host == "walletobjects.googleapis.com"
@@ -53,7 +68,9 @@ class Provider:
             return self.failure
         if request.method == "GET":
             return (
-                httpx.Response(200, json=rows[resource_id])
+                httpx.Response(
+                    200, json=self.response_resource(kind, rows[resource_id])
+                )
                 if resource_id in rows
                 else httpx.Response(404)
             )
@@ -64,12 +81,12 @@ class Provider:
             if kind == "loyaltyClass":
                 assert payload["reviewStatus"] == "UNDER_REVIEW"
             rows[payload["id"]] = payload
-            return httpx.Response(201, json=payload)
+            return httpx.Response(201, json=self.response_resource(kind, payload))
         assert request.method == "PATCH"
         if kind == "loyaltyClass" and payload.get("reviewStatus") == "UNDER_REVIEW":
             payload["reviewStatus"] = "APPROVED"
         rows[resource_id].update(payload)
-        return httpx.Response(200, json=rows[resource_id])
+        return httpx.Response(200, json=self.response_resource(kind, rows[resource_id]))
 
 
 @pytest.fixture
@@ -195,6 +212,79 @@ async def test_existing_google_draft_is_submitted_without_replacing_its_identity
         assert google_provider.objects[object_id]["classId"] == class_id
         assert google_provider.calls.count(("POST", "loyaltyClass")) == 1
         assert google_provider.calls.count(("PATCH", "loyaltyClass")) == 1
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_google_issues_and_updates_against_provider_normalized_classes(
+    google_browser, google_provider, google_configuration, make_tenant, make_user, login
+):
+    tenant = await make_tenant()
+    merchant, branches = tenant
+    owner = await make_user("google-owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
+    google_provider.normalize_class = True
+    async with google_browser() as member, google_browser() as staff:
+        await login(staff, owner.username)
+        assert (
+            await staff.patch(
+                f"{API}/my/merchant", json={"name_ar": "متجر", "name_en": merchant.name}
+            )
+        ).status_code == 200
+        design_path = f"{API}/my/merchant/card-design"
+        assert (
+            await staff.patch(
+                design_path,
+                json={
+                    "card_title_en": "Rewards",
+                    "card_title_ar": "المكافآت",
+                    "background_color": "#ABCDEF",
+                },
+            )
+        ).status_code == 200
+        assert (await enroll(member, branches[0])).status_code == 202
+        await reviewed(member, google_provider, merchant)
+        [class_id] = google_provider.classes
+        object_id = decode(
+            await member.post(issue_path(merchant)), google_configuration
+        )
+        assert ("PATCH", "loyaltyClass") not in google_provider.calls
+
+        assert (
+            await staff.patch(design_path, json={"background_color": "#ABC123"})
+        ).status_code == 200
+        assert (
+            decode(await member.post(issue_path(merchant)), google_configuration)
+            == object_id
+        )
+        assert google_provider.calls.count(("PATCH", "loyaltyClass")) == 1
+        assert list(google_provider.classes) == [class_id]
+        assert google_provider.classes[class_id]["hexBackgroundColor"] == "#ABC123"
+        assert google_provider.objects[object_id]["classId"] == class_id
+
+
+def test_google_normalization_does_not_mask_incorrect_class_values():
+    desired = {
+        "issuerName": "Merchant",
+        "programName": "Rewards",
+        "localizedProgramName": {
+            "defaultValue": {"language": "en", "value": "Rewards"}
+        },
+        "hexBackgroundColor": "#ABCDEF",
+    }
+    assert _differences(
+        "loyaltyClass",
+        {
+            "localizedIssuerName": {"defaultValue": {"value": "Different"}},
+            "programName": "Different",
+            "localizedProgramName": desired["localizedProgramName"],
+            "hexBackgroundColor": "#abcdee",
+        },
+        desired,
+    ) == {
+        "issuerName": "Merchant",
+        "programName": "Rewards",
+        "hexBackgroundColor": "#ABCDEF",
+    }
 
 
 @pytest.mark.integration
@@ -952,5 +1042,155 @@ async def test_google_balance_alert_is_requested_only_for_saved_active_balance_c
         assert patches[0].get("notifyPreference") == (
             "notifyOnUpdate" if notify else None
         )
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_google_wallet_issuance_distinguishes_rejection_provider_access_and_signing_failure(
+    google_browser, google_provider, make_tenant, monkeypatch
+):
+    from google.auth import jwt as google_jwt
+    from app.features.wallet import route as wallet_route
+
+    merchant, branches = await make_tenant()
+    diagnostics = []
+    monkeypatch.setattr(
+        wallet_route,
+        "log_event",
+        lambda _level, _event, **fields: diagnostics.append(fields),
+    )
+    async with google_browser() as member:
+        assert (await enroll(member, branches[0])).status_code == 202
+        await reviewed(member, google_provider, merchant)
+        [remote] = list(google_provider.classes.values())
+        remote["reviewStatus"] = "REJECTED"
+        result = await member.post(issue_path(merchant))
+        assert result.status_code == 409
+        assert result.json()["detail"]["code"] == "GOOGLE_CLASS_REJECTED"
+        assert diagnostics[-1] == {
+            "reason": "GOOGLE_CLASS_REJECTED",
+            "provider_status": None,
+            "stage": "class_review",
+        }
+        assert not google_provider.objects
+        remote["reviewStatus"] = "APPROVED"
+        google_provider.failure = httpx.Response(
+            403, json={"error": "private provider detail"}
+        )
+        result = await member.post(issue_path(merchant))
+        assert result.status_code == 503
+        assert result.json()["detail"]["code"] == "GOOGLE_WALLET_UNAVAILABLE"
+        assert "private provider detail" not in result.text
+        assert diagnostics[-1] == {
+            "reason": "GOOGLE_ACCESS_DENIED",
+            "provider_status": 403,
+            "stage": "class_sync",
+        }
+        google_provider.failure = None
+
+        def reject_signing(*_args, **_kwargs):
+            raise ValueError("private signing detail")
+
+        monkeypatch.setattr(google_jwt, "encode", reject_signing)
+        result = await member.post(issue_path(merchant))
+        assert result.status_code == 503
+        assert "private signing detail" not in result.text
+        assert diagnostics[-1] == {
+            "reason": "GOOGLE_SAVE_SIGNING_FAILED",
+            "provider_status": None,
+            "stage": "save_jwt",
+        }
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_google_stamps_update_existing_class_and_object_without_reenrollment(
+    google_browser, google_provider, google_configuration, make_tenant, make_user, login
+):
+    tenant = await make_tenant()
+    merchant, branches = tenant
+    owner = await make_user(
+        "google-stamp-owner", tenant=tenant, role=RoleName.MERCHANT_OWNER
+    )
+    async with google_browser() as admin, google_browser() as member:
+        assert (await login(admin, owner.username)).status_code == 200
+        assert (await enroll(member, branches[0])).status_code == 202
+        await reviewed(member, google_provider, merchant)
+        initial = decode(await member.post(issue_path(merchant)), google_configuration)
+        class_id = google_provider.objects[initial]["classId"]
+        assert google_provider.objects[initial]["loyaltyPoints"]["label"] == "Points"
+        path = f"{API}/my/loyalty/settings"
+        version = (await admin.get(path)).json()["version"]
+        switched = await admin.post(
+            f"{path}/program",
+            json={"program_type": "STAMPS", "expected_version": version},
+        )
+        assert switched.status_code == 200
+        assert (
+            decode(await member.post(issue_path(merchant)), google_configuration)
+            == initial
+        )
+        [current] = list(google_provider.objects.values())
+        assert current["classId"] == class_id
+        assert current["state"] == "ACTIVE"
+        assert current["loyaltyPoints"]["label"] == "Stamps"
+        assert current["loyaltyPoints"]["balance"] == {"string": "0"}
+        assert current["barcode"]["type"] == "QR_CODE"
+        assert list(google_provider.classes) == [class_id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored_update", [True, False])
+async def test_google_patch_readback_checks_persisted_state_without_a_second_write(
+    google_configuration, stored_update
+):
+    desired = {
+        "id": f"{ISSUER}.class-" + "e" * 32,
+        "programName": "Current loyalty program",
+        "textModulesData": [
+            {"id": "earning", "header": "Earning stamps", "body": "One stamp per visit"}
+        ],
+    }
+    previous = {
+        "id": desired["id"],
+        "programName": "Previous loyalty program",
+        "reviewStatus": "APPROVED",
+    }
+    stored = previous.copy()
+    sent = []
+
+    def endpoint(request):
+        sent.append(request.method)
+        if request.method == "GET":
+            return httpx.Response(200, json=stored)
+        assert request.method == "PATCH"
+        patch = json.loads(request.content)
+        assert patch["reviewStatus"] == "UNDER_REVIEW"
+        if stored_update:
+            stored.update(patch, reviewStatus="APPROVED")
+        return httpx.Response(
+            200, json={**previous, "programName": desired["programName"]}
+        )
+
+    credentials = load_google_credentials()
+    credentials.token = "synthetic"
+    credentials.expiry = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(
+        hours=1
+    )
+    client = GoogleWallet(credentials, transport=httpx.MockTransport(endpoint))
+    try:
+        if stored_update:
+            result = await client.synchronize("loyaltyClass", desired)
+            assert result["id"] == previous["id"]
+            assert result["textModulesData"] == desired["textModulesData"]
+        else:
+            with pytest.raises(
+                GoogleError, match="GOOGLE_RECONCILIATION_REQUIRED"
+            ) as rejected:
+                await client.synchronize("loyaltyClass", desired)
+            assert rejected.value.differing_fields == ("programName", "textModulesData")
+        assert sent == ["GET", "PATCH", "GET"]
     finally:
         await client.aclose()

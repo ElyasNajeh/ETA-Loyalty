@@ -127,7 +127,10 @@ function Rewards() {
     {
       accessorKey: 'points_required',
       header: t('owner.rewardCost'),
-      cell: ({ row }) => count(row.original.points_required),
+      cell: ({ row }) =>
+        row.original.program_type === 'STAMPS'
+          ? t('owner.stampsValue', { points: count(row.original.points_required) })
+          : count(row.original.points_required),
     },
     {
       accessorKey: 'reward_type',
@@ -257,6 +260,7 @@ function Rewards() {
                       )?.text
                     }
                     points={row.points_required}
+                    unit={row.program_type}
                     image={rewardImage(row)}
                     status={status(row)}
                     language={api.language}

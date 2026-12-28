@@ -37,6 +37,7 @@ async def test_public_duplicate_looks_like_new_enrollment_and_keeps_original_bra
             "branch_name_en": None,
             "has_merchant_logo": False,
             "consent_version": "promotional-v1",
+            "program_type": "POINTS",
         }
         first_result = await a.post(
             f"{PUBLIC}/{branches[0].registration_code}", json=profile
@@ -351,6 +352,7 @@ async def test_branch_qr_stability_scope_and_disabled_enrollment(
             "branch_name_en": "Renamed Branch",
             "has_merchant_logo": False,
             "consent_version": "promotional-v1",
+            "program_type": "POINTS",
         }
         branch_status = (
             f"/api/v1/merchants/{merchant.id}/branches/{branches[0].id}/status"

@@ -1469,3 +1469,200 @@ test('notification history distinguishes provider acceptance and shows only supp
   await waitFor(() => expect(states).toEqual([null, 'FAILED']))
   await waitFor(() => expect(screen.queryByText('Loyalty offer')).toBeNull())
 })
+
+test('program changes require confirmation and use the last server version', async () => {
+  const { user } = open('/merchant/loyalty')
+  let program = phaseTwoLoyalty
+  const requests: unknown[] = []
+  server.use(
+    http.get(`${base}/my/loyalty/settings`, () => HttpResponse.json(program)),
+    http.post(`${base}/my/loyalty/settings/program`, async ({ request }) => {
+      requests.push(await request.json())
+      if (requests.length === 1)
+        return HttpResponse.json(problem('LOYALTY_BALANCES_OUTSTANDING'), { status: 409 })
+      program = { ...program, program_type: 'STAMPS', version: program.version + 1 }
+      return HttpResponse.json(program)
+    }),
+  )
+  const change = async () => {
+    await user.click(await screen.findByRole('button', { name: 'Switch to Stamps' }))
+    const dialog = within(await screen.findByRole('alertdialog'))
+    expect(dialog.getByText(/every customer and branch balance must be zero/i)).toBeVisible()
+    await user.click(dialog.getByRole('button', { name: 'Confirm' }))
+  }
+  await change()
+  expect(await screen.findByText(/a customer or branch still has a balance/i)).toBeVisible()
+  expect(screen.getByText('Active program: Points')).toBeVisible()
+  await change()
+  expect(await screen.findByText('Active program: Stamps')).toBeVisible()
+  expect(requests).toEqual(
+    Array(2).fill({ program_type: 'STAMPS', expected_version: phaseTwoLoyalty.version }),
+  )
+})
+
+test('eligible product writes retain the selected branch and preserve input after failure', async () => {
+  const { user } = open(`/merchant/loyalty?branch=${east}&tab=earning`)
+  const products: Schema['ProductResponse'][] = []
+  const writes: Array<{ method: string; body: unknown }> = []
+  const draft = { name_ar: 'قهوة', name_en: 'Coffee', branch_id: east, is_active: true }
+  const product = { ...draft, id: west, name: draft.name_en }
+  const endpoint = `${base}/my/loyalty/products`
+  server.use(
+    http.get(`${base}/my/loyalty/settings`, () =>
+      HttpResponse.json({ ...phaseTwoLoyalty, program_type: 'STAMPS' }),
+    ),
+    http.get(endpoint, ({ request }) => {
+      const params = new URL(request.url).searchParams
+      expect(params.get('branch_id')).toBe(east)
+      expect(params.get('page_size')).toBe('20')
+      return HttpResponse.json(fixturePage(products))
+    }),
+    http.post(endpoint, async ({ request }) => {
+      writes.push({ method: request.method, body: await request.json() })
+      if (writes.length === 1) return new HttpResponse(null, { status: 503 })
+      products.push(product)
+      return HttpResponse.json(product, { status: 201 })
+    }),
+    http.put(`${endpoint}/${west}`, async ({ request }) => {
+      writes.push({ method: request.method, body: await request.json() })
+      const updated = { ...product, is_active: false }
+      products[0] = updated
+      return HttpResponse.json(updated)
+    }),
+  )
+  const name = await screen.findByLabelText(/Product name in English/)
+  const save = screen.getByRole('button', { name: 'Save product' })
+  await user.type(name, draft.name_en)
+  await user.type(screen.getByLabelText(/Product name in Arabic/), draft.name_ar)
+  await user.click(screen.getByRole('checkbox', { name: 'Apply only to this branch' }))
+  await user.click(save)
+  expect(await screen.findByRole('alert')).toBeVisible()
+  expect(name).toHaveValue(draft.name_en)
+  expect(screen.getByLabelText(/Product name in Arabic/)).toHaveValue(draft.name_ar)
+  await user.click(save)
+  expect(await screen.findByText('Edit eligible product')).toBeVisible()
+  await user.click(screen.getByRole('checkbox', { name: 'Eligible for earning' }))
+  await user.click(save)
+  const eligible = screen.getByRole('checkbox', { name: 'Eligible for earning' })
+  await waitFor(() => expect(eligible).toBeEnabled())
+  expect(save).toBeDisabled()
+  expect(writes).toEqual([
+    { method: 'POST', body: draft },
+    { method: 'POST', body: draft },
+    { method: 'PUT', body: { ...draft, is_active: false } },
+  ])
+  expect(eligible).not.toBeChecked()
+})
+
+test('the shared staff action resolves an exact phone and previews branch-eligible stamp quantities', async () => {
+  const customer = { id: employeeId, full_name: 'Stamp customer' }
+  const phone = '+1 (202) 555-0143'
+  const { user } = open(`/merchant?branch=${east}`)
+  const item = {
+    id: west,
+    name: 'Coffee',
+    name_en: 'Coffee',
+    name_ar: 'قهوة',
+    branch_id: east,
+    is_active: true,
+  }
+  const attempts: unknown[] = []
+  server.use(
+    http.get(`${base}/my/loyalty/settings`, () =>
+      HttpResponse.json({
+        ...phaseTwoLoyalty,
+        program_type: 'STAMPS',
+        earning_mode: 'QUANTITY_BASED',
+      }),
+    ),
+    http.post(`${base}/my/loyalty/customer-lookup`, async ({ request }) => {
+      expect(await request.json()).toEqual({ phone })
+      return HttpResponse.json(customer)
+    }),
+    http.get(`${base}/my/loyalty/products`, ({ request }) => {
+      const params = new URL(request.url).searchParams
+      expect(params.get('branch_id')).toBe(east)
+      expect(params.get('for_earning')).toBe('true')
+      return HttpResponse.json(fixturePage([item]))
+    }),
+    http.post(`${base}/my/loyalty/earn/preview`, async ({ request }) => {
+      attempts.push(await request.json())
+      return HttpResponse.json({
+        customer,
+        branch_id: east,
+        program_type: 'STAMPS',
+        balance_before: 0,
+        calculated_points: 13,
+        balance_after: 13,
+        settings_version: 3,
+      })
+    }),
+  )
+  await user.click(await screen.findByRole('button', { name: 'Earn points' }))
+  const modal = within(await screen.findByRole('dialog', { name: 'Earn points' }))
+  await user.type(modal.getByLabelText(/Customer card code or phone number/), phone)
+  await user.click(modal.getByRole('button', { name: 'Find customer' }))
+  await user.click(await modal.findByRole('button', { name: 'Coffee' }))
+  const quantity = modal.getByRole('textbox', { name: 'Quantity for Coffee' })
+  await user.clear(quantity)
+  await user.type(quantity, '13')
+  await user.click(modal.getByRole('button', { name: 'Preview' }))
+  expect(await modal.findByText('Stamps to earn: 13')).toBeVisible()
+  expect(attempts).toEqual([
+    {
+      customer_id: customer.id,
+      branch_id: east,
+      products: [{ product_id: item.id, quantity: 13 }],
+    },
+  ])
+})
+
+test('birthday settings validate the local schedule and save both language messages', async () => {
+  const { user } = open('/merchant/marketing?tab=birthday')
+  const requests: unknown[] = []
+  server.use(
+    http.get(`${base}/my/marketing/birthday`, () => HttpResponse.json(null)),
+    http.get(`${base}/my/marketing/policy`, () =>
+      HttpResponse.json({
+        marketing_enabled: true,
+        google_delivery_blocker: 'GOOGLE_PROMOTIONS_DISABLED',
+      }),
+    ),
+    http.put(`${base}/my/marketing/birthday`, async ({ request }) => {
+      const data = await request.json()
+      requests.push(data)
+      return HttpResponse.json(data)
+    }),
+  )
+  await user.click(
+    await screen.findByRole('checkbox', { name: 'Enable automatic birthday notifications' }),
+  )
+  expect(await screen.findByText(/promotional delivery is currently unavailable/i)).toBeVisible()
+  const days = screen.getByRole('textbox', { name: /Days before birthday/ })
+  await user.clear(days)
+  await user.type(days, '367')
+  await user.type(
+    screen.getByRole('textbox', { name: 'Birthday message in Arabic' }),
+    'عيد ميلاد سعيد',
+  )
+  await user.type(
+    screen.getByRole('textbox', { name: 'Birthday message in English' }),
+    'Happy birthday!',
+  )
+  await user.click(screen.getByRole('button', { name: 'Save birthday settings' }))
+  expect(await screen.findByText('Enter a whole number from 0 to 366.')).toBeVisible()
+  expect(requests).toHaveLength(0)
+  await user.clear(days)
+  await user.type(days, '2')
+  await user.click(screen.getByRole('button', { name: 'Save birthday settings' }))
+  expect(await screen.findByText('Birthday notification settings saved.')).toBeVisible()
+  expect(requests).toEqual([
+    {
+      enabled: true,
+      days_before: 2,
+      local_time: '09:00',
+      message_ar: 'عيد ميلاد سعيد',
+      message_en: 'Happy birthday!',
+    },
+  ])
+})

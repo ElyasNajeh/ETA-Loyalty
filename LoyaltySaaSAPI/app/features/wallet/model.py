@@ -13,7 +13,7 @@ from sqlalchemy import (
     Text,
 )
 from sqlalchemy import UniqueConstraint, func, text
-from sqlalchemy.dialects.postgresql import ENUM
+from sqlalchemy.dialects.postgresql import ENUM, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.database import Base
@@ -24,6 +24,7 @@ ACTIVE_JOBS = "status IN ('PENDING', 'PROCESSING')"
 
 BRANCH_LOGOS = "branch-wallet-logos"
 BRANCH_STRIPS = "branch-wallet-strips"
+BRANCH_STAMPS = "branch-wallet-stamps"
 
 
 class CardDesign(Base):
@@ -83,6 +84,10 @@ class BranchCardDesign(Base):
             "logo_path ~ '^[0-9a-f]{32}[.]png$' AND strip_image_path ~ '^[0-9a-f]{32}[.]png$'",
             name="ck_branch_card_design_assets",
         ),
+        CheckConstraint(
+            "stamp_image_path ~ '^[0-9a-f]{32}[.]png$'",
+            name="ck_branch_card_stamp_asset",
+        ),
         Index("ix_branch_card_design_merchant", "merchant_id", "branch_id"),
     )
 
@@ -94,6 +99,8 @@ class BranchCardDesign(Base):
     background_color: Mapped[str] = mapped_column(String(7))
     foreground_color: Mapped[str] = mapped_column(String(7))
     label_color: Mapped[str] = mapped_column(String(7))
+    stamp_style: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    stamp_image_path: Mapped[str | None] = mapped_column(String(36))
     logo_path: Mapped[str | None] = mapped_column(String(36))
     strip_image_path: Mapped[str | None] = mapped_column(String(36))
     updated_at: Mapped[datetime] = mapped_column(

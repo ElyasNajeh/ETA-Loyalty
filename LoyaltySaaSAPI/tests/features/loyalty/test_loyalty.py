@@ -198,6 +198,7 @@ async def test_owner_customer_and_ledger_lists_use_scoped_filters_and_exact_tota
         found["actor_name"] == shop.employee_account.full_name and found["branch_name"]
     )
     assert filtered.json()["summary"] == {
+        "program_type": "POINTS",
         "earned_points": 0,
         "redeemed_points": 0,
         "net_points": first["points_delta"],
@@ -214,6 +215,7 @@ async def test_owner_customer_and_ledger_lists_use_scoped_filters_and_exact_tota
     assert ledger.status_code == 200 and ledger.json()["total"] == 3
     assert ledger.json()["items"][0]["transaction_type"] == "REVERSAL"
     assert ledger.json()["summary"] == {
+        "program_type": "POINTS",
         "earned_points": second["points_delta"],
         "redeemed_points": 0,
         "net_points": second["points_delta"],

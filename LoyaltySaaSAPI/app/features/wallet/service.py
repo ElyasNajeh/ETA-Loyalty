@@ -138,6 +138,7 @@ async def _content(db: AsyncSession, pass_id: UUID) -> tuple[PassContent, dateti
         foreground=design.foreground_color,
         label=design.label_color,
         earning_rules=earning_rules(program),
+        program_type=program.program_type,
         logo=logo,
         strip=strip,
         relevance=apple_relevance(locations, merchant.name),

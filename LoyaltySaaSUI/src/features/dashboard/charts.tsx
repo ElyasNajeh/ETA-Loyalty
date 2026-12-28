@@ -15,8 +15,16 @@ import { businessTimeZone, formatCurrency, formatDate, formatInteger } from '@/l
 
 type Series = components['schemas']['Series']
 
-export default function Trend({ series }: { series: Series[] }) {
+export default function Trend({ series, unit }: { series: Series[]; unit?: 'POINTS' | 'STAMPS' }) {
   const { t } = useTranslation()
+  const metricLabel = (metric: string) =>
+    t(
+      unit === 'STAMPS' && metric === 'earned_points'
+        ? 'owner.earnedStamps'
+        : unit === 'STAMPS' && metric === 'redeemed_points'
+          ? 'owner.redeemedStamps'
+          : `dashboard.metric.${metric}`,
+    )
   const {
     preferences: { language },
   } = usePreferences()
@@ -67,7 +75,7 @@ export default function Trend({ series }: { series: Series[] }) {
                   index === 0 || operations ? 'solid' : index === 1 ? 'dashed' : 'dotted',
               }}
             />
-            {t(`dashboard.metric.${metric}`)}
+            {metricLabel(metric)}
           </span>
         ))}
       </div>
@@ -107,7 +115,7 @@ export default function Trend({ series }: { series: Series[] }) {
                     <strong>{date(Number(label))}</strong>
                     {series.map(({ metric }) => (
                       <div key={metric}>
-                        {t(`dashboard.metric.${metric}`)} <bdi>{exact(row[metric])}</bdi>
+                        {metricLabel(metric)} <bdi>{exact(row[metric])}</bdi>
                       </div>
                     ))}
                   </div>
@@ -158,7 +166,7 @@ export default function Trend({ series }: { series: Series[] }) {
                 </th>
                 {series.map(({ metric }) => (
                   <th key={metric} className="p-2 text-start" scope="col">
-                    {t(`dashboard.metric.${metric}`)}
+                    {metricLabel(metric)}
                   </th>
                 ))}
               </tr>

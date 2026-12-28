@@ -27,6 +27,20 @@ beforeEach(() => {
       HttpResponse.json({ merchant: { name: 'Fixture shop' }, branch: { name: 'Main branch' } }),
     ),
     http.get(`${base}/analytics/merchant/dashboard`, () => HttpResponse.json(ownerDashboard)),
+    http.get(`${base}/analytics/employee/overview`, ({ request }) => {
+      const params = new URL(request.url).searchParams
+      expect(params.get('preset')).toBe('TODAY')
+      expect(params.get('limit')).toBe('5')
+      return HttpResponse.json({
+        registrations: null,
+        transactions: null,
+        earned_points: null,
+        redeemed_points: null,
+        visits: null,
+        redemptions: null,
+        recent: [],
+      })
+    }),
   )
 })
 

@@ -4,6 +4,7 @@ from uuid import UUID
 from anyio import to_thread
 from fastapi import APIRouter, Body, Cookie, Depends, HTTPException, Query, Response
 from redis.asyncio import Redis
+from sqlalchemy import select
 
 from app.db.database import DB
 from app.core.redis import get_redis
@@ -25,6 +26,8 @@ from app.features.customers.proof import (
     set_customer_proof,
     wallet_profile,
 )
+from app.features.customers.model import Customer
+from app.features.loyalty.model import LoyaltySettings
 from app.features.customers.rate_limit import public_limit
 from app.features.customers.schema import (
     CustomerCardAppearance,
@@ -263,11 +266,20 @@ async def customer_wallet_session(
     merchant, customer, promotional_consent = result
     response.headers["Cache-Control"] = "private, no-store"
     async with db.begin():
+        program_type, balance = (
+            await db.execute(
+                select(LoyaltySettings.program_type, Customer.points_balance)
+                .join(Customer, Customer.merchant_id == LoyaltySettings.merchant_id)
+                .where(Customer.id == customer.id, Customer.merchant_id == merchant.id)
+            )
+        ).one()
         default, custom = await effective_design(
             db, merchant.id, customer.registration_branch_id
         )
         design = custom or default
         appearance = CustomerCardAppearance(
+            stamp_style=custom.stamp_style if custom else None,
+            has_stamp_image=bool(custom and custom.stamp_image_path),
             title=design.card_title,
             title_ar=design.card_title_ar,
             title_en=design.card_title_en,
@@ -284,7 +296,8 @@ async def customer_wallet_session(
         merchant_name=merchant.name,
         merchant_name_ar=merchant.name_ar,
         merchant_name_en=merchant.name_en,
-        points=str(customer.points_balance),
+        program_type=program_type,
+        points=str(balance),
         qr_code_data_uri=await to_thread.run_sync(
             enrollment.qr_data_uri, customer.loyalty_code
         ),

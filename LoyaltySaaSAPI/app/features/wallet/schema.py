@@ -6,6 +6,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.features.rewards.model import RewardType
+from app.features.branches.schema import WorkingHours
+from app.features.loyalty.model import EarningMode, ProgramType, RoundingMode
 from app.features.wallet.model import BranchCardDesign, CardDesign
 from app.shared.fields import ExactInteger
 from app.shared.pagination import PaginatedResponse
@@ -40,7 +42,7 @@ class DesignPatch(BaseModel):
         if any(
             getattr(self, name) is None
             for name in self.model_fields_set
-            if name not in {"card_title_ar", "card_title_en"}
+            if name not in {"card_title_ar", "card_title_en", "stamp_style"}
         ):
             raise ValueError("Card title and colors cannot be null.")
         return self
@@ -70,12 +72,43 @@ class DesignResponse(BaseModel):
         )
 
 
+StampIcon = Literal[
+    "coffee",
+    "croissant",
+    "burger",
+    "pizza",
+    "iceCream",
+    "cake",
+    "shoppingBag",
+    "shirt",
+    "gift",
+    "scissors",
+    "car",
+    "star",
+    "heart",
+    "stamp",
+]
+
+
+class StampStyle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    icons: Annotated[list[StampIcon], Field(min_length=1, max_length=6)]
+    earned_color: Color
+    unearned_color: Color
+
+
 class BranchDesignChanges(DesignPatch):
     remove_logo: bool = False
     remove_strip: bool = False
+    remove_stamp: bool = False
+    stamp_style: StampStyle | None = None
 
 
 class BranchDesignResponse(DesignResponse):
+    program_type: ProgramType = ProgramType.POINTS
+    has_stamp_image: bool = False
+    stamp_style: StampStyle | None = None
+    stamp_threshold: ExactInteger | None = None
     customized: bool
     has_logo: bool
     has_custom_logo: bool
@@ -111,6 +144,7 @@ class GoogleSaveResponse(BaseModel):
 
 
 class PublicReward(BaseModel):
+    program_type: ProgramType = ProgramType.POINTS
     name: str
     description: str | None
     name_ar: str | None
@@ -131,6 +165,7 @@ class CustomerRewardProgress(PublicReward):
 
 
 class CustomerRewards(BaseModel):
+    program_type: ProgramType = ProgramType.POINTS
     redeemable_balance: ExactInteger
     rewards: PaginatedResponse[CustomerRewardProgress]
 
@@ -154,3 +189,38 @@ class AppleLog(BaseModel):
 class SerialNumbers(BaseModel):
     serialNumbers: list[str]
     lastUpdated: str
+
+
+class PublicProgramBranch(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    name: str
+    name_ar: str | None
+    name_en: str | None
+    address: str
+    address_ar: str | None
+    address_en: str | None
+    working_hours: WorkingHours | None
+    phone: str | None
+
+
+class PublicProgram(BaseModel):
+    name: str
+    name_ar: str | None
+    name_en: str | None
+    description: str | None
+    description_ar: str | None
+    description_en: str | None
+    phone: str | None
+    email: str | None
+    has_logo: bool
+    background_color: str | None
+    program_type: ProgramType
+    earning_mode: EarningMode
+    points_per_rule: int
+    currency: str
+    purchase_amount_per_rule: Decimal
+    minimum_purchase_amount: Decimal
+    maximum_points_per_transaction: int | None
+    rounding_mode: RoundingMode
+    allow_cross_branch_redemption: bool
+    branches: PaginatedResponse[PublicProgramBranch]

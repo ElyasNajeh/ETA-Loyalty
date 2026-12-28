@@ -1712,7 +1712,7 @@ export interface paths {
         put?: never;
         /**
          * Lookup Customer
-         * @description Identify an active merchant customer using an opaque loyalty code.
+         * @description Identify an active merchant customer using a card code or an exact phone number.
          */
         post: operations["lookup_customer_api_v1_my_loyalty_customer_lookup_post"];
         delete?: never;
@@ -1741,6 +1741,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/my/loyalty/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Eligible Products */
+        get: operations["eligible_products_api_v1_my_loyalty_products_get"];
+        put?: never;
+        /** Create Product */
+        post: operations["create_product_api_v1_my_loyalty_products_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/my/loyalty/products/{product_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace Product */
+        put: operations["replace_product_api_v1_my_loyalty_products__product_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/my/loyalty/settings": {
         parameters: {
             query?: never;
@@ -1757,6 +1792,23 @@ export interface paths {
         head?: never;
         /** Update Settings */
         patch: operations["update_settings_api_v1_my_loyalty_settings_patch"];
+        trace?: never;
+    };
+    "/api/v1/my/loyalty/settings/program": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Switch Program */
+        post: operations["switch_program_api_v1_my_loyalty_settings_program_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/my/loyalty/transactions": {
@@ -1828,6 +1880,24 @@ export interface paths {
         put?: never;
         /** Audience Preview */
         post: operations["audience_preview_api_v1_my_marketing_audience_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/my/marketing/birthday": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Birthday Settings */
+        get: operations["birthday_settings_api_v1_my_marketing_birthday_get"];
+        /** Update Birthday Settings */
+        put: operations["update_birthday_settings_api_v1_my_marketing_birthday_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2574,6 +2644,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/merchants/{slug}/program": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public Program */
+        get: operations["public_program_api_v1_public_merchants__slug__program_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/merchants/{slug}/program/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public Program Logo */
+        get: operations["public_program_logo_api_v1_public_merchants__slug__program_logo_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/merchants/{slug}/rewards": {
         parameters: {
             query?: never;
@@ -3016,6 +3120,8 @@ export interface components {
             earned_points: components["schemas"]["Change"];
             /** Last Activity */
             last_activity: string | null;
+            /** @default POINTS */
+            program_type: components["schemas"]["ProgramType"];
             redeemed_points: components["schemas"]["Change"];
             redemptions: components["schemas"]["Change"];
             reversals: components["schemas"]["Change"];
@@ -3215,6 +3321,22 @@ export interface components {
             /** Total Customers */
             total_customers: number;
         };
+        /** BirthdaySettings */
+        BirthdaySettings: {
+            /** Days Before */
+            days_before: number;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Local Time
+             * Format: time
+             */
+            local_time: string;
+            /** Message Ar */
+            message_ar: string;
+            /** Message En */
+            message_en: string;
+        };
         /** Body_put_logo_api_v1_merchants__merchant_id__logo_put */
         Body_put_logo_api_v1_merchants__merchant_id__logo_put: {
             /**
@@ -3256,6 +3378,8 @@ export interface components {
             data: string;
             /** Logo */
             logo?: string | null;
+            /** Stamp */
+            stamp?: string | null;
             /** Strip */
             strip?: string | null;
         };
@@ -3346,10 +3470,16 @@ export interface components {
              */
             remove_logo: boolean;
             /**
+             * Remove Stamp
+             * @default false
+             */
+            remove_stamp: boolean;
+            /**
              * Remove Strip
              * @default false
              */
             remove_strip: boolean;
+            stamp_style?: components["schemas"]["StampStyle"] | null;
         };
         /** BranchDesignResponse */
         BranchDesignResponse: {
@@ -3371,10 +3501,20 @@ export interface components {
             has_custom_strip: boolean;
             /** Has Logo */
             has_logo: boolean;
+            /**
+             * Has Stamp Image
+             * @default false
+             */
+            has_stamp_image: boolean;
             /** Has Strip Image */
             has_strip_image: boolean;
             /** Label Color */
             label_color: string;
+            /** @default POINTS */
+            program_type: components["schemas"]["ProgramType"];
+            stamp_style?: components["schemas"]["StampStyle"] | null;
+            /** Stamp Threshold */
+            stamp_threshold?: number | string | null;
             /**
              * Updated At
              * Format: date-time
@@ -3567,6 +3707,8 @@ export interface components {
         CampaignDetail: {
             apple?: components["schemas"]["WalletOperationCounts"];
             audience_filters?: components["schemas"]["AudienceFilters"] | null;
+            /** Birthday Occurrence */
+            birthday_occurrence?: string | null;
             /** Completed At */
             completed_at: string | null;
             /**
@@ -3873,6 +4015,8 @@ export interface components {
         CampaignView: {
             apple?: components["schemas"]["WalletOperationCounts"];
             audience_filters?: components["schemas"]["AudienceFilters"] | null;
+            /** Birthday Occurrence */
+            birthday_occurrence?: string | null;
             /** Completed At */
             completed_at: string | null;
             /**
@@ -4126,8 +4270,14 @@ export interface components {
             foreground_color: string;
             /** Has Logo */
             has_logo: boolean;
+            /**
+             * Has Stamp Image
+             * @default false
+             */
+            has_stamp_image: boolean;
             /** Has Strip */
             has_strip: boolean;
+            stamp_style?: components["schemas"]["StampStyle"] | null;
             /** Title */
             title: string;
             /** Title Ar */
@@ -4243,7 +4393,9 @@ export interface components {
         /** CustomerLookup */
         CustomerLookup: {
             /** Loyalty Code */
-            loyalty_code: string;
+            loyalty_code?: string | null;
+            /** Phone */
+            phone?: string | null;
         };
         /** CustomerLoyaltyDetails */
         CustomerLoyaltyDetails: {
@@ -4340,6 +4492,8 @@ export interface components {
             name_en: string | null;
             /** Points Required */
             points_required: number | string;
+            /** @default POINTS */
+            program_type: components["schemas"]["ProgramType"];
             /** Remaining Points */
             remaining_points: number | string;
             reward_type: components["schemas"]["RewardType"];
@@ -4348,6 +4502,8 @@ export interface components {
         };
         /** CustomerRewards */
         CustomerRewards: {
+            /** @default POINTS */
+            program_type: components["schemas"]["ProgramType"];
             /** Redeemable Balance */
             redeemable_balance: number | string;
             rewards: components["schemas"]["PaginatedResponse_CustomerRewardProgress_"];
@@ -4402,6 +4558,8 @@ export interface components {
             merchant_slug: string;
             /** Points */
             points: string;
+            /** @default POINTS */
+            program_type: components["schemas"]["ProgramType"];
             /** Promotional Consent */
             promotional_consent: boolean;
             /** Qr Code Data Uri */
@@ -4619,6 +4777,8 @@ export interface components {
             idempotency_key: string;
             /** Manual Points */
             manual_points?: number | null;
+            /** Products */
+            products?: components["schemas"]["ProductQuantity"][];
             /** Purchase Amount */
             purchase_amount?: number | string | null;
             /** Purchase Quantity */
@@ -4816,6 +4976,8 @@ export interface components {
             merchant_name_ar: string | null;
             /** Merchant Name En */
             merchant_name_en: string | null;
+            /** @default POINTS */
+            program_type: components["schemas"]["ProgramType"];
         };
         /** ErrorBody */
         ErrorBody: {
@@ -5288,6 +5450,8 @@ export interface components {
             /** New Customers */
             new_customers: number;
             period: components["schemas"]["Period"];
+            /** @default POINTS */
+            program_type: components["schemas"]["ProgramType"];
             /** Recent Transactions */
             recent_transactions: components["schemas"]["MerchantDashboardTransaction"][];
             /** Redeemed Points */
@@ -5340,6 +5504,8 @@ export interface components {
             id: string;
             /** Points Delta */
             points_delta: number | string;
+            /** @default POINTS */
+            program_type: components["schemas"]["ProgramType"];
             transaction_type: components["schemas"]["TransactionType"];
         };
         /** MerchantGoogleJob */
@@ -6009,10 +6175,36 @@ export interface components {
             /** Total Pages */
             total_pages: number;
         };
+        /** PaginatedResponse[ProductResponse] */
+        PaginatedResponse_ProductResponse_: {
+            /** Items */
+            items: components["schemas"]["ProductResponse"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
         /** PaginatedResponse[ProximityRow] */
         PaginatedResponse_ProximityRow_: {
             /** Items */
             items: components["schemas"]["ProximityRow"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
+        /** PaginatedResponse[PublicProgramBranch] */
+        PaginatedResponse_PublicProgramBranch_: {
+            /** Items */
+            items: components["schemas"]["PublicProgramBranch"][];
             /** Page */
             page: number;
             /** Page Size */
@@ -6534,6 +6726,8 @@ export interface components {
             customer_id: string;
             /** Manual Points */
             manual_points?: number | null;
+            /** Products */
+            products?: components["schemas"]["ProductQuantity"][];
             /** Purchase Amount */
             purchase_amount?: number | string | null;
             /** Purchase Quantity */
@@ -6555,6 +6749,10 @@ export interface components {
             /** Currency */
             currency: string;
             customer: components["schemas"]["CustomerIdentity"];
+            /** Products */
+            products?: components["schemas"]["PurchasedProduct"][];
+            /** @default POINTS */
+            program_type: components["schemas"]["ProgramType"];
             /** Purchase Amount */
             purchase_amount: string | null;
             /** Purchase Quantity */
@@ -6562,6 +6760,62 @@ export interface components {
             /** Settings Version */
             settings_version: number;
         };
+        /** ProductInput */
+        ProductInput: {
+            /** Branch Id */
+            branch_id?: string | null;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            /** Name Ar */
+            name_ar: string;
+            /** Name En */
+            name_en: string;
+        };
+        /** ProductQuantity */
+        ProductQuantity: {
+            /**
+             * Product Id
+             * Format: uuid
+             */
+            product_id: string;
+            /** Quantity */
+            quantity: number;
+        };
+        /** ProductResponse */
+        ProductResponse: {
+            /** Branch Id */
+            branch_id?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            /** Name */
+            name: string;
+            /** Name Ar */
+            name_ar: string;
+            /** Name En */
+            name_en: string;
+        };
+        /** ProgramSwitch */
+        ProgramSwitch: {
+            /** Expected Version */
+            expected_version: number;
+            program_type: components["schemas"]["ProgramType"];
+        };
+        /**
+         * ProgramType
+         * @enum {string}
+         */
+        ProgramType: "POINTS" | "STAMPS";
         /** ProviderCoverage */
         ProviderCoverage: {
             /** Custom Message */
@@ -6669,6 +6923,66 @@ export interface components {
             /** Selected Branches */
             selected_branches: components["schemas"]["LocationCoverage"][];
         };
+        /** PublicProgram */
+        PublicProgram: {
+            /** Allow Cross Branch Redemption */
+            allow_cross_branch_redemption: boolean;
+            /** Background Color */
+            background_color: string | null;
+            branches: components["schemas"]["PaginatedResponse_PublicProgramBranch_"];
+            /** Currency */
+            currency: string;
+            /** Description */
+            description: string | null;
+            /** Description Ar */
+            description_ar: string | null;
+            /** Description En */
+            description_en: string | null;
+            earning_mode: components["schemas"]["EarningMode"];
+            /** Email */
+            email: string | null;
+            /** Has Logo */
+            has_logo: boolean;
+            /** Maximum Points Per Transaction */
+            maximum_points_per_transaction: number | null;
+            /** Minimum Purchase Amount */
+            minimum_purchase_amount: string;
+            /** Name */
+            name: string;
+            /** Name Ar */
+            name_ar: string | null;
+            /** Name En */
+            name_en: string | null;
+            /** Phone */
+            phone: string | null;
+            /** Points Per Rule */
+            points_per_rule: number;
+            program_type: components["schemas"]["ProgramType"];
+            /** Purchase Amount Per Rule */
+            purchase_amount_per_rule: string;
+            rounding_mode: components["schemas"]["RoundingMode"];
+        };
+        /** PublicProgramBranch */
+        PublicProgramBranch: {
+            /** Address */
+            address: string;
+            /** Address Ar */
+            address_ar: string | null;
+            /** Address En */
+            address_en: string | null;
+            /** Name */
+            name: string;
+            /** Name Ar */
+            name_ar: string | null;
+            /** Name En */
+            name_en: string | null;
+            /** Phone */
+            phone: string | null;
+            /** Working Hours */
+            working_hours: {
+                [key: string]: components["schemas"]["OpeningInterval"][];
+            } | null;
+        };
         /** PublicReward */
         PublicReward: {
             /** Currency */
@@ -6689,6 +7003,8 @@ export interface components {
             name_en: string | null;
             /** Points Required */
             points_required: number | string;
+            /** @default POINTS */
+            program_type: components["schemas"]["ProgramType"];
             reward_type: components["schemas"]["RewardType"];
             /** Reward Value */
             reward_value: string | null;
@@ -6720,6 +7036,22 @@ export interface components {
             purchase_count: number;
             /** Total Amount */
             total_amount: string;
+        };
+        /** PurchasedProduct */
+        PurchasedProduct: {
+            /** Name */
+            name: string;
+            /** Name Ar */
+            name_ar: string;
+            /** Name En */
+            name_en: string;
+            /**
+             * Product Id
+             * Format: uuid
+             */
+            product_id: string;
+            /** Quantity */
+            quantity: number;
         };
         /** Purchases */
         Purchases: {
@@ -6832,6 +7164,7 @@ export interface components {
             name_en?: string | null;
             /** Points Delta */
             points_delta?: number | string | null;
+            program_type?: components["schemas"]["ProgramType"] | null;
         };
         /** RecentReport */
         RecentReport: {
@@ -6906,6 +7239,8 @@ export interface components {
              * @default 20
              */
             page_size: number;
+            /** Phone */
+            phone?: string | null;
             /** Search */
             search?: string | null;
         };
@@ -6925,6 +7260,8 @@ export interface components {
             expected_remaining_balance: number | string | null;
             /** Points Balance */
             points_balance: number | string;
+            /** @default POINTS */
+            program_type: components["schemas"]["ProgramType"];
             /** Redeemable Balance */
             redeemable_balance: number | string;
             /** Reward Revision */
@@ -7115,6 +7452,8 @@ export interface components {
             name_en?: string | null;
             /** Points Required */
             points_required: number | string;
+            /** @default POINTS */
+            program_type: components["schemas"]["ProgramType"];
             reward_type: components["schemas"]["RewardType"];
             /** Reward Value */
             reward_value: string | null;
@@ -7195,6 +7534,8 @@ export interface components {
             name_en?: string | null;
             /** Points Required */
             points_required: number | string;
+            /** @default POINTS */
+            program_type: components["schemas"]["ProgramType"];
             reward_type: components["schemas"]["RewardType"];
             /** Reward Value */
             reward_value: string | null;
@@ -7222,6 +7563,8 @@ export interface components {
             name_en?: string | null;
             /** Points Required */
             points_required: number | string;
+            /** @default POINTS */
+            program_type: components["schemas"]["ProgramType"];
             reward_type: components["schemas"]["RewardType"];
             /** Reward Value */
             reward_value: string | null;
@@ -7291,6 +7634,8 @@ export interface components {
             minimum_purchase_amount: string;
             /** Points Per Rule */
             points_per_rule: number;
+            /** @default POINTS */
+            program_type: components["schemas"]["ProgramType"];
             /** Purchase Amount Per Rule */
             purchase_amount_per_rule: string;
             rounding_mode: components["schemas"]["RoundingMode"];
@@ -7318,6 +7663,8 @@ export interface components {
             minimum_purchase_amount: string;
             /** Points Per Rule */
             points_per_rule: number;
+            /** @default POINTS */
+            program_type: components["schemas"]["ProgramType"];
             /** Purchase Amount Per Rule */
             purchase_amount_per_rule: string;
             rounding_mode: components["schemas"]["RoundingMode"];
@@ -7349,6 +7696,15 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** StampStyle */
+        StampStyle: {
+            /** Earned Color */
+            earned_color: string;
+            /** Icons */
+            icons: ("coffee" | "croissant" | "burger" | "pizza" | "iceCream" | "cake" | "shoppingBag" | "shirt" | "gift" | "scissors" | "car" | "star" | "heart" | "stamp")[];
+            /** Unearned Color */
+            unearned_color: string;
         };
         /** StartEmailChange */
         StartEmailChange: {
@@ -7591,6 +7947,10 @@ export interface components {
             merchant_id: string;
             /** Points Delta */
             points_delta: number | string;
+            /** Product Snapshot */
+            product_snapshot?: components["schemas"]["PurchasedProduct"][] | null;
+            /** @default POINTS */
+            program_type: components["schemas"]["ProgramType"];
             /** Purchase Amount */
             purchase_amount: string | null;
             /** Purchase Quantity */
@@ -7611,6 +7971,8 @@ export interface components {
             earned_points: number | string;
             /** Net Points */
             net_points: number | string;
+            /** @default POINTS */
+            program_type: components["schemas"]["ProgramType"];
             /** Redeemed Points */
             redeemed_points: number | string;
         };
@@ -12016,6 +12378,7 @@ export interface operations {
             query?: {
                 date_from?: string | null;
                 date_to?: string | null;
+                program_type?: components["schemas"]["ProgramType"] | null;
                 page?: number;
                 page_size?: number;
                 branch_id?: string | null;
@@ -14187,7 +14550,7 @@ export interface operations {
             header?: never;
             path: {
                 branch_id: string;
-                kind: "logo" | "strip";
+                kind: "logo" | "strip" | "stamp";
             };
             cookie?: never;
         };
@@ -15498,6 +15861,210 @@ export interface operations {
             };
         };
     };
+    eligible_products_api_v1_my_loyalty_products_get: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                is_active?: boolean | null;
+                page?: number;
+                page_size?: number;
+                sort_direction?: "asc" | "desc";
+                branch_id?: string | null;
+                for_earning?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResponse_ProductResponse_"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_product_api_v1_my_loyalty_products_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    replace_product_api_v1_my_loyalty_products__product_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     merchant_settings_api_v1_my_loyalty_settings_get: {
         parameters: {
             query?: never;
@@ -15614,11 +16181,81 @@ export interface operations {
             };
         };
     };
+    switch_program_api_v1_my_loyalty_settings_program_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProgramSwitch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     merchant_transactions_api_v1_my_loyalty_transactions_get: {
         parameters: {
             query?: {
                 date_from?: string | null;
                 date_to?: string | null;
+                program_type?: components["schemas"]["ProgramType"] | null;
                 page?: number;
                 page_size?: number;
                 branch_id?: string | null;
@@ -15923,6 +16560,122 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AudiencePreview"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    birthday_settings_api_v1_my_marketing_birthday_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthdaySettings"] | null;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_birthday_settings_api_v1_my_marketing_birthday_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BirthdaySettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthdaySettings"];
                 };
             };
             /** @description Unauthorized */
@@ -18907,7 +19660,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Merchant class review required */
+            /** @description Merchant class review pending or rejected */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -19048,7 +19801,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kind: "logo" | "strip";
+                kind: "logo" | "strip" | "stamp";
             };
             cookie?: {
                 customer_proof?: string;
@@ -19157,6 +19910,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CustomerRewards"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    public_program_api_v1_public_merchants__slug__program_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicProgram"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    public_program_logo_api_v1_public_merchants__slug__program_logo_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
                 };
             };
             /** @description Validation Error */

@@ -14,8 +14,10 @@ from pydantic import (
 
 from app.core.business_time import BUSINESS_ZONE
 from app.features.customers.phone import normalize_phone
+from app.features.loyalty.model import ProgramType
 from app.features.loyalty.schema import CustomerLoyaltyDetails
 from app.features.merchants.schema import WorkspaceDisplayName
+from app.features.wallet.schema import StampStyle
 from app.shared.fields import ExactInteger, Name, StrictBool, StrictInput
 from app.shared.pagination import CalendarFilters, ListFilters
 
@@ -118,6 +120,7 @@ class CustomerCount(StrictInput):
 
 
 class EnrollmentPage(StrictInput):
+    program_type: ProgramType = ProgramType.POINTS
     merchant_name: str
     merchant_name_ar: str | None
     merchant_name_en: str | None
@@ -133,6 +136,8 @@ class EnrollmentAccepted(StrictInput):
 
 
 class CustomerCardAppearance(StrictInput):
+    stamp_style: StampStyle | None = None
+    has_stamp_image: bool = False
     title: str
     title_ar: str | None
     title_en: str | None
@@ -143,6 +148,7 @@ class CustomerCardAppearance(StrictInput):
 
 
 class CustomerWalletSession(StrictInput):
+    program_type: ProgramType = ProgramType.POINTS
     merchant_slug: str
     merchant_name: str
     merchant_name_ar: str | None

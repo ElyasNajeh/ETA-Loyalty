@@ -22,6 +22,10 @@
             ],
             "title": "Last Activity"
           },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType",
+            "default": "POINTS"
+          },
           "redeemed_points": {
             "$ref": "#/components/schemas/Change"
           },
@@ -762,6 +766,47 @@
         "title": "Behavior",
         "type": "object"
       },
+      "BirthdaySettings": {
+        "additionalProperties": false,
+        "properties": {
+          "days_before": {
+            "maximum": 366.0,
+            "minimum": 0.0,
+            "title": "Days Before",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "local_time": {
+            "format": "time",
+            "title": "Local Time",
+            "type": "string"
+          },
+          "message_ar": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Message Ar",
+            "type": "string"
+          },
+          "message_en": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Message En",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "days_before",
+          "local_time",
+          "message_ar",
+          "message_en"
+        ],
+        "title": "BirthdaySettings",
+        "type": "object"
+      },
       "Body_put_logo_api_v1_merchants__merchant_id__logo_put": {
         "properties": {
           "file": {
@@ -844,6 +889,18 @@
               }
             ],
             "title": "Logo"
+          },
+          "stamp": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stamp"
           },
           "strip": {
             "anyOf": [
@@ -1175,10 +1232,25 @@
             "title": "Remove Logo",
             "type": "boolean"
           },
+          "remove_stamp": {
+            "default": false,
+            "title": "Remove Stamp",
+            "type": "boolean"
+          },
           "remove_strip": {
             "default": false,
             "title": "Remove Strip",
             "type": "boolean"
+          },
+          "stamp_style": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StampStyle"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "BranchDesignChanges",
@@ -1236,6 +1308,11 @@
             "title": "Has Logo",
             "type": "boolean"
           },
+          "has_stamp_image": {
+            "default": false,
+            "title": "Has Stamp Image",
+            "type": "boolean"
+          },
           "has_strip_image": {
             "title": "Has Strip Image",
             "type": "boolean"
@@ -1243,6 +1320,34 @@
           "label_color": {
             "title": "Label Color",
             "type": "string"
+          },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType",
+            "default": "POINTS"
+          },
+          "stamp_style": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StampStyle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stamp_threshold": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stamp Threshold"
           },
           "updated_at": {
             "format": "date-time",
@@ -2009,6 +2114,18 @@
                 "type": "null"
               }
             ]
+          },
+          "birthday_occurrence": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Birthday Occurrence"
           },
           "completed_at": {
             "anyOf": [
@@ -2987,6 +3104,18 @@
               }
             ]
           },
+          "birthday_occurrence": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Birthday Occurrence"
+          },
           "completed_at": {
             "anyOf": [
               {
@@ -3731,9 +3860,24 @@
             "title": "Has Logo",
             "type": "boolean"
           },
+          "has_stamp_image": {
+            "default": false,
+            "title": "Has Stamp Image",
+            "type": "boolean"
+          },
           "has_strip": {
             "title": "Has Strip",
             "type": "boolean"
+          },
+          "stamp_style": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StampStyle"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "title": {
             "title": "Title",
@@ -4024,16 +4168,33 @@
         "additionalProperties": false,
         "properties": {
           "loyalty_code": {
-            "maxLength": 32,
-            "minLength": 32,
-            "pattern": "^[0-9a-f]{32}$",
-            "title": "Loyalty Code",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "minLength": 32,
+                "pattern": "^[0-9a-f]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loyalty Code"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "maxLength": 48,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
           }
         },
-        "required": [
-          "loyalty_code"
-        ],
         "title": "CustomerLookup",
         "type": "object"
       },
@@ -4357,6 +4518,10 @@
             ],
             "title": "Points Required"
           },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType",
+            "default": "POINTS"
+          },
           "remaining_points": {
             "anyOf": [
               {
@@ -4404,6 +4569,10 @@
       },
       "CustomerRewards": {
         "properties": {
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType",
+            "default": "POINTS"
+          },
           "redeemable_balance": {
             "anyOf": [
               {
@@ -4561,6 +4730,10 @@
           "points": {
             "title": "Points",
             "type": "string"
+          },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType",
+            "default": "POINTS"
           },
           "promotional_consent": {
             "title": "Promotional Consent",
@@ -5268,6 +5441,14 @@
             ],
             "title": "Manual Points"
           },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/ProductQuantity"
+            },
+            "maxItems": 30,
+            "title": "Products",
+            "type": "array"
+          },
           "purchase_amount": {
             "anyOf": [
               {
@@ -5824,6 +6005,10 @@
               }
             ],
             "title": "Merchant Name En"
+          },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType",
+            "default": "POINTS"
           }
         },
         "required": [
@@ -7403,6 +7588,10 @@
           "period": {
             "$ref": "#/components/schemas/Period"
           },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType",
+            "default": "POINTS"
+          },
           "recent_transactions": {
             "items": {
               "$ref": "#/components/schemas/MerchantDashboardTransaction"
@@ -7574,6 +7763,10 @@
               }
             ],
             "title": "Points Delta"
+          },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType",
+            "default": "POINTS"
           },
           "transaction_type": {
             "$ref": "#/components/schemas/TransactionType"
@@ -9698,6 +9891,42 @@
         "title": "PaginatedResponse[PlatformPaymentView]",
         "type": "object"
       },
+      "PaginatedResponse_ProductResponse_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProductResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "total_pages"
+        ],
+        "title": "PaginatedResponse[ProductResponse]",
+        "type": "object"
+      },
       "PaginatedResponse_ProximityRow_": {
         "properties": {
           "items": {
@@ -9732,6 +9961,42 @@
           "total_pages"
         ],
         "title": "PaginatedResponse[ProximityRow]",
+        "type": "object"
+      },
+      "PaginatedResponse_PublicProgramBranch_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicProgramBranch"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "total_pages"
+        ],
+        "title": "PaginatedResponse[PublicProgramBranch]",
         "type": "object"
       },
       "PaginatedResponse_PublicReward_": {
@@ -11043,6 +11308,14 @@
             ],
             "title": "Manual Points"
           },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/ProductQuantity"
+            },
+            "maxItems": 30,
+            "title": "Products",
+            "type": "array"
+          },
           "purchase_amount": {
             "anyOf": [
               {
@@ -11125,6 +11398,17 @@
           "customer": {
             "$ref": "#/components/schemas/CustomerIdentity"
           },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/PurchasedProduct"
+            },
+            "title": "Products",
+            "type": "array"
+          },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType",
+            "default": "POINTS"
+          },
           "purchase_amount": {
             "anyOf": [
               {
@@ -11164,6 +11448,147 @@
         ],
         "title": "PreviewResponse",
         "type": "object"
+      },
+      "ProductInput": {
+        "additionalProperties": false,
+        "properties": {
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "is_active": {
+            "default": true,
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "name_ar": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name Ar",
+            "type": "string"
+          },
+          "name_en": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name En",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name_ar",
+          "name_en"
+        ],
+        "title": "ProductInput",
+        "type": "object"
+      },
+      "ProductQuantity": {
+        "additionalProperties": false,
+        "properties": {
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "quantity": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 2147483647.0,
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "product_id",
+          "quantity"
+        ],
+        "title": "ProductQuantity",
+        "type": "object"
+      },
+      "ProductResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "default": true,
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "name_ar": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name Ar",
+            "type": "string"
+          },
+          "name_en": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name En",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name_ar",
+          "name_en",
+          "id",
+          "name"
+        ],
+        "title": "ProductResponse",
+        "type": "object"
+      },
+      "ProgramSwitch": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 2147483647.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType"
+          }
+        },
+        "required": [
+          "program_type",
+          "expected_version"
+        ],
+        "title": "ProgramSwitch",
+        "type": "object"
+      },
+      "ProgramType": {
+        "enum": [
+          "POINTS",
+          "STAMPS"
+        ],
+        "title": "ProgramType",
+        "type": "string"
       },
       "ProviderCoverage": {
         "properties": {
@@ -11421,6 +11846,280 @@
         "title": "ProximityStatus",
         "type": "object"
       },
+      "PublicProgram": {
+        "properties": {
+          "allow_cross_branch_redemption": {
+            "title": "Allow Cross Branch Redemption",
+            "type": "boolean"
+          },
+          "background_color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background Color"
+          },
+          "branches": {
+            "$ref": "#/components/schemas/PaginatedResponse_PublicProgramBranch_"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "description_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description Ar"
+          },
+          "description_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description En"
+          },
+          "earning_mode": {
+            "$ref": "#/components/schemas/EarningMode"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "has_logo": {
+            "title": "Has Logo",
+            "type": "boolean"
+          },
+          "maximum_points_per_transaction": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum Points Per Transaction"
+          },
+          "minimum_purchase_amount": {
+            "title": "Minimum Purchase Amount",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Ar"
+          },
+          "name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name En"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "points_per_rule": {
+            "title": "Points Per Rule",
+            "type": "integer"
+          },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType"
+          },
+          "purchase_amount_per_rule": {
+            "title": "Purchase Amount Per Rule",
+            "type": "string"
+          },
+          "rounding_mode": {
+            "$ref": "#/components/schemas/RoundingMode"
+          }
+        },
+        "required": [
+          "name",
+          "name_ar",
+          "name_en",
+          "description",
+          "description_ar",
+          "description_en",
+          "phone",
+          "email",
+          "has_logo",
+          "background_color",
+          "program_type",
+          "earning_mode",
+          "points_per_rule",
+          "currency",
+          "purchase_amount_per_rule",
+          "minimum_purchase_amount",
+          "maximum_points_per_transaction",
+          "rounding_mode",
+          "allow_cross_branch_redemption",
+          "branches"
+        ],
+        "title": "PublicProgram",
+        "type": "object"
+      },
+      "PublicProgramBranch": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "address_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Ar"
+          },
+          "address_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address En"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Ar"
+          },
+          "name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name En"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "working_hours": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "#/components/schemas/OpeningInterval"
+                  },
+                  "type": "array"
+                },
+                "propertyNames": {
+                  "enum": [
+                    "mon",
+                    "tue",
+                    "wed",
+                    "thu",
+                    "fri",
+                    "sat",
+                    "sun"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Working Hours"
+          }
+        },
+        "required": [
+          "name",
+          "name_ar",
+          "name_en",
+          "address",
+          "address_ar",
+          "address_en",
+          "working_hours",
+          "phone"
+        ],
+        "title": "PublicProgramBranch",
+        "type": "object"
+      },
       "PublicReward": {
         "properties": {
           "currency": {
@@ -11514,6 +12213,10 @@
               }
             ],
             "title": "Points Required"
+          },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType",
+            "default": "POINTS"
           },
           "reward_type": {
             "$ref": "#/components/schemas/RewardType"
@@ -11625,6 +12328,43 @@
           "average_amount"
         ],
         "title": "PurchaseStatistics",
+        "type": "object"
+      },
+      "PurchasedProduct": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "name_ar": {
+            "title": "Name Ar",
+            "type": "string"
+          },
+          "name_en": {
+            "title": "Name En",
+            "type": "string"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "quantity": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 2147483647.0,
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "product_id",
+          "quantity",
+          "name",
+          "name_ar",
+          "name_en"
+        ],
+        "title": "PurchasedProduct",
         "type": "object"
       },
       "Purchases": {
@@ -11918,6 +12658,16 @@
               }
             ],
             "title": "Points Delta"
+          },
+          "program_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProgramType"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -12157,6 +12907,19 @@
             "title": "Page Size",
             "type": "integer"
           },
+          "phone": {
+            "anyOf": [
+              {
+                "maxLength": 48,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
           "search": {
             "anyOf": [
               {
@@ -12215,6 +12978,10 @@
               }
             ],
             "title": "Points Balance"
+          },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType",
+            "default": "POINTS"
           },
           "redeemable_balance": {
             "anyOf": [
@@ -12805,6 +13572,10 @@
             ],
             "title": "Points Required"
           },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType",
+            "default": "POINTS"
+          },
           "reward_type": {
             "$ref": "#/components/schemas/RewardType"
           },
@@ -13112,6 +13883,10 @@
             ],
             "title": "Points Required"
           },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType",
+            "default": "POINTS"
+          },
           "reward_type": {
             "$ref": "#/components/schemas/RewardType"
           },
@@ -13231,6 +14006,10 @@
               }
             ],
             "title": "Points Required"
+          },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType",
+            "default": "POINTS"
           },
           "reward_type": {
             "$ref": "#/components/schemas/RewardType"
@@ -13390,6 +14169,10 @@
             "title": "Points Per Rule",
             "type": "integer"
           },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType",
+            "default": "POINTS"
+          },
           "purchase_amount_per_rule": {
             "title": "Purchase Amount Per Rule",
             "type": "string"
@@ -13455,6 +14238,10 @@
           "points_per_rule": {
             "title": "Points Per Rule",
             "type": "integer"
+          },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType",
+            "default": "POINTS"
           },
           "purchase_amount_per_rule": {
             "title": "Purchase Amount Per Rule",
@@ -13529,6 +14316,53 @@
           "updated_at"
         ],
         "title": "SettingsView",
+        "type": "object"
+      },
+      "StampStyle": {
+        "additionalProperties": false,
+        "properties": {
+          "earned_color": {
+            "pattern": "^#[a-fA-F0-9]{6}$",
+            "title": "Earned Color",
+            "type": "string"
+          },
+          "icons": {
+            "items": {
+              "enum": [
+                "coffee",
+                "croissant",
+                "burger",
+                "pizza",
+                "iceCream",
+                "cake",
+                "shoppingBag",
+                "shirt",
+                "gift",
+                "scissors",
+                "car",
+                "star",
+                "heart",
+                "stamp"
+              ],
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Icons",
+            "type": "array"
+          },
+          "unearned_color": {
+            "pattern": "^#[a-fA-F0-9]{6}$",
+            "title": "Unearned Color",
+            "type": "string"
+          }
+        },
+        "required": [
+          "icons",
+          "earned_color",
+          "unearned_color"
+        ],
+        "title": "StampStyle",
         "type": "object"
       },
       "StartEmailChange": {
@@ -14163,6 +14997,24 @@
             ],
             "title": "Points Delta"
           },
+          "product_snapshot": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PurchasedProduct"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Snapshot"
+          },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType",
+            "default": "POINTS"
+          },
           "purchase_amount": {
             "anyOf": [
               {
@@ -14281,6 +15133,10 @@
               }
             ],
             "title": "Net Points"
+          },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType",
+            "default": "POINTS"
           },
           "redeemed_points": {
             "anyOf": [
@@ -23392,6 +24248,22 @@
           },
           {
             "in": "query",
+            "name": "program_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ProgramType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Program Type"
+            }
+          },
+          {
+            "in": "query",
             "name": "page",
             "required": false,
             "schema": {
@@ -27086,7 +27958,8 @@
             "schema": {
               "enum": [
                 "logo",
-                "strip"
+                "strip",
+                "stamp"
               ],
               "title": "Kind",
               "type": "string"
@@ -28922,7 +29795,7 @@
     },
     "/api/v1/my/loyalty/customer-lookup": {
       "post": {
-        "description": "Identify an active merchant customer using an opaque loyalty code.",
+        "description": "Identify an active merchant customer using a card code or an exact phone number.",
         "operationId": "lookup_customer_api_v1_my_loyalty_customer_lookup_post",
         "requestBody": {
           "content": {
@@ -29094,6 +29967,354 @@
         ]
       }
     },
+    "/api/v1/my/loyalty/products": {
+      "get": {
+        "operationId": "eligible_products_api_v1_my_loyalty_products_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "is_active",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Is Active"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "exclusiveMinimum": 0,
+              "maximum": 100,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort_direction",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Sort Direction",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "for_earning",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "For Earning",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_ProductResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Eligible Products",
+        "tags": [
+          "Loyalty"
+        ]
+      },
+      "post": {
+        "operationId": "create_product_api_v1_my_loyalty_products_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Create Product",
+        "tags": [
+          "Loyalty"
+        ]
+      }
+    },
+    "/api/v1/my/loyalty/products/{product_id}": {
+      "put": {
+        "operationId": "replace_product_api_v1_my_loyalty_products__product_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Product Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Replace Product",
+        "tags": [
+          "Loyalty"
+        ]
+      }
+    },
     "/api/v1/my/loyalty/settings": {
       "get": {
         "operationId": "merchant_settings_api_v1_my_loyalty_settings_get",
@@ -29234,6 +30455,92 @@
         ]
       }
     },
+    "/api/v1/my/loyalty/settings/program": {
+      "post": {
+        "operationId": "switch_program_api_v1_my_loyalty_settings_program_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProgramSwitch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Switch Program",
+        "tags": [
+          "Loyalty"
+        ]
+      }
+    },
     "/api/v1/my/loyalty/transactions": {
       "get": {
         "operationId": "merchant_transactions_api_v1_my_loyalty_transactions_get",
@@ -29270,6 +30577,22 @@
                 }
               ],
               "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "program_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ProgramType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Program Type"
             }
           },
           {
@@ -29908,6 +31231,154 @@
           }
         ],
         "summary": "Audience Preview",
+        "tags": [
+          "Wallet marketing"
+        ]
+      }
+    },
+    "/api/v1/my/marketing/birthday": {
+      "get": {
+        "operationId": "birthday_settings_api_v1_my_marketing_birthday_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BirthdaySettings"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Birthday Settings Api V1 My Marketing Birthday Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Birthday Settings",
+        "tags": [
+          "Wallet marketing"
+        ]
+      },
+      "put": {
+        "operationId": "update_birthday_settings_api_v1_my_marketing_birthday_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BirthdaySettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BirthdaySettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Update Birthday Settings",
         "tags": [
           "Wallet marketing"
         ]
@@ -34900,7 +36371,7 @@
                 }
               }
             },
-            "description": "Merchant class review required"
+            "description": "Merchant class review pending or rejected"
           },
           "413": {
             "content": {
@@ -35067,7 +36538,8 @@
             "schema": {
               "enum": [
                 "logo",
-                "strip"
+                "strip",
+                "stamp"
               ],
               "title": "Kind",
               "type": "string"
@@ -35257,6 +36729,134 @@
           }
         },
         "summary": "Private Rewards",
+        "tags": [
+          "Wallet"
+        ]
+      }
+    },
+    "/api/v1/public/merchants/{slug}/program": {
+      "get": {
+        "operationId": "public_program_api_v1_public_merchants__slug__program_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "exclusiveMinimum": 0,
+              "maximum": 100,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicProgram"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "summary": "Public Program",
+        "tags": [
+          "Wallet"
+        ]
+      }
+    },
+    "/api/v1/public/merchants/{slug}/program/logo": {
+      "get": {
+        "operationId": "public_program_logo_api_v1_public_merchants__slug__program_logo_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "summary": "Public Program Logo",
         "tags": [
           "Wallet"
         ]

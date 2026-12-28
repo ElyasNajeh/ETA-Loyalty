@@ -17,8 +17,9 @@ from app.db.database import SessionLocal
 from app.features.customers.model import Customer
 from app.features.customers.consent import consent_key
 from app.features.branches.model import Branch
-from app.features.marketing import service
+from app.features.marketing import birthday, service
 from app.features.marketing.model import (
+    BirthdaySchedule,
     Campaign,
     CampaignRecipient,
     CampaignStatus,
@@ -103,6 +104,12 @@ async def start_due(db: AsyncSession) -> bool:
         reason = "BRANCH_COVERAGE_ENDED"
     elif not merchant.marketing_enabled:
         reason = "MARKETING_DISABLED"
+    elif campaign.birthday_occurrence is not None and not await db.scalar(
+        select(BirthdaySchedule.enabled).where(
+            BirthdaySchedule.merchant_id == merchant.id
+        )
+    ):
+        reason = "BIRTHDAY_AUTOMATION_DISABLED"
     elif not await db.scalar(
         select(User.id)
         .where(
@@ -145,6 +152,14 @@ def _reason(provider_enabled: bool):
             "BRANCH_COVERAGE_ENDED",
         ),
         (Merchant.marketing_enabled.is_(False), "MARKETING_DISABLED"),
+        (
+            Campaign.birthday_occurrence.is_not(None)
+            & ~exists().where(
+                BirthdaySchedule.merchant_id == Merchant.id,
+                BirthdaySchedule.enabled,
+            ),
+            "BIRTHDAY_AUTOMATION_DISABLED",
+        ),
         (Customer.is_active.is_(False), "CUSTOMER_INACTIVE"),
         (
             ~exists().where(
@@ -485,6 +500,8 @@ async def run_campaigns(
     while not stop.is_set():
         try:
             async with SessionLocal.begin() as db:
+                birthday_queued = client is not None and await birthday.enqueue_due(db)
+            async with SessionLocal.begin() as db:
                 started = await start_due(db)
             async with SessionLocal.begin() as db:
                 claims, changed = await claim_recipients(db, client is not None)
@@ -502,7 +519,7 @@ async def run_campaigns(
                         )
             async with SessionLocal.begin() as db:
                 await complete_campaigns(db)
-            if started or changed:
+            if birthday_queued or started or changed:
                 continue
         except (SQLAlchemyError, OSError) as exc:
             log_event(

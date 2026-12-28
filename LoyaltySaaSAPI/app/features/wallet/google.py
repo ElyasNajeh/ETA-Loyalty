@@ -37,11 +37,21 @@ def localized_string(english: str, arabic: str) -> dict:
 
 
 class GoogleError(Exception):
-    def __init__(self, code: str, *, status: int = 0, retry_after: float | None = None):
+    def __init__(
+        self,
+        code: str,
+        *,
+        status: int = 0,
+        retry_after: float | None = None,
+        stage: str | None = None,
+        differing_fields: tuple[str, ...] = (),
+    ):
         super().__init__(code)
         self.code = code
         self.status = status
         self.retry_after = retry_after
+        self.stage = stage
+        self.differing_fields = differing_fields
 
 
 def load_google_credentials(config: Settings = settings) -> Credentials:
@@ -199,7 +209,8 @@ class GoogleWallet:
                 404: "GOOGLE_NOT_FOUND",
                 409: "GOOGLE_CONFLICT",
             }.get(status, "GOOGLE_REQUEST_REJECTED")
-            if status == 400 and path.startswith("loyaltyObject"):
+            if status == 400 and path.startswith("loyaltyObject") and not message:
+                code = "GOOGLE_OBJECT_REQUEST_REJECTED"
                 try:
                     errors = response.json()["error"]["errors"]
                     if any(
@@ -227,9 +238,11 @@ class GoogleWallet:
             "origins": [urlsplit(settings.PUBLIC_BASE_URL).netloc],
             "payload": {"loyaltyObjects": [{"id": object_id}]},
         }
-        return "https://pay.google.com/gp/v/save/" + jwt.encode(
-            self.credentials.signer, claims
-        ).decode("ascii")
+        try:
+            token = jwt.encode(self.credentials.signer, claims).decode("ascii")
+        except (exceptions.GoogleAuthError, OSError, TypeError, ValueError):
+            raise GoogleError("GOOGLE_SAVE_SIGNING_FAILED", stage="save_jwt") from None
+        return f"https://pay.google.com/gp/v/save/{token}"
 
     async def synchronize(
         self,
@@ -263,11 +276,7 @@ class GoogleWallet:
                 current = await self.request("GET", resource_path)
 
         self._validate_identity(collection, current, desired)
-        changes = {
-            key: value
-            for key, value in desired.items()
-            if key != "id" and not _matches(current.get(key), value)
-        }
+        changes = _differences(collection, current, desired)
         if collection == "loyaltyClass":
             review = review_status(current)
             if (review == "DRAFT" and allow_create) or (
@@ -277,7 +286,7 @@ class GoogleWallet:
             elif changes and review == "DRAFT":
                 changes["reviewStatus"] = "DRAFT"
             elif changes:
-                raise GoogleError("GOOGLE_CLASS_REVIEW_REQUIRED")
+                raise class_review_failure(review)
         if changes:
             current_points = current.get("loyaltyPoints")
             updated_points = changes.get("loyaltyPoints")
@@ -297,12 +306,17 @@ class GoogleWallet:
                 await before_write()
             current = await self.request("PATCH", resource_path, changes)
             self._validate_identity(collection, current, desired)
-            if any(
-                not _matches(current.get(key), value)
-                for key, value in desired.items()
-                if key != "id"
-            ):
-                raise GoogleError("GOOGLE_RECONCILIATION_REQUIRED", retry_after=30)
+            remaining = _differences(collection, current, desired)
+            if remaining:
+                current = await self.request("GET", resource_path)
+                self._validate_identity(collection, current, desired)
+                remaining = _differences(collection, current, desired)
+                if remaining:
+                    raise GoogleError(
+                        "GOOGLE_RECONCILIATION_REQUIRED",
+                        retry_after=30,
+                        differing_fields=tuple(remaining),
+                    )
         return current
 
     @staticmethod
@@ -317,6 +331,16 @@ class GoogleWallet:
             raise GoogleError("GOOGLE_RESOURCE_MISMATCH")
 
 
+def class_review_failure(review: str | None) -> GoogleError:
+    if review == "REJECTED":
+        return GoogleError("GOOGLE_CLASS_REJECTED", stage="class_review")
+    if review in {"DRAFT", "UNDER_REVIEW"}:
+        return GoogleError("GOOGLE_CLASS_REVIEW_REQUIRED", stage="class_review")
+    return GoogleError(
+        "GOOGLE_CLASS_STATUS_UNKNOWN", stage="class_review", retry_after=30
+    )
+
+
 def review_status(resource: dict) -> str:
     value = str(resource.get("reviewStatus", "")).replace("_", "").lower()
     return {
@@ -325,6 +349,46 @@ def review_status(resource: dict) -> str:
         "approved": "APPROVED",
         "rejected": "REJECTED",
     }.get(value, "UNKNOWN")
+
+
+def _differences(collection: str, current: dict, desired: dict) -> dict:
+    return {
+        key: value
+        for key, value in desired.items()
+        if key != "id"
+        and not (
+            _class_field_matches(current, key, value)
+            if collection == "loyaltyClass"
+            else _matches(current.get(key), value)
+        )
+    }
+
+
+_LOCALIZED_CLASS_NAMES = {
+    "issuerName": "localizedIssuerName",
+    "programName": "localizedProgramName",
+}
+_HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
+
+
+def _class_field_matches(current: dict, key: str, desired: object) -> bool:
+    value = current.get(key)
+    if key not in current and key in _LOCALIZED_CLASS_NAMES:
+        # Google can return only the localized representation for bilingual names.
+        localized = current.get(_LOCALIZED_CLASS_NAMES[key])
+        if isinstance(localized, dict):
+            default = localized.get("defaultValue")
+            if isinstance(default, dict):
+                value = default.get("value")
+    if (
+        key == "hexBackgroundColor"
+        and isinstance(value, str)
+        and isinstance(desired, str)
+        and _HEX_COLOR.fullmatch(value)
+        and _HEX_COLOR.fullmatch(desired)
+    ):
+        return value.lower() == desired.lower()
+    return _matches(value, desired)
 
 
 def _matches(current, desired) -> bool:

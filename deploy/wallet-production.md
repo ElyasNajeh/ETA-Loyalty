@@ -71,12 +71,14 @@ Use a disposable merchant, covered branch and consenting test customer. Confirm 
 
 For the reported December 26 Android attempt, the provider's read-only class listing returned one ETA-format class in Draft. The issuer lookup and public PNG succeeded. A Draft class cannot issue an object. After deployment, the next authorized issuance request submits that existing class for review under its original ID. Review and Android device acceptance are separate steps. [Google class review](https://developers.google.com/wallet/reference/rest/v1/loyaltyclass)
 
-If the device still shows an issuer error, run this read-only VPS check for the reported local window. It prints issuance events and HTTP status from the API logs. Adjust the window for a later retry. Use the deployment script's Compose project if it explicitly names one.
+The December 28 issuance failure reached Google successfully and was blocked by the API's class reconciliation check. A read-only comparison found two approved classes where Google returned the bilingual names only in their localized fields and changed the case of the six-digit background color. The API compares the effective default names and the color value, and still verifies the full desired translations and existing resource IDs. When a PATCH response remains different, a single GET checks what Google stored. A persistent mismatch fails closed with `GOOGLE_RECONCILIATION_REQUIRED` and logs only the differing field names. After an authorized rollout, retry issuance through the existing customer flow. An approved class with matching branding should need no PATCH. Verify issuance and physical installation separately. [Google loyalty class fields](https://developers.google.com/wallet/reference/rest/v1/loyaltyclass)
+
+When the browser reports a Wallet failure, record the issuance HTTP status and code from the Network panel. Use the local attempt time to select a narrow window in the read-only VPS log check below. It prints allowlisted diagnostics without response bodies or signed URLs. Use the deployment script's Compose project if it explicitly names one.
 
 ```bash
 cd /opt/eta-loyalty/app
 docker compose --env-file .env -f docker-compose.prod.yml logs --no-color --no-log-prefix \
-  --since '2026-12-26T00:00:00+02:00' --until '2026-12-26T12:40:00+02:00' api |
+  --since '2026-12-28T15:21:00+02:00' --until '2026-12-28T15:27:00+02:00' api |
 python3 -c '
 import json, re, sys
 for line in sys.stdin:
@@ -89,9 +91,12 @@ for line in sys.stdin:
         continue
     if row.get("event") == "google_wallet_issuance_unavailable":
         reason = row.get("reason", "")
-        if isinstance(reason, str) and re.fullmatch(r"GOOGLE_[A-Z_]+", reason):
+        if isinstance(reason, str) and re.fullmatch(r"GOOGLE_[A-Z_]{1,55}", reason):
             provider_status = row.get("provider_status")
-            print(stamp, reason, provider_status if type(provider_status) is int else "unknown")
+            stage = row.get("stage")
+            if stage not in ("configuration", "class_sync", "class_review", "object_sync", "save_jwt"):
+                stage = "unknown"
+            print(stamp, stage, reason, provider_status if type(provider_status) is int else "unknown")
     if row.get("event") == "request_completed" and row.get("route") == "/public/customers/google-wallet/{slug}":
         status = row.get("status")
         if type(status) is int:
@@ -99,7 +104,61 @@ for line in sys.stdin:
 '
 ```
 
-An issuance `409` with `GOOGLE_CLASS_REVIEW_REQUIRED` means the API withheld a save URL. An issuance `200` confirms that the API returned a signed URL. If Google rejects that URL, record the exact Google screen message and time, confirm the same class is approved in the Wallet Console, and repeat with the designated test device and Google account. Share only the sanitized output and the screen message. Keep signed URLs, customer data, and credentials private.
+An issuance `409` with `GOOGLE_CLASS_REVIEW_REQUIRED` means the API is waiting for the class to become usable. `GOOGLE_CLASS_REJECTED` means review rejected the class, which requires checking the class in the Wallet Console. A `503` with `GOOGLE_WALLET_UNAVAILABLE` means the application API did not return a save link. The issue log distinguishes provider access, rejections, coordination, and signing. No Google save page is involved when this API response is returned. An issuance `200` confirms that the API returned a signed URL. If Google rejects that URL, record the exact Google screen message and time, confirm the same class is approved in the Wallet Console, and repeat with the designated test device and Google account. Share only the sanitized output and the screen message. Keep signed URLs, customer data, and credentials private.
+
+The following checks use the running service configuration. They print feature flags, credential readability, readiness, and aggregate database state. An issuer GET can confirm read access with the configured credential. Publishing eligibility is available separately in the Wallet Console. Cardholder fields, class and object identifiers, private files, and provider payloads are omitted.
+
+```bash
+cd /opt/eta-loyalty/app
+git rev-parse --short HEAD
+docker compose --env-file .env -f docker-compose.prod.yml --profile wallet ps api ui wallet-worker
+docker compose --env-file .env -f docker-compose.prod.yml exec -T api python - <<'PY'
+import asyncio
+from pathlib import Path
+from urllib.request import urlopen
+
+from sqlalchemy import text
+
+from app.core.config import settings
+from app.db.database import SessionLocal
+from app.features.wallet.google import GoogleError, GoogleWallet, load_google_credentials
+
+
+async def main():
+    print("Production mode", settings.APP_ENV == "production")
+    print("Google Wallet enabled", settings.GOOGLE_WALLET_ENABLED)
+    print("Issuer and service project configured", bool(settings.GOOGLE_WALLET_ISSUER_ID and settings.GOOGLE_WALLET_PROJECT_ID))
+    path = Path(settings.GOOGLE_WALLET_CREDENTIALS_PATH or "")
+    print("Credential mount available", path.is_file())
+    with urlopen("http://127.0.0.1:8000/health/ready", timeout=5) as response:
+        print("Internal readiness HTTP", response.status)
+    async with SessionLocal.begin() as db:
+        await db.execute(text("SET TRANSACTION READ ONLY"))
+        for label, query in (
+            ("Local class review counts", "SELECT COALESCE(review_status, 'UNKNOWN'), count(*) FROM google_wallet_classes GROUP BY 1"),
+            ("Local object counts", "SELECT count(*), count(issued_at) FROM google_wallet_objects"),
+            ("Google job counts", "SELECT status, count(*) FROM wallet_update_jobs WHERE google_class_id IS NOT NULL OR google_object_id IS NOT NULL GROUP BY status"),
+        ):
+            print(label, (await db.execute(text(query))).all())
+    if settings.GOOGLE_WALLET_ENABLED:
+        try:
+            credential = load_google_credentials()
+        except RuntimeError:
+            print("Google credential configuration rejected")
+            return
+        client = GoogleWallet(credential)
+        try:
+            await client.request("GET", f"issuer/{settings.GOOGLE_WALLET_ISSUER_ID}")
+            print("Google issuer GET HTTP 200")
+        except GoogleError as exc:
+            print("Google issuer GET failed", exc.code, exc.status)
+        finally:
+            await client.aclose()
+
+
+asyncio.run(main())
+PY
+```
 
 ## Customer enrollment migration
 

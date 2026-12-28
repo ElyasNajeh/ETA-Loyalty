@@ -3,6 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as z from 'zod/mini'
+import { EntityPicker } from '@/components/shared/entity-picker'
 import { AsyncContent } from '@/components/shared/async-content'
 import { LoadingButton } from '@/components/shared/loading-button'
 import { TextField } from '@/components/shared/text-field'
@@ -25,10 +26,17 @@ type Customer = Schema['CustomerIdentity']
 type Request = ReturnType<typeof useOwnerApi>['request']
 type Run = (task: () => Promise<void>) => Promise<void>
 const Camera = lazy(() => import('./camera'))
+const cardCode = /^[a-f0-9]{32}$/i
+const phone = /^\+?[0-9\u0660-\u0669\u06f0-\u06f9 ().-]{7,48}$/
 const codeSchema = z.object({
   loyalty_code: z
     .string()
-    .check(z.refine((value) => /^[a-f0-9]{32}$/i.test(value.trim()), 'owner.invalidCode')),
+    .check(
+      z.refine(
+        (value) => cardCode.test(value.trim()) || phone.test(value.trim()),
+        'owner.invalidLookup',
+      ),
+    ),
 })
 const registration = z.object({
   full_name: accountFields.full_name,
@@ -226,7 +234,10 @@ export function Lookup({
       noValidate
       onSubmit={form.handleSubmit(({ loyalty_code }) =>
         run(async () => {
-          const data = { loyalty_code: loyalty_code.trim().toLowerCase() }
+          const input = loyalty_code.trim()
+          const data = cardCode.test(input)
+            ? { loyalty_code: input.toLowerCase() }
+            : { phone: input }
           if (!redeemOnly) {
             onCustomer(
               await request<Customer>('/my/loyalty/customer-lookup', { method: 'POST', data }),
@@ -251,7 +262,7 @@ export function Lookup({
         </Suspense>
       )}
       <TextField
-        label={t('owner.cardCode')}
+        label={t('owner.cardOrPhone')}
         field={form.register('loyalty_code')}
         required
         dir="ltr"
@@ -354,6 +365,7 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
   const { t } = useTranslation()
   const api = useOwnerApi()
   const [submitted, setSubmitted] = useState(false)
+  const [products, setProducts] = useState<Schema['ProductResponse'][]>([])
   const [preview, setPreview] = useState<{
     result: Schema['PreviewResponse']
     confirm: Schema['EarnInput']
@@ -364,6 +376,10 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
   })
   const manual = settings.data?.earning_mode === 'MANUAL'
   const quantity = settings.data?.earning_mode === 'QUANTITY_BASED'
+  const stamps = settings.data?.program_type === 'STAMPS'
+  const itemized = quantity && stamps
+  const itemLabel = (product: Schema['ProductResponse']) =>
+    api.language === 'ar' ? product.name_ar : product.name_en
   const needsPurchase =
     settings.data !== undefined &&
     (settings.data.earning_mode === 'PURCHASE_BASED' ||
@@ -371,7 +387,19 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
   const validation = z.object({
     purchase_quantity: z
       .string()
-      .check(z.refine((value) => !quantity || validRulePoints(value), 'owner.validQuantity')),
+      .check(
+        z.refine((value) => !quantity || itemized || validRulePoints(value), 'owner.validQuantity'),
+      ),
+    items: z
+      .record(z.string(), z.string())
+      .check(
+        z.refine(
+          (value) =>
+            !itemized ||
+            (products.length > 0 && products.every(({ id }) => validRulePoints(value[id] ?? ''))),
+          'owner.validProductQuantities',
+        ),
+      ),
     manual_points: z
       .string()
       .check(z.refine((value) => !manual || validRulePoints(value), 'owner.validPoints')),
@@ -385,6 +413,7 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
     manual_points: '',
     purchase_amount: '',
     purchase_quantity: '',
+    items: {},
   })
   const { errors } = form.formState
 
@@ -392,9 +421,12 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
     return (
       <div className="grid gap-2">
         <p>
-          {t('owner.pointsToEarn', {
-            points: formatInteger(preview.result.calculated_points, api.language),
-          })}
+          {t(
+            preview.result.program_type === 'STAMPS' ? 'owner.stampsToEarn' : 'owner.pointsToEarn',
+            {
+              points: formatInteger(preview.result.calculated_points, api.language),
+            },
+          )}
         </p>
         <p>
           {t('owner.balanceAfter', {
@@ -442,7 +474,14 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
                 customer_id: customer.id,
                 branch_id: branchId,
                 ...(manual && { manual_points: Number(values.manual_points) }),
-                ...(quantity && { purchase_quantity: Number(values.purchase_quantity) }),
+                ...(quantity &&
+                  !itemized && { purchase_quantity: Number(values.purchase_quantity) }),
+                ...(itemized && {
+                  products: products.map(({ id }) => ({
+                    product_id: id,
+                    quantity: Number(values.items[id]),
+                  })),
+                }),
                 ...(needsPurchase && { purchase_amount: values.purchase_amount }),
               }
               try {
@@ -478,7 +517,7 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
         >
           {manual && (
             <TextField
-              label={t('owner.points')}
+              label={t(stamps ? 'owner.unit.STAMPS' : 'owner.points')}
               field={form.register('manual_points')}
               error={errors.manual_points?.message}
               required
@@ -486,7 +525,49 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
               dir="ltr"
             />
           )}
-          {quantity && (
+          {itemized && (
+            <div className="grid gap-3">
+              <EntityPicker<Schema['ProductResponse']>
+                title={t('owner.searchProducts')}
+                scope={[...api.key, 'loyalty-products', 'earning', branchId]}
+                load={(params, signal) =>
+                  api.request('/my/loyalty/products', {
+                    params: { ...params, branch_id: branchId, for_earning: true },
+                    signal,
+                  })
+                }
+                display={itemLabel}
+                selected={products.map(({ id }) => id)}
+                pick={(product) => {
+                  if (pending) return
+                  if (products.some(({ id }) => id === product.id)) {
+                    setProducts(products.filter(({ id }) => id !== product.id))
+                    form.unregister(`items.${product.id}`)
+                  } else if (products.length < 30) {
+                    setProducts([...products, product])
+                    form.setValue(`items.${product.id}`, '1')
+                  }
+                }}
+              />
+              {products.map((product) => (
+                <TextField
+                  key={product.id}
+                  label={t('owner.productQuantity', { name: itemLabel(product) })}
+                  field={form.register(`items.${product.id}`)}
+                  error={errors.items?.[product.id]?.message}
+                  required
+                  inputMode="numeric"
+                  dir="ltr"
+                />
+              ))}
+              {typeof errors.items?.message === 'string' && (
+                <p role="alert" className="text-sm text-danger">
+                  {t(errors.items.message)}
+                </p>
+              )}
+            </div>
+          )}
+          {quantity && !itemized && (
             <TextField
               label={t('owner.purchaseQuantity')}
               field={form.register('purchase_quantity')}
@@ -580,12 +661,12 @@ function Redeem({
     )
   return (
     <QuerySection query={catalog}>
-      {({ rewards, redeemable_balance, selected_reward }) => {
+      {({ rewards, redeemable_balance, selected_reward, program_type }) => {
         const offered = rewardId ? (selected_reward ? [selected_reward] : []) : rewards.items
         return (
           <div className="grid gap-2">
             <p>
-              {t('owner.availablePoints', {
+              {t(program_type === 'STAMPS' ? 'owner.availableStamps' : 'owner.availablePoints', {
                 points: formatInteger(redeemable_balance, api.language),
               })}
             </p>
@@ -629,7 +710,11 @@ function Redeem({
                   )?.text ?? reward.name}
                 </bdi>
                 <span>
-                  {formatInteger(reward.points_required, api.language)}
+                  {program_type === 'STAMPS'
+                    ? t('owner.stampsValue', {
+                        points: formatInteger(reward.points_required, api.language),
+                      })
+                    : formatInteger(reward.points_required, api.language)}
                   {!reward.eligible && (
                     <span className="block text-xs">{t('owner.insufficientRewardBalance')}</span>
                   )}

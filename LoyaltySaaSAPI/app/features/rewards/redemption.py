@@ -41,8 +41,8 @@ async def find_customer(
     scope: StaffScope,
     data: RedemptionLookup,
 ) -> PaginatedResponse[CustomerIdentity]:
-    if data.loyalty_code is not None:
-        match = await ledger.lookup(db, scope, data.loyalty_code)
+    if data.loyalty_code is not None or data.phone is not None:
+        match = await ledger.lookup(db, scope, data.loyalty_code, phone=data.phone)
         return PaginatedResponse(
             items=[match] if data.page == 1 else [],
             total=1,
@@ -99,7 +99,11 @@ async def preview(
         selected = None
         if data.reward_id is not None:
             reward = await service.scoped_reward(
-                db, scope.merchant_id, data.reward_id, active_only=True
+                db,
+                scope.merchant_id,
+                data.reward_id,
+                active_only=True,
+                program_type=settings.program_type,
             )
             selected = RewardEligibility(
                 **RewardResponse.model_validate(reward).model_dump(),
@@ -115,6 +119,7 @@ async def preview(
             ),
         )
         return RedemptionPreview(
+            program_type=settings.program_type,
             customer=CustomerIdentity.model_validate(customer),
             branch_id=branch_id,
             points_balance=customer.points_balance,
@@ -186,6 +191,7 @@ async def confirm(
                 return previous
             if (
                 not reward.is_active
+                or reward.program_type != settings.program_type
                 or settings.version != data.settings_version
                 or reward.updated_at != data.reward_revision
             ):
@@ -225,6 +231,7 @@ async def confirm(
                     customer_id=customer.id,
                     actor_user_id=scope.user_id,
                     transaction_type=TransactionType.REDEEM,
+                    program_type=settings.program_type,
                     currency=reward.currency or settings.currency,
                     points_delta=-points,
                     balance_before=customer.points_balance,

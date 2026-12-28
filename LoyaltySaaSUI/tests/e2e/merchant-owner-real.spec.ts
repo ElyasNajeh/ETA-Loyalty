@@ -238,11 +238,11 @@ test('real employee quick service registers, earns and redeems at its assigned b
   const password = 'Task 02 disposable password!'
   const owner = await page.request.post('/api/v1/auth/login', {
     headers,
-    data: { username: 'authfixture-active-owner', password },
+    data: { username: 'authfixture-quick-service-owner', password },
   })
   expect(owner.status()).toBe(200)
   const directory = await page.request.get(
-    '/api/v1/my/employees?search=authfixture-active-employee',
+    '/api/v1/my/employees?search=authfixture-quick-service-employee',
   )
   expect(directory.status()).toBe(200)
   const [employee] = (await directory.json()).items
@@ -280,7 +280,7 @@ test('real employee quick service registers, earns and redeems at its assigned b
     const staff = await context.newPage()
     const login = await staff.request.post('/api/v1/auth/login', {
       headers,
-      data: { username: 'authfixture-active-employee', password },
+      data: { username: 'authfixture-quick-service-employee', password },
     })
     expect(login.status()).toBe(200)
     const identity: components['schemas']['IdentityResponse'] = await login.json()
@@ -342,4 +342,94 @@ test('real employee quick service registers, earns and redeems at its assigned b
   } finally {
     await context.close()
   }
+})
+
+test('real stamp program changes units, earns by eligible item, and preserves the balance after redemption', async ({
+  page,
+  baseURL,
+}) => {
+  const headers = { Origin: baseURL ?? 'http://localhost:5173' }
+  const auth = await page.request.post('/api/v1/auth/login', {
+    headers,
+    data: { username: 'authfixture-stamps-owner', password: 'Task 02 disposable password!' },
+  })
+  expect(auth.status()).toBe(200)
+  const owner: components['schemas']['IdentityResponse'] = await auth.json()
+  await page.addInitScript(
+    (id) =>
+      localStorage.setItem(
+        `loyaltysaas.preferences.v1.account.${id}`,
+        JSON.stringify({ language: 'en' }),
+      ),
+    owner.id,
+  )
+  const branches = await page.request.get('/api/v1/my/subscription/branches')
+  expect(branches.status()).toBe(200)
+  const { items } =
+    (await branches.json()) as components['schemas']['PaginatedResponse_OwnerBranchSubscription_']
+  const [branch] = items
+  if (!branch) throw new Error('The stamp test fixture has no covered branch')
+  const branchId = branch.branch_id
+  await page.goto(`/merchant/loyalty?branch=${branchId}`)
+  await page.getByRole('button', { name: 'Switch to Stamps' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm' }).click()
+  await expect(page.getByText('Active program: Stamps')).toBeVisible()
+  const rules = await page.request.patch('/api/v1/my/loyalty/settings', {
+    headers,
+    data: { earning_mode: 'QUANTITY_BASED', points_per_rule: 1 },
+  })
+  expect(rules.status()).toBe(200)
+  const product = await page.request.post('/api/v1/my/loyalty/products', {
+    headers,
+    data: { name_en: 'Espresso', name_ar: 'إسبريسو', branch_id: branchId },
+  })
+  expect(product.status()).toBe(201)
+  const member = await page.request.post('/api/v1/my/customers', {
+    headers,
+    data: {
+      full_name: 'Stamp fixture customer',
+      phone: '+12025550169',
+      registration_branch_id: branchId,
+    },
+  })
+  expect(member.status()).toBe(201)
+  const reward = await page.request.post('/api/v1/my/rewards', {
+    headers,
+    data: {
+      name_en: 'Espresso reward',
+      name_ar: 'مكافأة إسبريسو',
+      reward_type: 'FREE_ITEM',
+      points_required: 10,
+    },
+  })
+  expect(reward.status()).toBe(201)
+  await page.goto(`/merchant?branch=${branchId}`)
+  const dialog = page.getByRole('dialog')
+  await page.getByRole('button', { name: 'Earn points', exact: true }).click()
+  await dialog.getByLabel('Customer card code or phone number').fill('+1 (202) 555-0169')
+  await dialog.getByRole('button', { name: 'Find customer' }).click()
+  await dialog.getByRole('button', { name: 'Espresso', exact: true }).click()
+  await dialog.getByLabel('Quantity for Espresso').fill('13')
+  await dialog.getByRole('button', { name: 'Preview' }).click()
+  await expect(dialog.getByText('Stamps to earn: 13')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Confirm' }).click()
+  await expect(dialog).toHaveCount(0)
+  await page.getByRole('button', { name: 'Redeem points', exact: true }).click()
+  await dialog.getByLabel('Customer card code or phone number').fill('+12025550169')
+  await dialog.getByRole('button', { name: 'Find customer' }).click()
+  await dialog.getByRole('button', { name: /Espresso reward/ }).click()
+  await expect(dialog.getByText(/Balance after confirmation/)).toContainText('3')
+  await dialog.getByRole('button', { name: 'Confirm' }).click()
+  await expect(dialog).toHaveCount(0)
+  const customerId = (await member.json()).id
+  const customer = await page.request.get(`/api/v1/my/customers/${customerId}`)
+  expect(customer.status()).toBe(200)
+  const detail: components['schemas']['CustomerDetail'] = await customer.json()
+  expect(detail.loyalty?.points_balance).toBe(3)
+  await page.goto('/rewards/authfixture-stamps')
+  await expect(page.getByRole('heading', { name: 'Fixture stamps' })).toBeVisible()
+  if ((await page.locator('html').getAttribute('lang')) === 'ar') {
+    await page.getByRole('button', { name: 'English' }).click()
+  }
+  await expect(page.getByText('Stamps required: 10')).toBeVisible()
 })

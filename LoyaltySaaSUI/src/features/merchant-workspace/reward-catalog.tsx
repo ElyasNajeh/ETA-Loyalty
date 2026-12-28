@@ -8,6 +8,7 @@ export function RewardCard({
   name,
   description,
   points,
+  unit,
   image,
   status,
   actions,
@@ -16,6 +17,7 @@ export function RewardCard({
   name: string
   description?: string | null
   points?: string | number
+  unit?: 'POINTS' | 'STAMPS'
   image?: string
   status: ReactNode
   actions?: ReactNode
@@ -52,7 +54,9 @@ export function RewardCard({
       )}
       {points !== undefined && (
         <p className="text-sm font-semibold">
-          {t('monitor.pointsRequired', { points: formatInteger(points, language) })}
+          {t(unit === 'STAMPS' ? 'monitor.stampsRequired' : 'monitor.pointsRequired', {
+            points: formatInteger(points, language),
+          })}
         </p>
       )}
       {actions}

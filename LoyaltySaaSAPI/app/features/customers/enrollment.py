@@ -24,6 +24,7 @@ from app.features.customers.schema import (
     RegistrationLink,
 )
 from app.features.customers.service import register
+from app.features.loyalty.model import LoyaltySettings, ProgramType
 from app.features.merchants.logos import read_merchant_logo_asset
 from app.features.merchants.model import Merchant
 from app.features.subscriptions.access import require_coverage
@@ -42,8 +43,10 @@ async def _enrollment_branch(db: AsyncSession, code: str) -> Row:
                 Merchant.name_ar.label("merchant_name_ar"),
                 Merchant.name_en.label("merchant_name_en"),
                 Merchant.logo.is_not(None).label("has_merchant_logo"),
+                LoyaltySettings.program_type,
             )
             .join(Merchant, Merchant.id == Branch.merchant_id)
+            .outerjoin(LoyaltySettings, LoyaltySettings.merchant_id == Merchant.id)
             .where(
                 Branch.registration_code == code,
                 Branch.is_active.is_(True),
@@ -67,6 +70,7 @@ async def enrollment_page(db: AsyncSession, code: str) -> EnrollmentPage:
         branch_name_ar=branch.branch_name_ar,
         branch_name_en=branch.branch_name_en,
         has_merchant_logo=branch.has_merchant_logo,
+        program_type=branch.program_type or ProgramType.POINTS,
     )
 
 

@@ -14,7 +14,12 @@ from pydantic import (
     model_validator,
 )
 
-from app.features.loyalty.model import EarningMode, RoundingMode, TransactionType
+from app.features.loyalty.model import (
+    EarningMode,
+    ProgramType,
+    RoundingMode,
+    TransactionType,
+)
 from app.features.rewards.schema import RewardSnapshot
 from app.shared.fields import (
     MAX_BALANCE,
@@ -28,7 +33,13 @@ from app.shared.fields import (
     multiline_text,
     parse_integer_string,
 )
-from app.shared.pagination import CalendarFilters, Page, PageSize, PaginatedResponse
+from app.shared.pagination import (
+    CalendarFilters,
+    ListFilters,
+    Page,
+    PageSize,
+    PaginatedResponse,
+)
 
 MAX_RULE_POINTS = 2**31 - 1
 
@@ -84,9 +95,15 @@ class SettingsPatch(StrictInput):
         return self
 
 
+class ProgramSwitch(StrictInput):
+    program_type: ProgramType
+    expected_version: Annotated[int, Field(strict=True, gt=0, le=MAX_RULE_POINTS)]
+
+
 class SettingsSnapshot(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
+    program_type: ProgramType = ProgramType.POINTS
     earning_mode: EarningMode
     purchase_amount_per_rule: Decimal
     points_per_rule: int
@@ -104,8 +121,20 @@ class SettingsResponse(SettingsSnapshot):
     updated_at: datetime
 
 
+PhoneLookup = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=48)
+]
+
+
 class CustomerLookup(StrictInput):
-    loyalty_code: LoyaltyCode
+    loyalty_code: LoyaltyCode | None = None
+    phone: PhoneLookup | None = None
+
+    @model_validator(mode="after")
+    def require_identifier(self) -> Self:
+        if (self.loyalty_code is None) == (self.phone is None):
+            raise ValueError("Provide one card code or phone number.")
+        return self
 
 
 class CustomerIdentity(BaseModel):
@@ -115,12 +144,26 @@ class CustomerIdentity(BaseModel):
     full_name: str
 
 
+class ProductQuantity(StrictInput):
+    product_id: UUID
+    quantity: RulePoints
+
+
+class PurchasedProduct(ProductQuantity):
+    name: str
+    name_ar: str
+    name_en: str
+
+
 class PreviewInput(StrictInput):
     customer_id: UUID
     branch_id: UUID | None = None
     purchase_amount: Money | None = None
     manual_points: RulePoints | None = None
     purchase_quantity: RulePoints | None = None
+    products: Annotated[list[ProductQuantity], Field(max_length=30)] = Field(
+        default_factory=list
+    )
 
 
 class EarnInput(PreviewInput):
@@ -145,6 +188,8 @@ class PreviewResponse(BaseModel):
     purchase_quantity: int | None = None
     currency: str
     settings_version: int
+    program_type: ProgramType = ProgramType.POINTS
+    products: list[PurchasedProduct] = Field(default_factory=list)
 
 
 class ReversalInput(StrictInput):
@@ -179,6 +224,8 @@ class TransactionResponse(BaseModel):
     balance_before: ExactInteger
     balance_after: ExactInteger
     settings_snapshot: SettingsSnapshot
+    program_type: ProgramType = ProgramType.POINTS
+    product_snapshot: list[PurchasedProduct] | None = None
     reversed_transaction_id: UUID | None
     reversal_reason: str | None
     idempotency_key: UUID
@@ -194,6 +241,7 @@ class TransactionResponse(BaseModel):
 
 
 class TransactionFilters(StrictInput, CalendarFilters):
+    program_type: ProgramType | None = None
     page: Page = 1
     page_size: PageSize = 20
     branch_id: UUID | None = None
@@ -232,6 +280,7 @@ class TransactionFilters(StrictInput, CalendarFilters):
 
 
 class TransactionSummary(BaseModel):
+    program_type: ProgramType = ProgramType.POINTS
     earned_points: ExactInteger
     redeemed_points: ExactInteger
     net_points: ExactInteger
@@ -270,3 +319,26 @@ class CustomerLoyaltyDetails(LoyaltyStatistics):
     redemption_branch_id: UUID | None
     redeemable_balance: ExactInteger | None
     redemption_history: PaginatedResponse[TransactionResponse]
+
+
+ProductName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+]
+
+
+class ProductInput(StrictInput):
+    name_ar: ProductName
+    name_en: ProductName
+    branch_id: UUID | None = None
+    is_active: StrictBool = True
+
+
+class ProductResponse(ProductInput):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    name: str
+
+
+class ProductFilters(ListFilters):
+    branch_id: UUID | None = None
+    for_earning: bool = False

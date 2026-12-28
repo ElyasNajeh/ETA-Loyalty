@@ -6,6 +6,8 @@ import { useTranslation } from 'react-i18next'
 import { useOutletContext } from 'react-router'
 import { toast } from 'sonner'
 import * as z from 'zod/mini'
+import { stampIcons } from '@/features/customer-wallet/stamp-icons'
+import { StampProgress } from '@/features/customer-wallet/stamp-progress'
 import { ImageUpload } from '@/components/shared/image-upload'
 import { LoadingButton } from '@/components/shared/loading-button'
 import { TextField } from '@/components/shared/text-field'
@@ -109,6 +111,15 @@ function Editor({
   const draft = useWatch({ control: form.control, defaultValue: values(design) })
   const [logo, setLogo] = useState<Selection>(unchanged)
   const [strip, setStrip] = useState<Selection>(unchanged)
+  const [stamp, setStamp] = useState<Selection>(unchanged)
+  const [stampStyle, setStampStyle] = useState<Schema['StampStyle']>(
+    design.stamp_style ?? { icons: ['stamp'], earned_color: '#1E3A5F', unearned_color: '#64748B' },
+  )
+  const stampDirty = !design.stamp_style
+    ? stampStyle.icons.join() !== 'stamp' ||
+      stampStyle.earned_color !== '#1E3A5F' ||
+      stampStyle.unearned_color !== '#64748B'
+    : JSON.stringify(stampStyle) !== JSON.stringify(design.stamp_style)
   const branding = useOutletContext<WorkspaceBranding>()
   const inherited = useQuery<Schema['DesignResponse'], ApiError>({
     queryKey: [...api.key, 'card-design', 'merchant-default'],
@@ -120,9 +131,20 @@ function Editor({
   const lock = useSubmissionLock()
   const logoPreview = useImagePreview(logo.file)
   const stripPreview = useImagePreview(strip.file)
-  const tooLarge = (logo.file?.size ?? 0) + (strip.file?.size ?? 0) > maximumUpload
+  const stampPreview = useImagePreview(stamp.file)
+  const tooLarge =
+    (logo.file?.size ?? 0) + (strip.file?.size ?? 0) + (stamp.file?.size ?? 0) > maximumUpload
   const dirty =
-    form.formState.isDirty || Boolean(logo.file || logo.reset || strip.file || strip.reset)
+    form.formState.isDirty ||
+    Boolean(
+      logo.file ||
+      logo.reset ||
+      strip.file ||
+      strip.reset ||
+      stamp.file ||
+      stamp.reset ||
+      stampDirty,
+    )
   const titleAr = draft.card_title_ar?.trim()
   const titleEn = draft.card_title_en?.trim()
   const cardTitle = businessText(
@@ -133,7 +155,7 @@ function Editor({
   const foreground = draft.foreground_color ?? design.foreground_color
   const label = draft.label_color ?? design.label_color
   const googleText = contrast(background, '#FFFFFF') >= 4.5 ? '#FFFFFF' : '#111827'
-  const image = (kind: 'logo' | 'strip') =>
+  const image = (kind: 'logo' | 'strip' | 'stamp') =>
     `${apiResourceUrl(`${endpoint}/images/${kind}`)}?v=${encodeURIComponent(design.updated_at)}`
   const defaultLogo = branding?.ownerMerchant?.logo
     ? apiResourceUrl('/my/merchant/logo')
@@ -170,6 +192,8 @@ function Editor({
           label_color: input.label_color,
           remove_logo: logo.reset,
           remove_strip: strip.reset,
+          remove_stamp: stamp.reset,
+          ...(stampDirty && { stamp_style: stampStyle }),
         }
         if (form.formState.dirtyFields.card_title_ar || form.formState.dirtyFields.card_title_en) {
           changes.card_title_ar = input.card_title_ar.trim() || null
@@ -179,11 +203,13 @@ function Editor({
         body.set('data', JSON.stringify(changes))
         if (logo.file) body.set('logo', logo.file)
         if (strip.file) body.set('strip', strip.file)
+        if (stamp.file) body.set('stamp', stamp.file)
         const saved = await api.request<Design>(endpoint, { method: 'PUT', data: body })
         cache.setQueryData(queryKey, saved)
         form.reset(values(saved))
         setLogo(unchanged)
         setStrip(unchanged)
+        setStamp(unchanged)
         void cache.invalidateQueries({ queryKey: [...api.key, 'wallet'] })
         toast.success(t('owner.cardSaved'))
       } catch (cause) {
@@ -247,6 +273,56 @@ function Editor({
             change={setStrip}
             custom={design.has_custom_strip}
           />
+          {design.program_type === 'STAMPS' && (
+            <fieldset className="grid min-w-0 gap-3 rounded-lg border border-border p-3">
+              <legend className="font-semibold">{t('owner.stampArtwork')}</legend>
+              <p className="text-sm text-muted-foreground">{t('owner.stampArtworkHelp')}</p>
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                {(Object.keys(stampIcons) as Array<keyof typeof stampIcons>).map((key) => {
+                  const Icon = stampIcons[key]
+                  const selected = stampStyle.icons.includes(key)
+                  return (
+                    <Button
+                      key={key}
+                      className="min-w-0 px-1"
+                      variant={selected ? 'primary' : 'outline'}
+                      aria-label={t(`owner.stampIcon.${key}`)}
+                      aria-pressed={selected}
+                      disabled={
+                        selected ? stampStyle.icons.length === 1 : stampStyle.icons.length >= 6
+                      }
+                      onClick={() =>
+                        setStampStyle({
+                          ...stampStyle,
+                          icons: selected
+                            ? stampStyle.icons.filter((icon) => icon !== key)
+                            : [...stampStyle.icons, key],
+                        })
+                      }
+                    >
+                      <Icon className="size-5" aria-hidden="true" />
+                    </Button>
+                  )
+                })}
+              </div>
+              <ColorPicker
+                label={t('owner.stampEarnedColor')}
+                value={stampStyle.earned_color}
+                onChange={(value) => setStampStyle({ ...stampStyle, earned_color: value })}
+              />
+              <ColorPicker
+                label={t('owner.stampUnearnedColor')}
+                value={stampStyle.unearned_color}
+                onChange={(value) => setStampStyle({ ...stampStyle, unearned_color: value })}
+              />
+              <CardAsset
+                kind="stamp"
+                selection={stamp}
+                change={setStamp}
+                custom={Boolean(design.has_stamp_image)}
+              />
+            </fieldset>
+          )}
           {tooLarge && (
             <p role="alert" className="text-sm text-danger">
               {t('owner.cardUploadLimit')}
@@ -287,6 +363,21 @@ function Editor({
           sample={formatInteger(12, api.language)}
         />
         <p className="text-sm text-muted-foreground">{t('owner.cardGoogleAppearance')}</p>
+        {design.program_type === 'STAMPS' &&
+          (design.stamp_threshold ? (
+            <StampProgress
+              balance={BigInt(design.stamp_threshold) / 2n}
+              threshold={BigInt(design.stamp_threshold)}
+              language={api.language}
+              style={stampStyle}
+              image={
+                stampPreview?.url ??
+                (!stamp.reset && design.has_stamp_image ? image('stamp') : undefined)
+              }
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground">{t('owner.addStampRewardForPreview')}</p>
+          ))}
       </section>
     </div>
   )
@@ -300,7 +391,7 @@ function CardAsset({
   change,
   custom,
 }: {
-  kind: 'logo' | 'strip'
+  kind: 'logo' | 'strip' | 'stamp'
   selection: Selection
   change: (selection: Selection) => void
   custom: boolean

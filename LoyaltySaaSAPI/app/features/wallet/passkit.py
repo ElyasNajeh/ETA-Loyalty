@@ -18,7 +18,12 @@ from cryptography.x509.oid import NameOID
 from PIL import Image, ImageDraw, ImageOps
 
 from app.core.config import Settings, settings
-from app.features.loyalty.model import EarningMode, LoyaltySettings, RoundingMode
+from app.features.loyalty.model import (
+    EarningMode,
+    LoyaltySettings,
+    ProgramType,
+    RoundingMode,
+)
 
 
 @dataclass(frozen=True)
@@ -138,30 +143,35 @@ class PassContent:
     title_ar: str | None = None
     merchant_name_ar: str | None = None
     merchant_description_ar: str | None = None
+    program_type: ProgramType = ProgramType.POINTS
 
 
 def earning_rules(program: LoyaltySettings) -> str:
+    stamps = program.program_type == ProgramType.STAMPS
+    units = "stamps" if stamps else "points"
     if program.earning_mode == EarningMode.PURCHASE_BASED:
         rounding = {
             RoundingMode.FLOOR: "down",
-            RoundingMode.ROUND: "to the nearest point (half up)",
+            RoundingMode.ROUND: "to the nearest whole stamp (half up)"
+            if stamps
+            else "to the nearest point (half up)",
             RoundingMode.CEIL: "up",
         }[program.rounding_mode]
         text = (
-            f"Earn {program.points_per_rule} points per {program.purchase_amount_per_rule.normalize():f} "
-            f"{program.currency} spent. Points are rounded {rounding}."
+            f"Earn {program.points_per_rule} {units} per {program.purchase_amount_per_rule.normalize():f} "
+            f"{program.currency} spent. {units.capitalize()} are rounded {rounding}."
         )
     elif program.earning_mode == EarningMode.VISIT_BASED:
-        text = f"Earn {program.points_per_rule} points per qualifying visit."
+        text = f"Earn {program.points_per_rule} {units} per qualifying visit."
     elif program.earning_mode == EarningMode.QUANTITY_BASED:
-        text = f"Earn {program.points_per_rule} points per qualifying purchased unit recorded by staff."
+        text = f"Earn {program.points_per_rule} {units} per qualifying purchased unit recorded by staff."
     else:
-        text = "Staff award points manually."
+        text = f"Staff award {units} manually."
     if program.minimum_purchase_amount > 0:
         text += f" Minimum purchase {program.minimum_purchase_amount.normalize():f} {program.currency}."
     if program.maximum_points_per_transaction is not None:
         text += (
-            f" Up to {program.maximum_points_per_transaction} points per transaction."
+            f" Up to {program.maximum_points_per_transaction} {units} per transaction."
         )
     return text
 
@@ -193,12 +203,19 @@ def _metadata(
         "message": content.loyalty_code,
         "messageEncoding": "iso-8859-1",
     }
-    points = {"key": "points", "label": "Points", "value": content.points}
+    stamps = content.program_type == ProgramType.STAMPS
+    points = {
+        "key": "points",
+        "label": localized("stamps", "Stamps", "الأختام") if stamps else "Points",
+        "value": content.points,
+    }
     if content.active and settings.APPLE_WALLET_BALANCE_NOTIFICATIONS:
         points["changeMessage"] = localized(
             "balance_changed",
-            "Your loyalty balance is now %@ points.",
-            "رصيد الولاء الآن %@ نقطة.",
+            "Your loyalty balance is now %@ stamps."
+            if stamps
+            else "Your loyalty balance is now %@ points.",
+            "رصيد الولاء الآن %@ ختم." if stamps else "رصيد الولاء الآن %@ نقطة.",
         )
     fields = {
         "headerFields": [points],
@@ -217,7 +234,11 @@ def _metadata(
     for key, label, value in (
         ("phone", "Phone", content.merchant_phone),
         ("description", "About", content.merchant_description),
-        ("rules", "Earning points", content.earning_rules),
+        (
+            "rules",
+            "Earning stamps" if stamps else "Earning points",
+            content.earning_rules,
+        ),
         ("rewards", "Rewards", rewards_url),
     ):
         if value:

@@ -5,6 +5,7 @@ export const east = 'd0300157-c06f-4492-a288-f20a5a669938'
 export const west = 'e0300157-c06f-4492-a288-f20a5a669938'
 export const employeeId = 'f0300157-c06f-4492-a288-f20a5a669938'
 export const ownerDashboard: Schema['MerchantDashboard'] = {
+  program_type: 'POINTS',
   period: {
     preset: 'LAST_30_DAYS',
     current: { start: '2026-12-01T00:00:00Z', end: '2026-12-27T00:00:00Z' },
@@ -93,6 +94,7 @@ export const phaseTwoCustomer: Schema['CustomerListRow'] = {
 }
 
 export const phaseTwoLoyalty: Schema['SettingsResponse'] = {
+  program_type: 'POINTS',
   merchant_id: ownerEntitlement.merchant_id,
   earning_mode: 'PURCHASE_BASED',
   purchase_amount_per_rule: '10.0000',
@@ -115,6 +117,7 @@ const change = (current: number | string): Schema['Change'] => ({
 })
 
 const activity: Schema['Activity'] = {
+  program_type: 'POINTS',
   visits: change(2),
   earned_points: change(60),
   redeemed_points: change(10),
@@ -173,6 +176,7 @@ export const phaseTwoBranchReport: Schema['PerformanceReport'] = {
 }
 
 export const phaseTwoTransaction: Schema['TransactionResponse'] = {
+  program_type: 'POINTS',
   id: '3a9e0000-c06f-4492-a288-f20a5a669938',
   customer_id: phaseTwoCustomer.id,
   merchant_id: ownerEntitlement.merchant_id,
@@ -212,6 +216,7 @@ export const phaseTwoWallet: Schema['WalletStatus'] = {
 }
 
 export const phaseThreeReward: Schema['RewardResponse'] = {
+  program_type: 'POINTS',
   id: '09f775da-2126-45d3-aaf7-1c20021a1005',
   merchant_id: ownerEntitlement.merchant_id,
   name: 'Free coffee',
@@ -231,6 +236,8 @@ export const phaseThreeReward: Schema['RewardResponse'] = {
 }
 
 export const phaseThreeDesign: Schema['BranchDesignResponse'] = {
+  has_stamp_image: false,
+  program_type: 'POINTS',
   card_title: 'Fixture Card',
   card_title_ar: 'بطاقة المتجر',
   card_title_en: 'Fixture Card',

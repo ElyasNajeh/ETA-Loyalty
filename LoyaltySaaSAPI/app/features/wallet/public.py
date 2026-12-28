@@ -1,10 +1,16 @@
 from typing import Literal
 
+from anyio import to_thread
+
 from fastapi import HTTPException
 from sqlalchemy import String, case, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import API_V1_PREFIX
+from app.features.branches.model import Branch
+from app.features.subscriptions.access import covered
+from app.features.wallet.model import CardDesign
+from app.shared.images import read_image
 from app.features.customers.model import Customer
 from app.features.customers.proof import wallet_profile
 from app.features.loyalty.balances import redeemable_balance
@@ -17,6 +23,8 @@ from app.features.wallet.schema import (
     CustomerRewardProgress,
     CustomerRewards,
     PublicReward,
+    PublicProgram,
+    PublicProgramBranch,
 )
 from app.shared.pagination import PaginatedResponse, paginate
 
@@ -32,7 +40,20 @@ async def _public_merchant(db: AsyncSession, slug: str) -> Merchant:
     return merchant
 
 
-def _catalog(merchant: Merchant):
+def _active_reward(merchant: Merchant):
+    current = (
+        select(LoyaltySettings.program_type)
+        .where(LoyaltySettings.merchant_id == merchant.id)
+        .scalar_subquery()
+    )
+    return (
+        Reward.merchant_id == merchant.id,
+        Reward.is_active,
+        Reward.program_type == current,
+    )
+
+
+def _catalog(merchant: Merchant, program_type=None):
     image_prefix = literal(
         f"{API_V1_PREFIX}/public/merchants/{merchant.slug}/rewards/images/",
         type_=String,
@@ -46,6 +67,7 @@ def _catalog(merchant: Merchant):
             Reward.description_ar,
             Reward.description_en,
             Reward.reward_type,
+            Reward.program_type,
             Reward.points_required,
             Reward.reward_value,
             Reward.currency,
@@ -53,7 +75,17 @@ def _catalog(merchant: Merchant):
                 (Reward.image_path.is_not(None), image_prefix + Reward.image_path)
             ).label("image_url"),
         )
-        .where(Reward.merchant_id == merchant.id, Reward.is_active)
+        .where(
+            *(
+                _active_reward(merchant)
+                if program_type is None
+                else (
+                    Reward.merchant_id == merchant.id,
+                    Reward.is_active,
+                    Reward.program_type == program_type,
+                )
+            )
+        )
         .order_by(Reward.created_at, Reward.id)
     )
 
@@ -88,6 +120,7 @@ async def customer_rewards(
         snapshot = await db.execute(
             select(
                 LoyaltySettings.allow_cross_branch_redemption,
+                LoyaltySettings.program_type,
                 Customer.points_balance,
                 func.coalesce(CustomerBranchBalance.points_balance, 0),
             )
@@ -101,14 +134,14 @@ async def customer_rewards(
             )
             .where(Customer.id == customer.id, Customer.merchant_id == merchant.id)
         )
-        cross_branch, total, branch = snapshot.one()
+        cross_branch, program_type, total, branch = snapshot.one()
         available = redeemable_balance(
             total,
             {customer.registration_branch_id: branch},
             customer.registration_branch_id,
             cross_branch,
         )
-        statement = _catalog(merchant).add_columns(
+        statement = _catalog(merchant, program_type).add_columns(
             Reward.id,
             (Reward.points_required <= available).label("eligible"),
             func.greatest(0, Reward.points_required - available).label(
@@ -123,7 +156,9 @@ async def customer_rewards(
             page_size=page_size,
             use_mappings=True,
         )
-        return CustomerRewards(redeemable_balance=available, rewards=paged)
+        return CustomerRewards(
+            program_type=program_type, redeemable_balance=available, rewards=paged
+        )
 
 
 async def reward_image(db: AsyncSession, slug: str, image_key: str) -> bytes:
@@ -132,8 +167,7 @@ async def reward_image(db: AsyncSession, slug: str, image_key: str) -> bytes:
         reward_id = await db.scalar(
             select(Reward.id)
             .where(
-                Reward.merchant_id == merchant.id,
-                Reward.is_active,
+                *_active_reward(merchant),
                 Reward.image_path == image_key,
             )
             .with_for_update(read=True)
@@ -144,7 +178,7 @@ async def reward_image(db: AsyncSession, slug: str, image_key: str) -> bytes:
 
 
 async def customer_design_image(
-    db: AsyncSession, proof: str, kind: Literal["logo", "strip"]
+    db: AsyncSession, proof: str, kind: Literal["logo", "strip", "stamp"]
 ) -> bytes:
     profile = await wallet_profile(db, proof)
     if profile is None:
@@ -155,3 +189,67 @@ async def customer_design_image(
             db, merchant.id, customer.registration_branch_id
         )
     return await design_image(merchant, design, custom, kind)
+
+
+async def program_information(
+    db: AsyncSession, slug: str, page: int, page_size: int
+) -> PublicProgram:
+    async with db.begin():
+        merchant = await _public_merchant(db, slug)
+        program, color = (
+            await db.execute(
+                select(LoyaltySettings, CardDesign.background_color)
+                .outerjoin(
+                    CardDesign, CardDesign.merchant_id == LoyaltySettings.merchant_id
+                )
+                .where(LoyaltySettings.merchant_id == merchant.id),
+            )
+        ).one()
+        branches = await paginate(
+            db,
+            select(Branch)
+            .where(
+                Branch.merchant_id == merchant.id,
+                Branch.is_active,
+                covered(merchant.id, Branch.id),
+            )
+            .order_by(Branch.name, Branch.id),
+            PublicProgramBranch,
+            page=page,
+            page_size=page_size,
+        )
+        return PublicProgram(
+            name=merchant.name,
+            name_ar=merchant.name_ar,
+            name_en=merchant.name_en,
+            description=merchant.description,
+            description_ar=merchant.description_ar,
+            description_en=merchant.description_en,
+            phone=merchant.phone,
+            email=merchant.email,
+            has_logo=bool(merchant.logo),
+            background_color=color,
+            program_type=program.program_type,
+            earning_mode=program.earning_mode,
+            points_per_rule=program.points_per_rule,
+            currency=program.currency,
+            purchase_amount_per_rule=program.purchase_amount_per_rule,
+            minimum_purchase_amount=program.minimum_purchase_amount,
+            maximum_points_per_transaction=program.maximum_points_per_transaction,
+            rounding_mode=program.rounding_mode,
+            allow_cross_branch_redemption=program.allow_cross_branch_redemption,
+            branches=branches,
+        )
+
+
+async def program_logo(db: AsyncSession, slug: str) -> bytes:
+    async with db.begin():
+        merchant = await _public_merchant(db, slug)
+        if not merchant.logo:
+            raise HTTPException(404, "Merchant logo not found.")
+        try:
+            return await to_thread.run_sync(
+                read_image, "merchant-logos", merchant.id, merchant.logo
+            )
+        except (OSError, ValueError):
+            raise HTTPException(404, "Merchant logo not found.") from None

@@ -7,7 +7,7 @@ from app.features.authorization.registry import ROLE_IDS, RoleName
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 PREVIOUS = "0002_administrative_identity"
-HEAD = "0019_marketing_audience"
+HEAD = "0022_stamp_design"
 
 
 async def test_upgrade_preserves_existing_platform_account_and_valid_session(

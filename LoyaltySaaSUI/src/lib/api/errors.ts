@@ -45,6 +45,9 @@ const messages: ReadonlyMap<string, string> = new Map([
   ['SUBSCRIPTION_REQUIRED', 'api.subscription'],
   ['SUBSCRIPTION_EXPIRED', 'api.subscription'],
   ['BRANCH_NOT_COVERED', 'api.subscription'],
+  ['LOYALTY_BALANCES_OUTSTANDING', 'owner.switchBlocked'],
+  ['STALE_LOYALTY_SETTINGS', 'owner.staleProgram'],
+  ['LOYALTY_PRODUCT_UNAVAILABLE', 'owner.productUnavailable'],
 ])
 
 function object(value: unknown): Record<string, unknown> | undefined {

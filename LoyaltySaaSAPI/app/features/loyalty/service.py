@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +20,7 @@ from app.features.authorization.staff import (
 )
 from app.features.branches.service import branch_for_merchant
 from app.features.customers.model import Customer
+from app.features.customers.phone import normalize_phone
 from app.features.customers.service import scoped_customer
 from app.features.loyalty import history
 from app.features.loyalty.balances import (
@@ -27,7 +28,7 @@ from app.features.loyalty.balances import (
     show_allocations,
     transaction_allocations,
 )
-from app.features.loyalty.calculation import calculate_points
+from app.features.loyalty.calculation import calculate_points, resolve_purchase
 from app.features.loyalty.model import (
     CustomerBranchBalance,
     LoyaltySettings,
@@ -39,6 +40,8 @@ from app.features.loyalty.schema import (
     MAX_BALANCE,
     MAX_RULE_POINTS,
     CustomerIdentity,
+    ProgramSwitch,
+    PurchasedProduct,
     EarnInput,
     PreviewInput,
     PreviewResponse,
@@ -114,6 +117,98 @@ async def change_settings(
         return SettingsResponse.model_validate(settings)
 
 
+_EARNING_FIELDS = frozenset(SettingsPatch.model_fields) - {
+    "currency",
+    "allow_cross_branch_redemption",
+}
+
+
+async def switch_program(
+    db: AsyncSession, actor: UserSession, data: ProgramSwitch
+) -> SettingsResponse:
+    if actor.profile.role != RoleName.MERCHANT_OWNER:
+        raise HTTPException(403, "Merchant ownership required.")
+    async with db.begin():
+        scope = await lock_staff_scope(db, actor, LOYALTY_EARN)
+        settings = await get_settings(
+            db, scope.merchant_id, lock=True, update_lock=True
+        )
+        if settings.version != data.expected_version:
+            raise APIError(
+                409, "STALE_LOYALTY_SETTINGS", "Reload the current loyalty program."
+            )
+        if settings.program_type == data.program_type:
+            return SettingsResponse.model_validate(settings)
+        if settings.version == MAX_RULE_POINTS:
+            raise HTTPException(409, "Loyalty settings version limit reached.")
+        outstanding = (
+            select(Customer.id)
+            .where(
+                Customer.merchant_id == scope.merchant_id,
+                Customer.points_balance != 0,
+            )
+            .exists()
+        )
+        allocations = (
+            select(CustomerBranchBalance.customer_id)
+            .where(
+                CustomerBranchBalance.merchant_id == scope.merchant_id,
+                CustomerBranchBalance.points_balance != 0,
+            )
+            .exists()
+        )
+        if await db.scalar(select(outstanding | allocations)):
+            raise APIError(
+                409,
+                "LOYALTY_BALANCES_OUTSTANDING",
+                "The loyalty program can only change when all balances are zero.",
+            )
+        old = SettingsSnapshot.model_validate(settings)
+        saved = dict(settings.saved_earning_rules)
+        saved[old.program_type.value] = old.model_dump(
+            mode="json", include=_EARNING_FIELDS
+        )
+        previous = saved.get(
+            data.program_type.value,
+            {
+                "earning_mode": "PURCHASE_BASED",
+                "purchase_amount_per_rule": "10",
+                "points_per_rule": 1,
+                "rounding_mode": "FLOOR",
+                "minimum_purchase_amount": "0",
+                "maximum_points_per_transaction": None,
+            },
+        )
+        settings.saved_earning_rules = saved
+        settings.program_type = data.program_type
+        settings.version += 1
+        for key, value in (
+            SettingsPatch.model_validate(previous)
+            .model_dump(exclude_unset=True)
+            .items()
+        ):
+            setattr(settings, key, value)
+        await db.flush()
+        await db.refresh(settings)
+        await db.execute(
+            select(
+                func.wallet_queue_updates(scope.merchant_id, None, True),
+                func.wallet_queue_google(scope.merchant_id, None, True, True),
+            )
+        )
+        record(
+            db,
+            actor_user_id=scope.user_id,
+            merchant_id=scope.merchant_id,
+            branch_id=None,
+            action="loyalty.program_switched",
+            entity_type="merchant",
+            entity_id=scope.merchant_id,
+            details={"from": old.program_type.value, "to": settings.program_type.value},
+        )
+        return SettingsResponse.model_validate(settings)
+
+
 async def operation_branch(
     db: AsyncSession, scope: StaffScope, branch_id: UUID | None, *, lock: bool
 ) -> UUID:
@@ -131,13 +226,27 @@ async def operation_branch(
     return branch_id
 
 
-async def lookup(db: AsyncSession, scope: StaffScope, code: str) -> CustomerIdentity:
+async def lookup(
+    db: AsyncSession,
+    scope: StaffScope,
+    code: str | None = None,
+    *,
+    phone: str | None = None,
+) -> CustomerIdentity:
+    identity = Customer.loyalty_code == code
+    if phone is not None:
+        try:
+            identity = Customer.phone == normalize_phone(phone)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        if scope.branch_id is not None:
+            identity &= Customer.registration_branch_id == scope.branch_id
     customer = (
         (
             await db.execute(
                 select(Customer.id, Customer.full_name).where(
                     Customer.merchant_id == scope.merchant_id,
-                    Customer.loyalty_code == code,
+                    identity,
                     Customer.is_active.is_(True),
                 )
             )
@@ -155,9 +264,11 @@ def _earning_preview(
     settings: LoyaltySettings,
     branch_id: UUID,
     data: PreviewInput,
+    quantity: int | None,
+    products: list[PurchasedProduct],
 ) -> PreviewResponse:
     points = calculate_points(
-        settings, data.purchase_amount, data.manual_points, data.purchase_quantity
+        settings, data.purchase_amount, data.manual_points, quantity
     )
     balance_after = customer.points_balance + points
     if balance_after > MAX_BALANCE:
@@ -169,9 +280,11 @@ def _earning_preview(
         calculated_points=points,
         balance_after=balance_after,
         purchase_amount=data.purchase_amount,
-        purchase_quantity=data.purchase_quantity,
+        purchase_quantity=quantity,
+        products=products,
         currency=settings.currency,
         settings_version=settings.version,
+        program_type=settings.program_type,
     )
 
 
@@ -180,7 +293,8 @@ async def preview(
 ) -> PreviewResponse:
     branch_id = await operation_branch(db, scope, data.branch_id, lock=False)
     customer, settings = await preview_inputs(db, scope, data.customer_id)
-    return _earning_preview(customer, settings, branch_id, data)
+    quantity, products = await resolve_purchase(db, settings, branch_id, data)
+    return _earning_preview(customer, settings, branch_id, data, quantity, products)
 
 
 async def preview_inputs(
@@ -215,8 +329,11 @@ def fingerprint_request(
     # Keep the exact payload of Task 05 requests so old retries remain valid.
     if isinstance(data, ReversalInput) and data.benefit_reversed_confirmed is None:
         excluded.add("benefit_reversed_confirmed")
-    if isinstance(data, EarnInput) and data.purchase_quantity is None:
-        excluded.add("purchase_quantity")
+    if isinstance(data, EarnInput):
+        if data.purchase_quantity is None:
+            excluded.add("purchase_quantity")
+        if not data.products:
+            excluded.add("products")
     payload = data.model_dump_json(exclude=excluded)
     return sha256(
         f"{operation}:{scope.user_id}:{branch_id}:{payload}".encode()
@@ -379,7 +496,10 @@ async def earn(
                     "STALE_PREVIEW",
                     "Loyalty settings or balance changed. Request a new preview.",
                 )
-            calculated = _earning_preview(customer, settings, branch_id, data)
+            quantity, products = await resolve_purchase(db, settings, branch_id, data)
+            calculated = _earning_preview(
+                customer, settings, branch_id, data, quantity, products
+            )
             balances = await branch_balances(
                 db, scope.merchant_id, customer.id, branch_id=branch_id
             )
@@ -392,8 +512,11 @@ async def earn(
                     customer_id=customer.id,
                     actor_user_id=scope.user_id,
                     transaction_type=TransactionType.EARN,
+                    program_type=settings.program_type,
                     purchase_amount=calculated.purchase_amount,
                     purchase_quantity=calculated.purchase_quantity,
+                    product_snapshot=[line.model_dump(mode="json") for line in products]
+                    or None,
                     currency=calculated.currency,
                     points_delta=calculated.calculated_points,
                     balance_before=calculated.balance_before,
@@ -424,6 +547,7 @@ async def reverse(
                 db, actor, LOYALTY_REVERSE, check_coverage=False
             )
             branch_id = await operation_branch(db, scope, data.branch_id, lock=True)
+            settings = await get_settings(db, scope.merchant_id, lock=True)
             query = history.visible_transactions(
                 scope.merchant_id, scope.branch_id
             ).where(LoyaltyTransaction.id == transaction_id)
@@ -444,6 +568,12 @@ async def reverse(
             )
             if previous is not None:
                 return previous
+            if original.program_type != settings.program_type:
+                raise APIError(
+                    409,
+                    "INACTIVE_LOYALTY_UNIT",
+                    "The transaction belongs to a different loyalty program.",
+                )
             if (
                 original.transaction_type == TransactionType.REDEEM
                 and data.benefit_reversed_confirmed is not True
@@ -492,6 +622,8 @@ async def reverse(
                     customer_id=customer.id,
                     actor_user_id=scope.user_id,
                     transaction_type=TransactionType.REVERSAL,
+                    program_type=original.program_type,
+                    product_snapshot=original.product_snapshot,
                     purchase_amount=original.purchase_amount,
                     currency=original.currency,
                     points_delta=-original.points_delta,

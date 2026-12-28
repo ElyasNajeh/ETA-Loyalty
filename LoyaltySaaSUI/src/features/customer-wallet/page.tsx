@@ -19,6 +19,8 @@ import { normalizeApiError, type ApiError } from '@/lib/api/errors'
 import type { components } from '@/lib/api/generated'
 import { businessTimeZone, formatInteger } from '@/lib/format'
 import { mapFieldErrors, useSubmissionLock, useValidatedForm } from '@/lib/forms'
+import { StampProgress } from './stamp-progress'
+import { ProgramInfo } from './program-info'
 import appleAr from './badges/apple-ar.svg'
 import appleEn from './badges/apple-en.svg'
 import googleAr from './badges/google-ar.svg'
@@ -38,6 +40,14 @@ export function WalletRewards() {
   } = usePreferences()
   const { slug = '' } = useParams()
   const [params, setParams] = useSearchParams()
+  function updatePage(key: string, page: number) {
+    setParams((previous) => {
+      const next = new URLSearchParams(previous)
+      next.set(key, String(page))
+      return next
+    })
+  }
+  const branchPage = Number(params.get('branches'))
   const requested = Number(params.get('page'))
   const page =
     Number.isSafeInteger(requested) && requested > 0 && requested <= 10000 ? requested : 1
@@ -49,7 +59,20 @@ export function WalletRewards() {
       apiRequest(`/public/merchants/${slug}/rewards`, { signal, params: { page } }),
   })
   return (
-    <Shell title={t('monitor.rewards')}>
+    <Shell title={t('monitor.loyaltyProgram')}>
+      {valid && (
+        <ProgramInfo
+          slug={slug}
+          language={language}
+          page={
+            Number.isSafeInteger(branchPage) && branchPage > 0 && branchPage <= 10000
+              ? branchPage
+              : 1
+          }
+          onPage={(page) => updatePage('branches', page)}
+        />
+      )}
+      {valid && <h2 className="text-lg font-semibold">{t('monitor.rewards')}</h2>}
       {valid ? (
         <QuerySection query={query}>
           {(data) => (
@@ -77,9 +100,14 @@ export function WalletRewards() {
                           </p>
                         )}
                         <p className="text-sm">
-                          {t('monitor.pointsRequired', {
-                            points: formatInteger(reward.points_required, language),
-                          })}
+                          {t(
+                            reward.program_type === 'STAMPS'
+                              ? 'monitor.stampsRequired'
+                              : 'monitor.pointsRequired',
+                            {
+                              points: formatInteger(reward.points_required, language),
+                            },
+                          )}
                         </p>
                       </li>
                     )
@@ -93,14 +121,14 @@ export function WalletRewards() {
                   <Button
                     variant="outline"
                     disabled={page <= 1}
-                    onClick={() => setParams({ page: String(page - 1) })}
+                    onClick={() => updatePage('page', page - 1)}
                   >
                     {t('monitor.previous')}
                   </Button>
                   <Button
                     variant="outline"
                     disabled={page >= data.total_pages}
-                    onClick={() => setParams({ page: String(page + 1) })}
+                    onClick={() => updatePage('page', page + 1)}
                   >
                     {t('monitor.next')}
                   </Button>
@@ -197,13 +225,25 @@ function WalletAccess({ enrolled = false }: { enrolled?: boolean }) {
                     language,
                   )}
             </h2>
-            <p>{t('monitor.cardBalance', { points: formatInteger(card.points, language) })}</p>
+            <p>
+              {t(card.program_type === 'STAMPS' ? 'monitor.stampBalance' : 'monitor.cardBalance', {
+                points: formatInteger(card.points, language),
+              })}
+            </p>
             {/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(card.qr_code_data_uri) && (
               <img src={card.qr_code_data_uri} alt={t('monitor.cardQr')} width={180} height={180} />
             )}
           </div>
           <WalletButtons merchant={card.merchant_slug} />
-          <PrivateRewards />
+          {card.merchant_slug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(card.merchant_slug) && (
+            <Link
+              to={`/rewards/${card.merchant_slug}`}
+              className="text-sm font-semibold underline underline-offset-4"
+            >
+              {t('monitor.loyaltyProgram')}
+            </Link>
+          )}
+          <PrivateRewards appearance={card.appearance} />
           {card.promotional_consent && (
             <ConsentWithdrawal
               onWithdrawn={() => {
@@ -251,7 +291,7 @@ function WalletAccess({ enrolled = false }: { enrolled?: boolean }) {
   )
 }
 
-function PrivateRewards() {
+function PrivateRewards({ appearance }: { appearance?: CustomerCard['appearance'] }) {
   const { t } = useTranslation()
   const {
     preferences: { language },
@@ -282,9 +322,14 @@ function PrivateRewards() {
           {(data) => (
             <>
               <p className="text-sm">
-                {t('monitor.redeemablePoints', {
-                  points: formatInteger(data.redeemable_balance, language),
-                })}
+                {t(
+                  data.program_type === 'STAMPS'
+                    ? 'monitor.redeemableStamps'
+                    : 'monitor.redeemablePoints',
+                  {
+                    points: formatInteger(data.redeemable_balance, language),
+                  },
+                )}
               </p>
               {data.rewards.items.length ? (
                 <ul className="grid gap-3">
@@ -315,6 +360,7 @@ function PrivateRewards() {
                             language,
                           )}
                           points={reward.points_required}
+                          unit={reward.program_type}
                           language={language}
                           image={path && isApiPath(path) ? apiResourceUrl(path) : undefined}
                           status={
@@ -322,7 +368,9 @@ function PrivateRewards() {
                               {t(
                                 reward.eligible
                                   ? 'monitor.rewardEligible'
-                                  : 'monitor.rewardRemaining',
+                                  : reward.program_type === 'STAMPS'
+                                    ? 'monitor.stampsRemaining'
+                                    : 'monitor.rewardRemaining',
                                 {
                                   points: formatInteger(reward.remaining_points, language),
                                   count: Number(reward.remaining_points),
@@ -331,12 +379,33 @@ function PrivateRewards() {
                             </span>
                           }
                         />
-                        <progress
-                          className="h-2 w-full accent-primary"
-                          max={100}
-                          value={percent}
-                          aria-label={t('monitor.rewardProgress', { reward: reward.name })}
-                        />
+                        {reward.program_type === 'STAMPS' && reward.eligible && (
+                          <p className="text-sm">
+                            {t('monitor.stampsAfterReward', {
+                              points: formatInteger(balance - required, language),
+                            })}
+                          </p>
+                        )}
+                        {reward.program_type === 'STAMPS' ? (
+                          <StampProgress
+                            balance={balance}
+                            threshold={required}
+                            language={language}
+                            style={appearance?.stamp_style}
+                            image={
+                              appearance?.has_stamp_image
+                                ? apiResourceUrl(`${customerApi}/wallet-session/design/stamp`)
+                                : undefined
+                            }
+                          />
+                        ) : (
+                          <progress
+                            className="h-2 w-full accent-primary"
+                            max={100}
+                            value={percent}
+                            aria-label={t('monitor.rewardProgress', { reward: reward.name })}
+                          />
+                        )}
                       </li>
                     )
                   })}
@@ -568,7 +637,7 @@ function EnrollmentForm({ info, code }: { info: EnrollmentPage; code: string }) 
         </>
       ) : (
         <form
-          className="grid gap-3"
+          className="grid min-w-0 gap-3"
           noValidate
           onSubmit={form.handleSubmit((draft) =>
             lock(async () => {
@@ -616,7 +685,9 @@ function EnrollmentForm({ info, code }: { info: EnrollmentPage; code: string }) 
             field={form.register('date_of_birth')}
             error={form.formState.errors.date_of_birth?.message}
             type="date"
+            min="0001-01-01"
             max={today}
+            description={t('monitor.birthDateHelp')}
             autoComplete="bday"
             dir="ltr"
           />
@@ -655,13 +726,32 @@ function deviceWallet(): WalletPlatform | '' {
   return ''
 }
 
+type WalletFeedback =
+  | 'monitor.walletPreparing'
+  | 'monitor.walletClassUnavailable'
+  | 'monitor.walletProofRequired'
+  | 'monitor.walletTemporarilyUnavailable'
+  | 'monitor.walletFailure'
+  | 'api.rateLimit'
+
+function walletFeedback(failure: unknown): WalletFeedback {
+  const error = normalizeApiError(failure)
+  if (error.info.code === 'GOOGLE_CLASS_REVIEW_REQUIRED') return 'monitor.walletPreparing'
+  if (error.info.code === 'GOOGLE_CLASS_REJECTED') return 'monitor.walletClassUnavailable'
+  if (error.info.status === 401) return 'monitor.walletProofRequired'
+  if (error.info.status === 429) return 'api.rateLimit'
+  if (error.info.status === 503 || error.kind === 'timeout' || error.kind === 'network')
+    return 'monitor.walletTemporarilyUnavailable'
+  return 'monitor.walletFailure'
+}
+
 function WalletButtons({ merchant }: { merchant: string }) {
   const { t } = useTranslation()
   const {
     preferences: { language },
   } = usePreferences()
   const [platform, setPlatform] = useState(deviceWallet)
-  const [failed, setFailed] = useState<'unavailable' | 'preparing'>()
+  const [failed, setFailed] = useState<WalletFeedback>()
   const [pending, setPending] = useState(false)
   const currentRequest = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => currentRequest.current?.abort(), [])
@@ -746,11 +836,7 @@ function WalletButtons({ merchant }: { merchant: string }) {
                         if (!request.signal.aborted) window.location.assign(url.href)
                       } catch (failure) {
                         if (!request.signal.aborted) {
-                          setFailed(
-                            normalizeApiError(failure).info.code === 'GOOGLE_CLASS_REVIEW_REQUIRED'
-                              ? 'preparing'
-                              : 'unavailable',
-                          )
+                          setFailed(walletFeedback(failure))
                         }
                       } finally {
                         if (!request.signal.aborted) setPending(false)
@@ -765,11 +851,7 @@ function WalletButtons({ merchant }: { merchant: string }) {
               <p className="text-sm text-muted-foreground">{t('monitor.appleDevice')}</p>
             )}
             {pending && <p role="status">{t('feedback.loading')}</p>}
-            {failed && (
-              <p role="alert">
-                {t(failed === 'preparing' ? 'monitor.walletPreparing' : 'monitor.walletFailure')}
-              </p>
-            )}
+            {failed && <p role="alert">{t(failed)}</p>}
           </>
         )}
       </QuerySection>

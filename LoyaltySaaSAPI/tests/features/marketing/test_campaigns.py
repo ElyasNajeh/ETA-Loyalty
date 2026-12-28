@@ -755,7 +755,6 @@ async def test_translated_campaign_reconciliation_is_read_only(
 async def test_large_preview_materialization_and_due_plan(
     factory, make_tenant, make_user
 ):
-
     tenant = await make_tenant()
     merchant, branches = tenant
     owner = await make_user("perf-owner", tenant=tenant, role=RoleName.MERCHANT_OWNER)
@@ -1022,3 +1021,87 @@ async def test_marketing_preview_history_and_analytics_respect_selected_branch(
         assert analytics.status_code == 200, analytics.text
         assert analytics.json()["distinct_targeted_customers"] == 1
         assert analytics.json()["campaigns"][0]["name"] == "Birthday fixture"
+
+
+async def test_automatic_birthday_is_durable_consent_scoped_and_deduplicated(
+    browser, factory, make_tenant, make_user, login, monkeypatch
+):
+    from app.features.marketing import birthday
+
+    tenant = await make_tenant("Birthday Club")
+    merchant, branches = tenant
+    owner = await make_user(
+        "birthday-owner", tenant=tenant, role=RoleName.MERCHANT_OWNER
+    )
+    employee = await make_user("birthday-clerk", tenant=tenant)
+    due = datetime.now(BUSINESS_ZONE).date() + timedelta(days=1)
+    path = f"{ROOT}/birthday"
+    draft = {
+        "enabled": True,
+        "days_before": 1,
+        "local_time": "00:00",
+        "message_ar": "عيد ميلاد سعيد",
+        "message_en": "Happy birthday from the club",
+    }
+    async with browser() as staff, browser() as clerk:
+        assert (await login(staff, owner.username)).is_success
+        assert (await login(clerk, employee.username)).is_success
+        assert (await clerk.put(path, json=draft)).status_code == 403
+        assert (await staff.get(path)).json() is None
+        assert (
+            await staff.put(path, json={**draft, "local_time": "00:00Z"})
+        ).status_code == 422
+        consented = UUID(await customer(staff, branches[0].id, "+12025550171"))
+        without_consent = UUID(await customer(staff, branches[0].id, "+12025550172"))
+        async with factory.begin() as db:
+            for customer_id in (consented, without_consent):
+                record = await db.get(Customer, customer_id)
+                record.date_of_birth = date(2000, due.month, due.day)
+            db.add(
+                CustomerMarketingConsent(
+                    merchant_id=merchant.id,
+                    customer_id=consented,
+                    granted=True,
+                    terms_version="promotional-v1",
+                    language="ar",
+                )
+            )
+        assert (await staff.put(path, json=draft)).is_success
+        assert (await staff.get(path)).json()["days_before"] == 1
+        monkeypatch.setattr(settings, "GOOGLE_WALLET_ENABLED", True)
+        monkeypatch.setattr(settings, "GOOGLE_PROMOTIONAL_DELIVERY_ENABLED", True)
+
+        async def enqueue():
+            async with factory.begin() as db:
+                return await birthday.enqueue_due(db)
+
+        assert sum(await asyncio.gather(enqueue(), enqueue())) == 1
+        async with factory() as db:
+            greeting = (
+                await db.scalars(
+                    select(Campaign).where(Campaign.birthday_occurrence == due)
+                )
+            ).one()
+            recipient = (
+                await db.scalars(
+                    select(CampaignRecipient).where(
+                        CampaignRecipient.campaign_id == greeting.id
+                    )
+                )
+            ).one()
+            assert recipient.customer_id == consented
+            assert recipient.birthday_occurrence == due
+        assert (
+            await staff.put(
+                path, json={**draft, "message_en": "Updated for future birthdays"}
+            )
+        ).is_success
+        assert await enqueue()
+        async with factory.begin() as db:
+            assert await db.scalar(select(func.count()).select_from(Campaign)) == 1
+        assert (await staff.put(path, json={**draft, "enabled": False})).is_success
+        async with factory.begin() as db:
+            assert await worker.start_due(db)
+            result = await db.get(Campaign, greeting.id)
+            assert result.status == CampaignStatus.FAILED
+            assert result.last_error == "BIRTHDAY_AUTOMATION_DISABLED"

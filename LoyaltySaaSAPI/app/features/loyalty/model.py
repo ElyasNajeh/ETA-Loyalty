@@ -22,6 +22,15 @@ from sqlalchemy.dialects.postgresql import ENUM, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.database import Base
+from app.shared.bilingual import translation_constraint
+
+
+class ProgramType(StrEnum):
+    POINTS = "POINTS"
+    STAMPS = "STAMPS"
+
+
+program_type_column = ENUM(ProgramType, name="loyalty_program_type")
 
 
 class EarningMode(StrEnum):
@@ -67,6 +76,12 @@ class LoyaltySettings(Base):
             "merchants.id", name="fk_loyalty_settings_merchant", ondelete="RESTRICT"
         ),
         primary_key=True,
+    )
+    program_type: Mapped[ProgramType] = mapped_column(
+        program_type_column, server_default="POINTS"
+    )
+    saved_earning_rules: Mapped[dict[str, dict]] = mapped_column(
+        JSONB, server_default=text("'{}'::jsonb")
     )
     earning_mode: Mapped[EarningMode] = mapped_column(
         ENUM(EarningMode, name="loyalty_earning_mode"),
@@ -242,6 +257,12 @@ class LoyaltyTransaction(Base):
     purchase_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
     purchase_quantity: Mapped[int | None]
     currency: Mapped[str] = mapped_column(String(3))
+    program_type: Mapped[ProgramType] = mapped_column(
+        program_type_column, server_default="POINTS"
+    )
+    product_snapshot: Mapped[list[dict] | None] = mapped_column(
+        JSONB(none_as_null=True)
+    )
     points_delta: Mapped[int] = mapped_column(BigInteger)
     balance_before: Mapped[int] = mapped_column(BigInteger)
     balance_after: Mapped[int] = mapped_column(BigInteger)
@@ -307,3 +328,29 @@ class LoyaltyTransactionAllocation(Base):
     transaction_id: Mapped[UUID] = mapped_column(primary_key=True)
     branch_id: Mapped[UUID] = mapped_column(primary_key=True)
     points_delta: Mapped[int] = mapped_column(BigInteger)
+
+
+class EligibleProduct(Base):
+    __tablename__ = "loyalty_products"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["merchant_id", "branch_id"],
+            ["branches.merchant_id", "branches.id"],
+            name="fk_loyalty_products_branch",
+            ondelete="RESTRICT",
+        ),
+        translation_constraint("loyalty_products", "name", 120),
+        Index("ix_loyalty_products_merchant", "merchant_id", "branch_id", "id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    merchant_id: Mapped[UUID] = mapped_column(
+        ForeignKey(
+            "merchants.id", name="fk_loyalty_products_merchant", ondelete="RESTRICT"
+        ),
+    )
+    branch_id: Mapped[UUID | None]
+    name: Mapped[str] = mapped_column(String(120))
+    name_ar: Mapped[str] = mapped_column(String(120))
+    name_en: Mapped[str] = mapped_column(String(120))
+    is_active: Mapped[bool] = mapped_column(server_default=true())

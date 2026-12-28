@@ -1,4 +1,17 @@
 {
+  "birthdayTitle": "إشعارات أعياد الميلاد التلقائية",
+  "birthdayHelp": "أرسل تهنئة سنوية عبر محفظة Google إلى العملاء الموافقين الذين لديهم بطاقات محفوظة ومؤهلة. يُحسب وقت الإرسال حسب توقيت الخليل.",
+  "birthdayDeliveryUnavailable": "الإرسال الترويجي عبر محفظة Google غير متاح حالياً. تُرسل الرسائل الجديدة عند حلول مناسبة مؤهلة لاحقاً.",
+  "birthdayEnabled": "تفعيل الإشعارات التلقائية لأعياد الميلاد",
+  "birthdayDays": "عدد الأيام قبل عيد الميلاد (٠ للإرسال في اليوم نفسه)",
+  "birthdayTime": "وقت الإرسال المحلي",
+  "birthdayMessageAr": "رسالة عيد الميلاد بالعربية",
+  "birthdayMessageEn": "رسالة عيد الميلاد بالإنجليزية",
+  "birthdaySave": "حفظ إعدادات أعياد الميلاد",
+  "birthdaySaved": "تم حفظ إعدادات إشعارات أعياد الميلاد.",
+  "birthdayDaysInvalid": "أدخل عدداً صحيحاً من ٠ إلى ٣٦٦.",
+  "birthdayTimeInvalid": "أدخل وقتاً محلياً صالحاً.",
+  "birthdayMessageLength": "أدخل ٥٠٠ حرف على الأكثر.",
   "applePreview": "معاينة تنبيه الرصيد في Apple Wallet",
   "applePreviewMessage": "رصيد الولاء الآن [الرصيد الحالي] نقطة.",
   "estimateAudience": "تقدير الجمهور",
@@ -64,6 +77,7 @@
   "comparisonValue": "{{targeted}} مستهدف · {{accepted}} مقبول · {{failed}} فشل",
   "individual": "إعداد إشعار المحفظة",
   "tab": {
+    "birthday": "أعياد الميلاد",
     "overview": "نظرة عامة",
     "campaigns": "الحملات",
     "notifications": "الإشعارات"

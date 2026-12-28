@@ -57,6 +57,7 @@ from app.features.wallet.schema import (
     GoogleSaveResponse,
     ImageKey,
     PublicReward,
+    PublicProgram,
     PushToken,
     SerialNumbers,
     Slug,
@@ -192,10 +193,11 @@ async def save_branch_design(
     ],
     logo: Annotated[UploadFile | None, File()] = None,
     strip: Annotated[UploadFile | None, File()] = None,
+    stamp: Annotated[UploadFile | None, File()] = None,
 ) -> BranchDesignResponse:
     """Save the branch design and optional PNG/JPEG replacements in one operation."""
     return await branch_design.save(
-        db, owner, merchant_scope(owner), branch_id, data, logo, strip
+        db, owner, merchant_scope(owner), branch_id, data, logo, strip, stamp
     )
 
 
@@ -205,7 +207,10 @@ async def save_branch_design(
     response_class=Response,
 )
 async def branch_design_image(
-    branch_id: UUID, kind: Literal["logo", "strip"], owner: MerchantOwner, db: DB
+    branch_id: UUID,
+    kind: Literal["logo", "strip", "stamp"],
+    owner: MerchantOwner,
+    db: DB,
 ) -> Response:
     image = await branch_design.asset(db, owner, merchant_scope(owner), branch_id, kind)
     return Response(
@@ -289,7 +294,7 @@ async def capabilities() -> WalletCapabilities:
     responses={
         401: {"description": "Customer proof unavailable"},
         404: {"description": "Google Wallet disabled"},
-        409: {"description": "Merchant class review required"},
+        409: {"description": "Merchant class review pending or rejected"},
         503: {"description": "Google Wallet could not complete provisioning"},
     },
 )
@@ -303,6 +308,12 @@ async def issue_google(
     """Create a sensitive save URL for the customer identified by the proof cookie."""
     client = request.app.state.google_wallet
     if client is None:
+        log_event(
+            logging.INFO,
+            "google_wallet_issuance_unavailable",
+            reason="GOOGLE_PROVIDER_DISABLED",
+            stage="configuration",
+        )
         raise APIError(404, "PROVIDER_DISABLED", "Google Wallet is unavailable.")
     try:
         return GoogleSaveResponse(
@@ -316,13 +327,19 @@ async def issue_google(
             "google_wallet_issuance_unavailable",
             reason=exc.code,
             provider_status=exc.status or None,
+            stage=exc.stage,
+            **(
+                {"differing_fields": exc.differing_fields}
+                if exc.differing_fields
+                else {}
+            ),
         )
-        if exc.code == "GOOGLE_CLASS_REVIEW_REQUIRED":
+        if exc.code in {"GOOGLE_CLASS_REVIEW_REQUIRED", "GOOGLE_CLASS_REJECTED"}:
             raise HTTPException(
                 409,
                 {
                     "code": exc.code,
-                    "message": "The merchant's Wallet class requires review.",
+                    "message": "The merchant’s Google Wallet card is not currently available.",
                 },
             ) from None
         headers = (
@@ -362,6 +379,25 @@ async def google_asset(
 
 
 @router.get(
+    "/public/merchants/{slug}/program", dependencies=[_limit("public_program", 120)]
+)
+async def public_program(
+    slug: Slug, db: DB, page: Page = 1, page_size: PageSize = 20
+) -> PublicProgram:
+    return await public.program_information(db, slug, page, page_size)
+
+
+@router.get(
+    "/public/merchants/{slug}/program/logo",
+    dependencies=[_limit("public_program_logo", 240)],
+    responses=IMAGE_RESPONSE,
+    response_class=Response,
+)
+async def public_program_logo(slug: Slug, db: DB) -> Response:
+    return Response(await public.program_logo(db, slug), media_type="image/png")
+
+
+@router.get(
     "/public/merchants/{slug}/rewards", dependencies=[_limit("public_rewards", 120)]
 )
 async def public_rewards(
@@ -392,7 +428,7 @@ async def private_rewards(
     response_class=Response,
 )
 async def private_card_image(
-    kind: Literal["logo", "strip"],
+    kind: Literal["logo", "strip", "stamp"],
     db: DB,
     proof: Annotated[str, Cookie(alias=PROOF_COOKIE)] = "",
 ) -> Response:

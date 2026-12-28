@@ -136,7 +136,7 @@ async def dashboard(
     total, new = await customer_counts(db, scope, period)
     transactions = m.ledger(scope, period)
     tx = transactions.c
-    earned, redeemed, transaction_count = (
+    earned, redeemed, transaction_count, unit = (
         await db.execute(
             select(
                 func.coalesce(
@@ -152,6 +152,7 @@ async def dashboard(
                     0,
                 ),
                 func.count(),
+                m.report_unit(scope).label("program_type"),
             ).select_from(transactions)
         )
     ).one()
@@ -166,6 +167,7 @@ async def dashboard(
                 Branch.name_en.label("branch_name_en"),
                 ledger.c.transaction_type,
                 ledger.c.points_delta,
+                ledger.c.program_type,
                 ledger.c.created_at,
             )
             .select_from(ledger)
@@ -224,6 +226,7 @@ async def dashboard(
     )
     charts = await m.activity_chart(db, scope, period)
     return MerchantDashboard(
+        program_type=unit,
         period=period,
         total_customers=total,
         new_customers=int(new.current),
@@ -709,7 +712,10 @@ async def loyalty(
                 select(
                     func.count(),
                     func.count().filter(Reward.is_active),
-                ).where(Reward.merchant_id == scope.merchant)
+                ).where(
+                    Reward.merchant_id == scope.merchant,
+                    Reward.program_type == m.report_unit(scope),
+                )
             )
         ).one()
     return LoyaltyReport(
@@ -761,6 +767,7 @@ async def recent(
                 cast(null(), Numeric).label("amount"),
                 cast(null(), String).label("currency"),
                 cast(null(), Numeric).label("points_delta"),
+                cast(null(), String).label("program_type"),
                 maintain_column_froms=True,
             )
             .order_by(Customer.created_at.desc(), Customer.id.desc())
@@ -776,7 +783,8 @@ async def recent(
                 cast(null(), String).label("name"),
                 cast(null(), Numeric).label("amount"),
                 cast(null(), String).label("currency"),
-                t.points_delta,
+                t.original_delta.label("points_delta"),
+                cast(t.program_type, String).label("program_type"),
             )
             .where(t.effective)
             .order_by(t.created_at.desc(), t.id.desc())

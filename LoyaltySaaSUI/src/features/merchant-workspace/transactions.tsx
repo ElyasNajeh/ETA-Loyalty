@@ -19,6 +19,7 @@ import { InvalidBranch } from './presentation'
 
 type Transaction = Schema['TransactionResponse']
 const sorts = ['created_at', 'points_delta'] as const
+const units = ['POINTS', 'STAMPS'] as const
 const kinds = ['EARN', 'REDEEM', 'REVERSAL'] as const
 
 export function Component() {
@@ -41,6 +42,7 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
   const state = useListControls(sorts, 'created_at')
   const dates = readDates(state.params)
   const kind = choice(state.params, 'type', kinds)
+  const unit = choice(state.params, 'unit', units)
   const customer = (state.params.get('customer') ?? '').trim().slice(0, 255)
   const actor = (state.params.get('actor') ?? '').trim().slice(0, 255)
   const invalidReference = !!state.search && !/^[a-f0-9-]{1,36}$/i.test(state.search)
@@ -51,6 +53,7 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
     customer_id: customerId,
     branch_id: branch.branchId,
     transaction_type: kind,
+    program_type: unit,
     customer_search: customerId || api.employee ? undefined : customer || undefined,
     actor_search: api.employee ? undefined : actor || undefined,
     include_labels: !api.employee,
@@ -99,7 +102,7 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
         return (
           <bdi className={delta > 0n ? 'font-semibold text-link' : 'font-semibold'}>
             {delta > 0n ? '+' : ''}
-            {count(delta.toString())}
+            {count(delta.toString())} {t(`owner.unit.${row.original.program_type ?? 'POINTS'}`)}
           </bdi>
         )
       },
@@ -153,9 +156,15 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
               value: count(query.data.total),
               icon: ReceiptText,
             },
-            { label: t('owner.earned'), value: count(summary.earned_points), icon: ArrowUpRight },
             {
-              label: t('owner.redeemed'),
+              label: t(summary.program_type === 'STAMPS' ? 'owner.earnedStamps' : 'owner.earned'),
+              value: count(summary.earned_points),
+              icon: ArrowUpRight,
+            },
+            {
+              label: t(
+                summary.program_type === 'STAMPS' ? 'owner.redeemedStamps' : 'owner.redeemed',
+              ),
               value: count(summary.redeemed_points),
               icon: ArrowDownLeft,
             },
@@ -164,7 +173,10 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
         />
       )}
       {summary && (
-        <p className="text-sm text-muted-foreground">{t('owner.transactionMetricScope')}</p>
+        <p className="text-sm text-muted-foreground">
+          {t('owner.transactionMetricScope')}{' '}
+          {t('owner.summaryUnit', { unit: t(`owner.unit.${summary.program_type ?? 'POINTS'}`) })}
+        </p>
       )}
       <div className="flex flex-wrap items-end gap-3">
         <SearchInput
@@ -194,6 +206,15 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
             ...kinds.map((item): [string, string] => [item, t(`owner.transaction.${item}`)]),
           ]}
           onChange={(value) => state.setCriterion('type', value)}
+        />
+        <ListSelect
+          label={t('owner.filterUnit')}
+          value={unit ?? ''}
+          options={[
+            ['', t('owner.allTypes')],
+            ...units.map((item): [string, string] => [item, t(`owner.unit.${item}`)]),
+          ]}
+          onChange={(value) => state.setCriterion('unit', value)}
         />
         <ListSelect
           label={t('manage.sortBy')}
@@ -263,12 +284,30 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
             </div>
             <div>
               <dt>{t('owner.transactionBalanceAfter')}</dt>
-              <dd>{count(selected.balance_after)}</dd>
+              <dd>
+                {count(selected.balance_after)}{' '}
+                {t(`owner.unit.${selected.program_type ?? 'POINTS'}`)}
+              </dd>
             </div>
             {selected.purchase_quantity != null && (
               <div>
                 <dt className="text-muted-foreground">{t('owner.purchaseQuantity')}</dt>
                 <dd>{formatInteger(selected.purchase_quantity, api.language)}</dd>
+              </div>
+            )}
+            {selected.product_snapshot && selected.product_snapshot.length > 0 && (
+              <div>
+                <dt>{t('owner.eligibleProducts')}</dt>
+                <dd>
+                  <ul>
+                    {selected.product_snapshot.map((product) => (
+                      <li key={product.product_id}>
+                        <bdi>{api.language === 'ar' ? product.name_ar : product.name_en}</bdi> ·{' '}
+                        {count(product.quantity)}
+                      </li>
+                    ))}
+                  </ul>
+                </dd>
               </div>
             )}
             {selected.purchase_amount != null && (

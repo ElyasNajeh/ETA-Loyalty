@@ -1,0 +1,77 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect } from '@playwright/test'
+import { test } from '../fixtures/mocked-api'
+import { problem } from '../fixtures/auth'
+
+test('the public stamp program fits a 320px RTL viewport and switches to English', async ({
+  page,
+}) => {
+  for (const path of ['me', 'refresh']) {
+    await page.route(`**/api/v1/auth/${path}`, (route) =>
+      route.fulfill({ status: 401, json: problem('AUTHENTICATION_REQUIRED') }),
+    )
+  }
+  await page.setViewportSize({ width: 320, height: 760 })
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  await page.route('**/api/v1/public/merchants/cedar-bakery/program?*', (route) =>
+    route.fulfill({
+      json: {
+        name: 'Cedar Bakery',
+        name_en: 'Cedar Bakery',
+        name_ar: 'مخبز الأرز',
+        has_logo: false,
+        program_type: 'STAMPS',
+        earning_mode: 'QUANTITY_BASED',
+        currency: 'ILS',
+        purchase_amount_per_rule: '10.00',
+        minimum_purchase_amount: '0.00',
+        maximum_points_per_transaction: null,
+        points_per_rule: 1,
+        allow_cross_branch_redemption: true,
+        branches: {
+          items: [
+            {
+              name: 'East branch',
+              name_ar: 'الفرع الشرقي',
+              name_en: 'East branch',
+              address: 'Market Street',
+              address_ar: 'شارع السوق',
+              address_en: 'Market Street',
+              working_hours: { mon: [{ opens: '20:00', closes: '01:00' }] },
+            },
+          ],
+          total_pages: 1,
+        },
+      },
+    }),
+  )
+  await page.route('**/api/v1/public/merchants/cedar-bakery/rewards?*', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            name: 'Bread',
+            name_en: 'Bread',
+            name_ar: 'خبز',
+            points_required: 10,
+            program_type: 'STAMPS',
+          },
+        ],
+        total_pages: 1,
+      },
+    }),
+  )
+  await page.goto('/rewards/cedar-bakery')
+  await expect(page.getByRole('heading', { name: 'مخبز الأرز' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'خبز', exact: true })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  const audit = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze()
+  expect(audit.violations).toEqual([])
+  await page.getByRole('button', { name: /English/ }).click()
+  await expect(page.getByRole('heading', { name: 'Cedar Bakery' })).toBeVisible()
+  await expect(page.getByText('Stamps required: 10')).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('dir', 'ltr')
+})
