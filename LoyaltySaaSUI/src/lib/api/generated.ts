@@ -2065,6 +2065,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/my/marketing/reward-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Reward Alerts */
+        put: operations["update_reward_alerts_api_v1_my_marketing_reward_alerts_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/my/merchant": {
         parameters: {
             query?: never;
@@ -3242,6 +3259,13 @@ export interface components {
         };
         /** AudiencePreview */
         AudiencePreview: {
+            /** Apple Delivery Blocker */
+            apple_delivery_blocker?: string | null;
+            /**
+             * Apple Marketing Eligible Customers
+             * @default 0
+             */
+            apple_marketing_eligible_customers: number;
             /** Apple Registered Customers */
             apple_registered_customers: number;
             /** Google Delivery Blocker */
@@ -3325,6 +3349,8 @@ export interface components {
         BirthdaySettings: {
             /** Days Before */
             days_before: number;
+            /** @default GOOGLE */
+            delivery_provider: components["schemas"]["DeliveryProvider"];
             /** Enabled */
             enabled: boolean;
             /**
@@ -3530,10 +3556,20 @@ export interface components {
             /** Address En */
             address_en: string | null;
             /**
+             * Apple Proximity Enabled
+             * @default false
+             */
+            apple_proximity_enabled: boolean;
+            /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Google Proximity Enabled
+             * @default false
+             */
+            google_proximity_enabled: boolean;
             /**
              * Id
              * Format: uuid
@@ -3680,6 +3716,10 @@ export interface components {
             address_ar?: string | null;
             /** Address En */
             address_en?: string | null;
+            /** Apple Proximity Enabled */
+            apple_proximity_enabled?: boolean | null;
+            /** Google Proximity Enabled */
+            google_proximity_enabled?: boolean | null;
             /** Latitude */
             latitude?: number | null;
             /** Longitude */
@@ -3721,6 +3761,8 @@ export interface components {
              * Format: uuid
              */
             created_by_user_id: string;
+            /** @default GOOGLE */
+            delivery_provider: components["schemas"]["DeliveryProvider"];
             google?: components["schemas"]["WalletOperationCounts"];
             /**
              * Id
@@ -3773,6 +3815,8 @@ export interface components {
         /** CampaignEdit */
         CampaignEdit: {
             audience_filters?: components["schemas"]["AudienceFilters"] | null;
+            /** @default GOOGLE */
+            delivery_provider: components["schemas"]["DeliveryProvider"];
             /** Link */
             link?: string | null;
             /** Message Ar */
@@ -3826,6 +3870,8 @@ export interface components {
             created_at: string;
             /** Daily Limit */
             daily_limit: number;
+            /** @default GOOGLE */
+            delivery_provider: components["schemas"]["DeliveryProvider"];
             /** Error */
             error: string | null;
             /**
@@ -3892,6 +3938,8 @@ export interface components {
         /** CampaignInput */
         CampaignInput: {
             audience_filters?: components["schemas"]["AudienceFilters"] | null;
+            /** @default GOOGLE */
+            delivery_provider: components["schemas"]["DeliveryProvider"];
             /** Link */
             link?: string | null;
             /** Message Ar */
@@ -3928,6 +3976,8 @@ export interface components {
             created_at: string;
             /** Daily Limit */
             daily_limit: number;
+            /** @default GOOGLE */
+            delivery_provider: components["schemas"]["DeliveryProvider"];
             /** Error */
             error: string | null;
             /**
@@ -3988,12 +4038,13 @@ export interface components {
         CampaignStatus: "DRAFT" | "SCHEDULED" | "SENDING" | "COMPLETED" | "FAILED" | "CANCELLED";
         /** CampaignSummary */
         CampaignSummary: {
+            /** Apple Blocker */
+            apple_blocker?: string | null;
             /**
              * Apple Marketing Supported
-             * @default false
-             * @constant
+             * @default true
              */
-            apple_marketing_supported: false;
+            apple_marketing_supported: boolean;
             /** Google Blocker */
             google_blocker: string | null;
             /** Google Enabled */
@@ -4029,6 +4080,8 @@ export interface components {
              * Format: uuid
              */
             created_by_user_id: string;
+            /** @default GOOGLE */
+            delivery_provider: components["schemas"]["DeliveryProvider"];
             google?: components["schemas"]["WalletOperationCounts"];
             /**
              * Id
@@ -4724,6 +4777,11 @@ export interface components {
             /** Recent Registrations */
             recent_registrations: components["schemas"]["DashboardRegistration"][];
         };
+        /**
+         * DeliveryProvider
+         * @enum {string}
+         */
+        DeliveryProvider: "GOOGLE" | "APPLE" | "BOTH";
         /** DesignPatch */
         DesignPatch: {
             /** Background Color */
@@ -5317,12 +5375,13 @@ export interface components {
              * @default false
              */
             apple_balance_notifications: boolean;
+            /** Apple Delivery Blocker */
+            apple_delivery_blocker?: string | null;
             /**
              * Apple Marketing Supported
              * @default false
-             * @constant
              */
-            apple_marketing_supported: false;
+            apple_marketing_supported: boolean;
             /** Business Timezone */
             business_timezone: string;
             /**
@@ -5340,6 +5399,11 @@ export interface components {
             marketing_enabled: boolean;
             /** Remaining Today */
             remaining_today: number;
+            /**
+             * Reward Alerts Enabled
+             * @default false
+             */
+            reward_alerts_enabled: boolean;
         };
         /** MerchantAdminPatch */
         MerchantAdminPatch: {
@@ -5820,6 +5884,12 @@ export interface components {
             customer_id: string;
             /** Name */
             name: string | null;
+            /**
+             * Provider
+             * @default GOOGLE
+             * @enum {string}
+             */
+            provider: "APPLE" | "GOOGLE";
             status: components["schemas"]["RecipientStatus"];
             /** Title */
             title: string;
@@ -7187,10 +7257,11 @@ export interface components {
         RecipientView: {
             /** Accepted At */
             accepted_at: string | null;
+            /** Apple Accepted At */
+            apple_accepted_at?: string | null;
             /** Apple Skip Reason */
-            readonly apple_skip_reason: string | null;
-            /** Apple Status */
-            readonly apple_status: string | null;
+            apple_skip_reason?: string | null;
+            apple_status?: components["schemas"]["RecipientStatus"] | null;
             /** Attempt Count */
             attempt_count: number;
             /**
@@ -7391,6 +7462,11 @@ export interface components {
             idempotency_key: string;
             /** Reason */
             reason: string;
+        };
+        /** RewardAlertSettings */
+        RewardAlertSettings: {
+            /** Enabled */
+            enabled: boolean;
         };
         /** RewardCreate */
         RewardCreate: {
@@ -17314,6 +17390,7 @@ export interface operations {
                 campaign_id?: string | null;
                 customer_id?: string | null;
                 status?: components["schemas"]["RecipientStatus"] | null;
+                provider?: ("APPLE" | "GOOGLE") | null;
             };
             header?: never;
             path?: never;
@@ -17397,6 +17474,75 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_reward_alerts_api_v1_my_marketing_reward_alerts_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RewardAlertSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewardAlertSettings"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

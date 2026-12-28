@@ -499,6 +499,22 @@
       },
       "AudiencePreview": {
         "properties": {
+          "apple_delivery_blocker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apple Delivery Blocker"
+          },
+          "apple_marketing_eligible_customers": {
+            "default": 0,
+            "title": "Apple Marketing Eligible Customers",
+            "type": "integer"
+          },
           "apple_registered_customers": {
             "title": "Apple Registered Customers",
             "type": "integer"
@@ -774,6 +790,10 @@
             "minimum": 0.0,
             "title": "Days Before",
             "type": "integer"
+          },
+          "delivery_provider": {
+            "$ref": "#/components/schemas/DeliveryProvider",
+            "default": "GOOGLE"
           },
           "enabled": {
             "title": "Enabled",
@@ -1401,10 +1421,20 @@
             ],
             "title": "Address En"
           },
+          "apple_proximity_enabled": {
+            "default": false,
+            "title": "Apple Proximity Enabled",
+            "type": "boolean"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "google_proximity_enabled": {
+            "default": false,
+            "title": "Google Proximity Enabled",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -1952,6 +1982,28 @@
             ],
             "title": "Address En"
           },
+          "apple_proximity_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apple Proximity Enabled"
+          },
+          "google_proximity_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Google Proximity Enabled"
+          },
           "latitude": {
             "anyOf": [
               {
@@ -2148,6 +2200,10 @@
             "format": "uuid",
             "title": "Created By User Id",
             "type": "string"
+          },
+          "delivery_provider": {
+            "$ref": "#/components/schemas/DeliveryProvider",
+            "default": "GOOGLE"
           },
           "google": {
             "$ref": "#/components/schemas/WalletOperationCounts"
@@ -2349,6 +2405,10 @@
               }
             ]
           },
+          "delivery_provider": {
+            "$ref": "#/components/schemas/DeliveryProvider",
+            "default": "GOOGLE"
+          },
           "link": {
             "anyOf": [
               {
@@ -2508,6 +2568,10 @@
           "daily_limit": {
             "title": "Daily Limit",
             "type": "integer"
+          },
+          "delivery_provider": {
+            "$ref": "#/components/schemas/DeliveryProvider",
+            "default": "GOOGLE"
           },
           "error": {
             "anyOf": [
@@ -2718,6 +2782,10 @@
               }
             ]
           },
+          "delivery_provider": {
+            "$ref": "#/components/schemas/DeliveryProvider",
+            "default": "GOOGLE"
+          },
           "link": {
             "anyOf": [
               {
@@ -2840,6 +2908,10 @@
           "daily_limit": {
             "title": "Daily Limit",
             "type": "integer"
+          },
+          "delivery_provider": {
+            "$ref": "#/components/schemas/DeliveryProvider",
+            "default": "GOOGLE"
           },
           "error": {
             "anyOf": [
@@ -3014,9 +3086,19 @@
       },
       "CampaignSummary": {
         "properties": {
+          "apple_blocker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apple Blocker"
+          },
           "apple_marketing_supported": {
-            "const": false,
-            "default": false,
+            "default": true,
             "title": "Apple Marketing Supported",
             "type": "boolean"
           },
@@ -3137,6 +3219,10 @@
             "format": "uuid",
             "title": "Created By User Id",
             "type": "string"
+          },
+          "delivery_provider": {
+            "$ref": "#/components/schemas/DeliveryProvider",
+            "default": "GOOGLE"
           },
           "google": {
             "$ref": "#/components/schemas/WalletOperationCounts"
@@ -5257,6 +5343,15 @@
         "title": "DashboardUsage",
         "type": "object"
       },
+      "DeliveryProvider": {
+        "enum": [
+          "GOOGLE",
+          "APPLE",
+          "BOTH"
+        ],
+        "title": "DeliveryProvider",
+        "type": "string"
+      },
       "DesignPatch": {
         "additionalProperties": false,
         "properties": {
@@ -7053,8 +7148,18 @@
             "title": "Apple Balance Notifications",
             "type": "boolean"
           },
+          "apple_delivery_blocker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apple Delivery Blocker"
+          },
           "apple_marketing_supported": {
-            "const": false,
             "default": false,
             "title": "Apple Marketing Supported",
             "type": "boolean"
@@ -7094,6 +7199,11 @@
           "remaining_today": {
             "title": "Remaining Today",
             "type": "integer"
+          },
+          "reward_alerts_enabled": {
+            "default": false,
+            "title": "Reward Alerts Enabled",
+            "type": "boolean"
           }
         },
         "required": [
@@ -8822,6 +8932,15 @@
               }
             ],
             "title": "Name"
+          },
+          "provider": {
+            "default": "GOOGLE",
+            "enum": [
+              "APPLE",
+              "GOOGLE"
+            ],
+            "title": "Provider",
+            "type": "string"
           },
           "status": {
             "$ref": "#/components/schemas/RecipientStatus"
@@ -12759,6 +12878,18 @@
             ],
             "title": "Accepted At"
           },
+          "apple_accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apple Accepted At"
+          },
           "apple_skip_reason": {
             "anyOf": [
               {
@@ -12768,20 +12899,17 @@
                 "type": "null"
               }
             ],
-            "readOnly": true,
             "title": "Apple Skip Reason"
           },
           "apple_status": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/RecipientStatus"
               },
               {
                 "type": "null"
               }
-            ],
-            "readOnly": true,
-            "title": "Apple Status"
+            ]
           },
           "attempt_count": {
             "title": "Attempt Count",
@@ -12819,9 +12947,7 @@
           "google_status",
           "attempt_count",
           "accepted_at",
-          "last_error",
-          "apple_status",
-          "apple_skip_reason"
+          "last_error"
         ],
         "title": "RecipientView",
         "type": "object"
@@ -13369,6 +13495,20 @@
           "idempotency_key"
         ],
         "title": "ReversalInput",
+        "type": "object"
+      },
+      "RewardAlertSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "RewardAlertSettings",
         "type": "object"
       },
       "RewardCreate": {
@@ -32505,6 +32645,26 @@
               ],
               "title": "Status"
             }
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "APPLE",
+                    "GOOGLE"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Provider"
+            }
           }
         ],
         "responses": {
@@ -32621,6 +32781,92 @@
           }
         ],
         "summary": "Own Policy",
+        "tags": [
+          "Wallet marketing"
+        ]
+      }
+    },
+    "/api/v1/my/marketing/reward-alerts": {
+      "put": {
+        "operationId": "update_reward_alerts_api_v1_my_marketing_reward_alerts_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RewardAlertSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardAlertSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Update Reward Alerts",
         "tags": [
           "Wallet marketing"
         ]

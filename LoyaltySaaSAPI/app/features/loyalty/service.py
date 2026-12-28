@@ -20,6 +20,7 @@ from app.features.authorization.staff import (
 )
 from app.features.branches.service import branch_for_merchant
 from app.features.customers.model import Customer
+from app.features.marketing import reward_alerts
 from app.features.customers.phone import normalize_phone
 from app.features.customers.service import scoped_customer
 from app.features.loyalty import history
@@ -503,7 +504,7 @@ async def earn(
             balances = await branch_balances(
                 db, scope.merchant_id, customer.id, branch_id=branch_id
             )
-            return await apply_transaction(
+            result = await apply_transaction(
                 db,
                 scope,
                 LoyaltyTransaction(
@@ -530,6 +531,10 @@ async def earn(
                 {branch_id: calculated.calculated_points},
                 balances,
             )
+            await reward_alerts.enqueue(
+                db, result, settings, balances.get(branch_id, 0)
+            )
+            return result
     except IntegrityError as exc:
         translate_conflict(exc)
         raise

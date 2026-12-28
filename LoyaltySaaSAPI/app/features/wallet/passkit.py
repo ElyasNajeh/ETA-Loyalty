@@ -144,6 +144,7 @@ class PassContent:
     merchant_name_ar: str | None = None
     merchant_description_ar: str | None = None
     program_type: ProgramType = ProgramType.POINTS
+    offer: dict[str, str | None] | None = None
 
 
 def earning_rules(program: LoyaltySettings) -> str:
@@ -252,6 +253,44 @@ def _metadata(
                     f'<a href="{escape(value, quote=True)}">View rewards</a>'
                 )
             fields["backFields"].append(field)
+    if content.active and content.offer:
+        offer = content.offer
+        message = f"{offer['title']}\n{offer['message']}"
+        arabic = (
+            f"{offer['title_ar']}\n{offer['message_ar']}"
+            if offer["title_ar"] and offer["message_ar"]
+            else None
+        )
+        fields["backFields"].append(
+            {
+                "key": "loyalty-offer",
+                "label": localized("offer", "Loyalty update", "تحديث الولاء"),
+                "value": localized(f"offer.{offer['id']}", message, arabic),
+                "changeMessage": "%@",
+            }
+        )
+        if offer["link"]:
+            fields["backFields"].append(
+                {
+                    "key": "offer-link",
+                    "label": localized("offer_link", "Offer details", "تفاصيل العرض"),
+                    "value": offer["link"],
+                }
+            )
+    relevance = dict(content.relevance) if content.active else {}
+    if "locations" in relevance:
+        relevance["locations"] = [
+            {
+                "latitude": location["latitude"],
+                "longitude": location["longitude"],
+                "relevantText": localized(
+                    f"nearby.{index}",
+                    location["relevantText"],
+                    location.get("message_ar"),
+                ),
+            }
+            for index, location in enumerate(relevance["locations"])
+        ]
     return {
         "formatVersion": 1,
         "passTypeIdentifier": settings.APPLE_PASS_TYPE_ID,
@@ -272,7 +311,7 @@ def _metadata(
         "storeCard": fields,
         "barcode": barcode,
         "barcodes": [barcode],
-        **(content.relevance if content.active else {}),
+        **relevance,
     }
 
 

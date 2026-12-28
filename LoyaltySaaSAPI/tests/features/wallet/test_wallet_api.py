@@ -8,6 +8,7 @@ from uuid import uuid4
 from zipfile import ZipFile
 
 import pytest
+import httpx
 from cryptography.hazmat.primitives.serialization.pkcs7 import (
     load_der_pkcs7_certificates,
 )
@@ -19,6 +20,8 @@ from app.features.audit.model import AuditLog
 from app.features.authorization.registry import CUSTOMERS_VIEW, RoleName
 from app.features.customers.model import Customer
 from app.features.customers.proof import PROOF_COOKIE, _cipher
+from app.features.marketing import worker as campaign_worker
+from app.features.wallet import worker as pass_worker
 from app.features.subscriptions.model import Subscription
 from app.features.subscriptions.transition import process_expirations
 from app.features.wallet import branding
@@ -93,6 +96,112 @@ async def recovery_link(client, customer_id):
     )
     assert result.status_code == 201, result.text
     return result.json()["recovery_url"].split("#token=", 1)[1]
+
+
+async def test_registered_apple_pass_receives_a_real_offer_and_preserves_its_identity(
+    wallet_browser, factory, make_tenant, make_user, login, monkeypatch
+):
+    monkeypatch.setattr(settings, "APPLE_APNS_ENABLED", True)
+    monkeypatch.setattr(settings, "APPLE_PROMOTIONAL_DELIVERY_ENABLED", True)
+    monkeypatch.setattr(pass_worker, "SessionLocal", factory)
+    tenant = await make_tenant()
+    merchant, branches = tenant
+    owner = await make_user(
+        "apple-campaign", role=RoleName.MERCHANT_OWNER, tenant=tenant
+    )
+    marketing = f"{API}/my/marketing"
+    async with wallet_browser() as member, wallet_browser() as staff:
+        await login(staff, owner.username)
+        enrolled = await member.post(
+            f"{API}/public/customers/enroll/{branches[0].registration_code}",
+            json={
+                "full_name": "Fixture Member",
+                "phone": "+12025550143",
+                "promotional_consent": True,
+                "consent_language": "en",
+                "consent_version": "promotional-v1",
+            },
+        )
+        assert enrolled.status_code == 202, enrolled.text
+        initial, _ = package(await issue(member, merchant))
+        _, registration, download, auth = paths(initial)
+        assert (
+            await member.post(registration, headers=auth, json={"pushToken": "b" * 64})
+        ).status_code == 201
+        draft = await staff.post(
+            f"{marketing}/campaigns",
+            json={
+                "delivery_provider": "APPLE",
+                "target_type": "ALL_CUSTOMERS",
+                "title_en": "Weekend offer",
+                "title_ar": "عرض نهاية الأسبوع",
+                "message_en": "A bonus offer is available this weekend.",
+                "message_ar": "عرض متاح في نهاية الأسبوع.",
+            },
+        )
+        assert draft.status_code == 201, draft.text
+        campaign = f"{marketing}/campaigns/{draft.json()['id']}"
+        audience = (await staff.get(f"{campaign}/preview")).json()
+        assert (
+            audience["apple_registered_customers"]
+            == audience["apple_marketing_eligible_customers"]
+            == 1
+        )
+        assert audience["google_marketing_eligible_customers"] == 0
+        assert (
+            await staff.post(
+                f"{campaign}/submit", json={"idempotency_key": str(uuid4())}
+            )
+        ).status_code == 202
+        async with factory.begin() as db:
+            assert await campaign_worker.start_due(db)
+        async with factory.begin() as db:
+            assert await campaign_worker.stage_apple_updates(db)
+        async with factory.begin() as db:
+            assert not await campaign_worker.stage_apple_updates(db)
+            [claim] = await pass_worker._claim_jobs(db)
+
+        def apns(request):
+            assert json.loads(request.content) == {}
+            return httpx.Response(200)
+
+        async with httpx.AsyncClient(
+            base_url="https://api.push.apple.com", transport=httpx.MockTransport(apns)
+        ) as client:
+            await pass_worker._process(
+                claim, client, asyncio.Semaphore(1), asyncio.Event()
+            )
+        async with factory.begin() as db:
+            await campaign_worker.complete_campaigns(db)
+        delivered = (await staff.get(campaign)).json()
+        assert delivered["status"] == "COMPLETED"
+        assert delivered["apple"]["accepted"] == 1
+        assert delivered["google"]["accepted"] == 0
+        refreshed, files = package(await member.get(download, headers=auth))
+        assert refreshed["serialNumber"] == initial["serialNumber"]
+        assert refreshed["authenticationToken"] == initial["authenticationToken"]
+        offer = next(
+            field
+            for field in refreshed["storeCard"]["backFields"]
+            if field["key"] == "loyalty-offer"
+        )
+        assert offer["changeMessage"] == "%@"
+        assert "A bonus offer is available this weekend." in files[
+            "en.lproj/pass.strings"
+        ].decode("utf-16")
+        assert (
+            refreshed["storeCard"]["headerFields"]
+            == initial["storeCard"]["headerFields"]
+        )
+        withdrawal = await member.delete(
+            f"{API}/public/customers/wallet-session/promotional-consent"
+        )
+        assert withdrawal.status_code == 204
+        withdrawn, _ = package(await member.get(download, headers=auth))
+        assert "loyalty-offer" not in {
+            field["key"] for field in withdrawn["storeCard"]["backFields"]
+        }
+        assert withdrawn["serialNumber"] == initial["serialNumber"]
 
 
 async def test_subscription_expiration_preserves_apple_protocol_tokens_and_blocks_recovery(

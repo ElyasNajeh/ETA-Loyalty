@@ -17,7 +17,7 @@ from app.db.database import SessionLocal
 from app.features.customers.model import Customer
 from app.features.customers.consent import consent_key
 from app.features.branches.model import Branch
-from app.features.marketing import birthday, service
+from app.features.marketing import birthday, reward_alerts, service
 from app.features.marketing.model import (
     BirthdaySchedule,
     Campaign,
@@ -31,7 +31,7 @@ from app.features.subscriptions.access import continuously_covered, covered
 from app.features.users.model import OWNER_ROLE, User
 from app.features.wallet.google import GoogleWallet
 from app.features.wallet.google_service import google_resource_key
-from app.features.wallet.model import GoogleClass, GoogleObject
+from app.features.wallet.model import GoogleClass, GoogleObject, WalletPass
 
 _BATCH_SIZE = 8
 _LEASE = timedelta(minutes=5)
@@ -104,6 +104,8 @@ async def start_due(db: AsyncSession) -> bool:
         reason = "BRANCH_COVERAGE_ENDED"
     elif not merchant.marketing_enabled:
         reason = "MARKETING_DISABLED"
+    elif campaign.reward_origin_id is not None and not merchant.reward_alerts_enabled:
+        reason = "REWARD_ALERTS_DISABLED"
     elif campaign.birthday_occurrence is not None and not await db.scalar(
         select(BirthdaySchedule.enabled).where(
             BirthdaySchedule.merchant_id == merchant.id
@@ -122,7 +124,9 @@ async def start_due(db: AsyncSession) -> bool:
     ):
         reason = "CREATOR_NO_LONGER_AUTHORIZED"
     elif (
-        await service.used_today(db, merchant.id, now) >= merchant.marketing_daily_limit
+        campaign.reward_origin_id is None
+        and await service.used_today(db, merchant.id, now)
+        >= merchant.marketing_daily_limit
     ):
         reason = "DAILY_LIMIT_REACHED"
     if reason is not None:
@@ -138,8 +142,8 @@ async def start_due(db: AsyncSession) -> bool:
     return True
 
 
-def _reason(provider_enabled: bool):
-    return case(
+def _reason(provider_enabled: bool, *, apple: bool = False):
+    common = (
         (Merchant.is_active.is_(False), "MERCHANT_INACTIVE"),
         (~covered(Merchant.id), "SUBSCRIPTION_COVERAGE_ENDED"),
         (
@@ -162,6 +166,14 @@ def _reason(provider_enabled: bool):
         ),
         (Customer.is_active.is_(False), "CUSTOMER_INACTIVE"),
         (
+            Campaign.reward_origin_id.is_not(None) & ~Merchant.reward_alerts_enabled,
+            "REWARD_ALERTS_DISABLED",
+        ),
+        (
+            Campaign.reward_origin_id.is_not(None) & ~reward_alerts.still_eligible(),
+            "REWARD_NO_LONGER_ELIGIBLE",
+        ),
+        (
             ~exists().where(
                 User.id == Campaign.created_by_user_id,
                 User.merchant_id == Campaign.merchant_id,
@@ -174,6 +186,19 @@ def _reason(provider_enabled: bool):
             ~service.google_authorized(Merchant.id, Customer.id),
             "MARKETING_AUTHORIZATION_REQUIRED",
         ),
+    )
+    if apple:
+        blocker = service.apple_blocker()
+        return case(
+            *common,
+            (literal(blocker is not None), literal(blocker)),
+            (
+                ~service.apple_registered(Merchant.id, Customer.id),
+                "APPLE_PASS_NOT_REGISTERED",
+            ),
+        )
+    return case(
+        *common,
         (literal(not provider_enabled), "GOOGLE_WALLET_DISABLED"),
         (
             literal(not settings.GOOGLE_PROMOTIONAL_DELIVERY_ENABLED),
@@ -471,7 +496,10 @@ async def complete_campaigns(db: AsyncSession) -> None:
     pending = exists().where(
         CampaignRecipient.campaign_id == Campaign.id,
         CampaignRecipient.merchant_id == Campaign.merchant_id,
-        CampaignRecipient.google_status.in_(_RETRYABLE),
+        or_(
+            CampaignRecipient.google_status.in_(_RETRYABLE),
+            CampaignRecipient.apple_status.in_(_RETRYABLE),
+        ),
     )
     completed = (
         select(Campaign.id)
@@ -493,6 +521,101 @@ async def complete_campaigns(db: AsyncSession) -> None:
     )
 
 
+async def stage_apple_updates(db: AsyncSession) -> bool:
+    recipient = CampaignRecipient
+    blocker = service.apple_blocker()
+    if blocker:
+        blocked = (
+            select(recipient.campaign_id, recipient.customer_id)
+            .where(recipient.apple_status.in_(_RETRYABLE))
+            .order_by(recipient.campaign_id, recipient.customer_id)
+            .limit(_BATCH_SIZE)
+            .with_for_update(skip_locked=True)
+        ).subquery()
+        result = await db.execute(
+            update(recipient)
+            .where(
+                recipient.campaign_id == blocked.c.campaign_id,
+                recipient.customer_id == blocked.c.customer_id,
+            )
+            .values(apple_status=RecipientStatus.SKIPPED, apple_skip_reason=blocker)
+        )
+        return bool(result.rowcount)
+    earlier = recipient.__table__.alias("queued_apple_offer")
+    active = exists().where(
+        earlier.c.merchant_id == recipient.merchant_id,
+        earlier.c.customer_id == recipient.customer_id,
+        earlier.c.apple_status == RecipientStatus.PROCESSING,
+    )
+    rows = (
+        await db.execute(
+            _recipient_query(
+                recipient,
+                _reason(True, apple=True).label("reason"),
+                Campaign.reward_origin_id,
+            )
+            .where(recipient.apple_status == RecipientStatus.PENDING, ~active)
+            .order_by(Campaign.started_at, recipient.campaign_id, recipient.customer_id)
+            .limit(_BATCH_SIZE)
+            .with_for_update(of=recipient, skip_locked=True)
+        )
+    ).all()
+    changed = False
+    for row, reason, reward_origin in rows:
+        if reason:
+            row.apple_status = RecipientStatus.SKIPPED
+            row.apple_skip_reason = reason
+            changed = True
+            continue
+        target = await db.scalar(
+            select(WalletPass)
+            .where(
+                WalletPass.merchant_id == row.merchant_id,
+                WalletPass.customer_id == row.customer_id,
+            )
+            .with_for_update(skip_locked=True)
+        )
+        if target is None or await db.scalar(
+            select(active).where(
+                recipient.campaign_id == row.campaign_id,
+                recipient.customer_id == row.customer_id,
+            )
+        ):
+            continue
+        if reward_origin is not None:
+            sent = await db.scalar(
+                select(func.count())
+                .select_from(recipient)
+                .join(
+                    Campaign,
+                    (Campaign.id == recipient.campaign_id)
+                    & (Campaign.merchant_id == recipient.merchant_id),
+                )
+                .where(
+                    recipient.merchant_id == row.merchant_id,
+                    recipient.customer_id == row.customer_id,
+                    recipient.apple_pass_tag.is_not(None),
+                    Campaign.reward_origin_id.is_not(None),
+                    recipient.updated_at
+                    >= func.statement_timestamp() - timedelta(hours=24),
+                )
+            )
+            if sent >= 3:
+                row.apple_status = RecipientStatus.SKIPPED
+                row.apple_skip_reason = "APPLE_PASS_LIMIT_REACHED"
+                changed = True
+                continue
+        await db.execute(
+            select(func.wallet_queue_updates(row.merchant_id, row.customer_id, True))
+        )
+        await db.refresh(target, ["update_tag"])
+        row.apple_pass_tag = target.update_tag
+        row.apple_status = RecipientStatus.PROCESSING
+        await db.flush()
+        changed = True
+    return changed
+
+
 async def run_campaigns(
     stop: asyncio.Event, client: GoogleWallet | None = None, redis: Redis | None = None
 ) -> None:
@@ -500,11 +623,13 @@ async def run_campaigns(
     while not stop.is_set():
         try:
             async with SessionLocal.begin() as db:
-                birthday_queued = client is not None and await birthday.enqueue_due(db)
+                birthday_queued = await birthday.enqueue_due(db)
             async with SessionLocal.begin() as db:
                 started = await start_due(db)
             async with SessionLocal.begin() as db:
                 claims, changed = await claim_recipients(db, client is not None)
+            async with SessionLocal.begin() as db:
+                apple_changed = await stage_apple_updates(db)
             if claims and client is not None and redis is not None:
                 outcomes = await asyncio.gather(
                     *(process(row, client, redis, slots) for row in claims),
@@ -519,7 +644,7 @@ async def run_campaigns(
                         )
             async with SessionLocal.begin() as db:
                 await complete_campaigns(db)
-            if birthday_queued or started or changed:
+            if birthday_queued or started or changed or apple_changed:
                 continue
         except (SQLAlchemyError, OSError) as exc:
             log_event(

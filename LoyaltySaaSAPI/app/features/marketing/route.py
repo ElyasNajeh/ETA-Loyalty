@@ -6,7 +6,7 @@ from redis.asyncio import Redis
 
 from app.core.redis import get_redis, limit_request
 from app.features.branches.service import branch_for_merchant
-from sqlalchemy import or_, select
+from sqlalchemy import literal, or_, select, union_all
 from app.features.audit.model import AuditLog
 from app.features.customers.model import Customer
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,6 +41,7 @@ from app.features.marketing.schema import (
     NotificationRow,
     PolicyPatch,
     RecipientView,
+    RewardAlertSettings,
     SubmitCampaign,
 )
 from app.shared.pagination import Page, PageSize, PaginatedResponse, paginate
@@ -97,6 +98,33 @@ async def own_policy(owner: MerchantOwner, db: DB) -> MarketingPolicy:
         return await service.policy(db, merchant)
 
 
+@owner_router.put("/reward-alerts", dependencies=WRITE)
+async def update_reward_alerts(
+    data: RewardAlertSettings,
+    owner: MerchantOwner,
+    db: DB,
+    redis: Annotated[Redis, Depends(get_redis)],
+) -> RewardAlertSettings:
+    await limit_request(redis, "marketing-reward-alerts", str(owner.profile.id), 15)
+    async with db.begin():
+        merchant = await lock_owner_merchant(
+            db, merchant_scope(owner), owner.claims, exclusive=True
+        )
+        if merchant.reward_alerts_enabled != data.enabled:
+            merchant.reward_alerts_enabled = data.enabled
+            record(
+                db,
+                actor_user_id=owner.profile.id,
+                merchant_id=merchant.id,
+                branch_id=None,
+                action="marketing.reward_alerts_updated",
+                entity_type="merchant",
+                entity_id=merchant.id,
+                details={"enabled": data.enabled},
+            )
+    return data
+
+
 @owner_router.get("/campaigns")
 async def own_history(
     owner: MerchantOwner, db: DB, filters: Filters
@@ -134,7 +162,7 @@ async def notification_history(
         if filters.branch_id is not None:
             await branch_for_merchant(db, merchant.id, filters.branch_id)
         recipient = CampaignRecipient
-        query = (
+        fields = (
             select(
                 recipient.campaign_id,
                 recipient.customer_id,
@@ -143,9 +171,6 @@ async def notification_history(
                 Campaign.title_ar,
                 Campaign.title_en,
                 Customer.registration_branch_id.label("branch_id"),
-                recipient.google_status.label("status"),
-                recipient.attempt_count,
-                recipient.accepted_at,
                 recipient.updated_at,
             )
             .select_from(recipient)
@@ -161,34 +186,55 @@ async def notification_history(
             )
             .where(
                 recipient.merchant_id == merchant.id,
-                recipient.google_status.is_not(None),
                 *filters.date_predicates(recipient.updated_at),
             )
         )
         if filters.branch_id is not None:
-            query = query.where(Customer.registration_branch_id == filters.branch_id)
-        if filters.status is not None:
-            query = query.where(recipient.google_status == filters.status)
+            fields = fields.where(Customer.registration_branch_id == filters.branch_id)
         if filters.campaign_id is not None:
-            query = query.where(recipient.campaign_id == filters.campaign_id)
+            fields = fields.where(recipient.campaign_id == filters.campaign_id)
         if filters.customer_id is not None:
-            query = query.where(recipient.customer_id == filters.customer_id)
+            fields = fields.where(recipient.customer_id == filters.customer_id)
         if filters.search:
-            query = query.where(
+            fields = fields.where(
                 or_(
                     Campaign.name.icontains(filters.search, autoescape=True),
                     Campaign.title.icontains(filters.search, autoescape=True),
                     Campaign.title_ar.icontains(filters.search, autoescape=True),
                 )
             )
+        google = fields.add_columns(
+            literal("GOOGLE").label("provider"),
+            recipient.google_status.label("status"),
+            recipient.attempt_count,
+            recipient.accepted_at,
+        ).where(recipient.google_status.is_not(None))
+        apple = fields.add_columns(
+            literal("APPLE").label("provider"),
+            recipient.apple_status.label("status"),
+            literal(0).label("attempt_count"),
+            recipient.apple_accepted_at.label("accepted_at"),
+        ).where(
+            recipient.apple_status.is_not(None),
+            recipient.apple_skip_reason.is_distinct_from("APPLE_MARKETING_UNSUPPORTED"),
+        )
+        channels = {"GOOGLE": google, "APPLE": apple}
+        records = (
+            channels[filters.provider] if filters.provider else union_all(google, apple)
+        ).subquery()
+        query = select(records)
+        if filters.status is not None:
+            query = query.where(records.c.status == filters.status)
         stamp = (
-            recipient.updated_at.asc()
+            records.c.updated_at.asc()
             if filters.sort_direction == "asc"
-            else recipient.updated_at.desc()
+            else records.c.updated_at.desc()
         )
         return await paginate(
             db,
-            query.order_by(stamp, recipient.campaign_id, recipient.customer_id),
+            query.order_by(
+                stamp, records.c.campaign_id, records.c.customer_id, records.c.provider
+            ),
             NotificationRow,
             page=filters.page,
             page_size=filters.page_size,

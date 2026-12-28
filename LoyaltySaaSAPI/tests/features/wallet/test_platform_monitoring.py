@@ -154,7 +154,8 @@ async def test_platform_marketing_filters_and_preserves_provider_restrictions(
         )
         assert summary.status_code == 200, summary.text
         assert summary.json()["states"] == {"DRAFT": 1}
-        assert summary.json()["apple_marketing_supported"] is False
+        assert summary.json()["apple_marketing_supported"] is True
+        assert summary.json()["apple_blocker"] == "APPLE_WALLET_DISABLED"
         campaigns = await platform.get(
             MARKETING + "/campaigns",
             params={"search": "Seasonal", "branch_id": str(branches[0].id)},

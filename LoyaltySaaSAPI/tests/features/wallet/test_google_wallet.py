@@ -43,8 +43,22 @@ class Provider:
         self.calls = []
         self.failure = None
         self.normalize_class = False
+        self.legacy_barcode = False
 
     def response_resource(self, kind, resource):
+        if (
+            self.legacy_barcode
+            and kind == "loyaltyObject"
+            and resource["barcode"]["type"] == "QR_CODE"
+        ):
+            return {
+                **resource,
+                "barcode": {
+                    **resource["barcode"],
+                    "type": "qrCode",
+                    "renderEncoding": "UTF_8",
+                },
+            }
         if not self.normalize_class or kind != "loyaltyClass":
             return resource
         normalized = resource.copy()
@@ -212,6 +226,49 @@ async def test_existing_google_draft_is_submitted_without_replacing_its_identity
         assert google_provider.objects[object_id]["classId"] == class_id
         assert google_provider.calls.count(("POST", "loyaltyClass")) == 1
         assert google_provider.calls.count(("PATCH", "loyaltyClass")) == 1
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "changed_field,changed_value",
+    [("type", "CODE_128"), ("value", "different-customer")],
+)
+async def test_google_reuses_existing_qr_code_and_blocks_wrong_barcode(
+    google_browser,
+    google_provider,
+    google_configuration,
+    make_tenant,
+    changed_field,
+    changed_value,
+):
+    merchant, branches = await make_tenant()
+    google_provider.legacy_barcode = True
+    async with google_browser() as member:
+        assert (await enroll(member, branches[0])).status_code == 202
+        await reviewed(member, google_provider, merchant)
+        issued = decode(await member.post(issue_path(merchant)), google_configuration)
+        assert (
+            decode(await member.post(issue_path(merchant)), google_configuration)
+            == issued
+        )
+        assert google_provider.calls.count(("POST", "loyaltyObject")) == 1
+        assert ("PATCH", "loyaltyObject") not in google_provider.calls
+        google_provider.objects[issued]["loyaltyPoints"]["balance"] = {"string": "9"}
+        assert (
+            decode(await member.post(issue_path(merchant)), google_configuration)
+            == issued
+        )
+        assert google_provider.objects[issued]["loyaltyPoints"]["balance"] == {
+            "string": "0"
+        }
+        assert google_provider.calls.count(("PATCH", "loyaltyObject")) == 1
+        google_provider.objects[issued]["barcode"][changed_field] = changed_value
+        refused = await member.post(issue_path(merchant))
+        assert refused.status_code == 503
+        assert refused.json()["detail"]["code"] == "GOOGLE_WALLET_UNAVAILABLE"
+        assert list(google_provider.objects) == [issued]
+        assert google_provider.calls.count(("PATCH", "loyaltyObject")) == 1
 
 
 @pytest.mark.integration

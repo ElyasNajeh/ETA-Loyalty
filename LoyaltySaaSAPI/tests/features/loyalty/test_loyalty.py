@@ -580,7 +580,11 @@ async def test_ledger_guards_and_balance_boundary(shop, factory):
     for statement, error in (
         ("UPDATE loyalty_transactions SET points_delta = 0", "immutable"),
         ("DELETE FROM loyalty_transactions", "immutable"),
-        ("TRUNCATE loyalty_transactions, loyalty_transaction_allocations", "immutable"),
+        (
+            "TRUNCATE loyalty_transactions, loyalty_transaction_allocations, "
+            "marketing_campaigns, marketing_campaign_recipients",
+            "immutable",
+        ),
         ("UPDATE customers SET points_balance = -1", "ck_customers_points_balance"),
         ("UPDATE customers SET loyalty_code = repeat('a', 32)", "codes are permanent"),
     ):

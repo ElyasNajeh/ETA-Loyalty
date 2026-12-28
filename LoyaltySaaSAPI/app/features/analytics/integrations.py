@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import func, select, union
+from sqlalchemy import func, or_, select, union, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -139,7 +139,9 @@ async def marketing(
             r.campaign_id,
             r.customer_id,
             r.google_status,
+            r.apple_status,
             r.accepted_at,
+            r.apple_accepted_at,
             r.updated_at,
             Customer.registration_branch_id.label("branch_id"),
         )
@@ -150,7 +152,7 @@ async def marketing(
         .where(
             r.merchant_id == merchant_id,
             r.campaign_id.in_(select(group.c.id)),
-            r.google_status.is_not(None),
+            or_(r.google_status.is_not(None), r.apple_status.is_not(None)),
         )
     )
     if filters.branch_id is not None:
@@ -158,16 +160,36 @@ async def marketing(
             Customer.registration_branch_id == filters.branch_id
         )
     rows = recipients.subquery().c
-    accepted_count = func.count().filter(rows.google_status == RecipientStatus.ACCEPTED)
-    failed_count = func.count().filter(rows.google_status == RecipientStatus.FAILED)
-    total, customers, accepted, failed, skipped = (
+
+    def counts(channel):
+        return (
+            func.count().filter(channel == RecipientStatus.ACCEPTED),
+            func.count().filter(channel == RecipientStatus.FAILED),
+            func.count().filter(channel == RecipientStatus.SKIPPED),
+            func.count().filter(
+                channel.in_((RecipientStatus.PENDING, RecipientStatus.PROCESSING))
+            ),
+        )
+
+    google, apple = counts(rows.google_status), counts(rows.apple_status)
+    (
+        total,
+        customers,
+        accepted,
+        failed,
+        skipped,
+        pending,
+        apple_accepted,
+        apple_failed,
+        apple_skipped,
+        apple_pending,
+    ) = (
         await db.execute(
             select(
                 func.count(),
                 func.count(func.distinct(rows.customer_id)),
-                accepted_count,
-                failed_count,
-                func.count().filter(rows.google_status == RecipientStatus.SKIPPED),
+                *google,
+                *apple,
             )
         )
     ).one()
@@ -178,26 +200,36 @@ async def marketing(
         statuses=statuses,
         targeted_recipients=total,
         distinct_targeted_customers=customers,
-        apple=ProviderResults(skipped=total),
+        apple=ProviderResults(
+            accepted=apple_accepted,
+            failed=apple_failed,
+            skipped=apple_skipped,
+            pending=apple_pending,
+        ),
         google=ProviderResults(
             accepted=accepted,
             failed=failed,
             skipped=skipped,
-            pending=total - accepted - failed - skipped,
+            pending=pending,
         ),
     )
     if filters.include_breakdown:
-        for state, stamp in (
-            (RecipientStatus.ACCEPTED, rows.accepted_at),
-            (RecipientStatus.FAILED, rows.updated_at),
+        for state, google_time, apple_time in (
+            (RecipientStatus.ACCEPTED, rows.accepted_at, rows.apple_accepted_at),
+            (RecipientStatus.FAILED, rows.updated_at, rows.updated_at),
         ):
+            times = union_all(
+                select(google_time.label("stamp")).where(
+                    rows.google_status == state, *period.current.contains(google_time)
+                ),
+                select(apple_time.label("stamp")).where(
+                    rows.apple_status == state, *period.current.contains(apple_time)
+                ),
+            ).subquery()
+            stamp = times.c.stamp
             interval = bucket(stamp, period)
             timeline = await db.execute(
                 select(interval, func.count())
-                .where(
-                    rows.google_status == state,
-                    *period.current.contains(stamp),
-                )
                 .group_by(interval)
                 .order_by(interval.desc())
                 .limit(CHART_SIZE + 1)
@@ -237,8 +269,8 @@ async def marketing(
                     name_ar.label("name_ar"),
                     name_en.label("name_en"),
                     func.count().label("recipients"),
-                    accepted_count.label("accepted"),
-                    failed_count.label("failed"),
+                    (google[0] + apple[0]).label("accepted"),
+                    (google[1] + apple[1]).label("failed"),
                 )
                 .join(rows.campaign_id.table, key == model.id)
                 .where(model.merchant_id == merchant_id)

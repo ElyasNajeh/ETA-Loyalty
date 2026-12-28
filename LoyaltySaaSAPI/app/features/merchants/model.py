@@ -52,6 +52,7 @@ class Merchant(Base):
     is_active: Mapped[bool] = mapped_column(server_default=true())
     marketing_enabled: Mapped[bool] = mapped_column(server_default=true())
     marketing_daily_limit: Mapped[int] = mapped_column(server_default=text("3"))
+    reward_alerts_enabled: Mapped[bool] = mapped_column(server_default=text("false"))
     customer_proof_version: Mapped[int] = mapped_column(
         BigInteger, server_default=text("0")
     )

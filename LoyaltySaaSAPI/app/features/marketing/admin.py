@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import case, func, literal, or_, select
+from sqlalchemy import case, func, literal, or_, select, union_all
 
 from app.core.business_time import BUSINESS_ZONE
 from app.core.config import settings
@@ -18,6 +18,7 @@ from app.features.marketing.model import (
     Campaign,
     CampaignRecipient,
     CampaignStatus,
+    DeliveryProvider,
     RecipientStatus,
     TargetType,
 )
@@ -55,6 +56,7 @@ class CampaignRecord(BaseModel):
     title_en: str | None
     status: CampaignStatus
     target_type: TargetType
+    delivery_provider: DeliveryProvider = DeliveryProvider.GOOGLE
     scheduled_at: datetime | None
     started_at: datetime | None
     completed_at: datetime | None
@@ -82,7 +84,8 @@ class CampaignSummary(BaseModel):
     remaining_today: int | None
     google_enabled: bool
     google_blocker: str | None
-    apple_marketing_supported: Literal[False] = False
+    apple_marketing_supported: bool = True
+    apple_blocker: str | None = None
 
 
 class ProximityFilters(ListFilters):
@@ -112,7 +115,7 @@ def _safe_error(column):
     return case(
         (
             column.op("~")(
-                "^(GOOGLE_|MARKETING_|CREATOR_|MERCHANT_|BRANCH_|DAILY_|SUBSCRIPTION_|CUSTOMER_)[A-Z_]{1,44}$"
+                "^(GOOGLE_|APPLE_|APNS_|REWARD_|MARKETING_|CREATOR_|MERCHANT_|BRANCH_|DAILY_|SUBSCRIPTION_|CUSTOMER_)[A-Z_]{1,44}$"
             ),
             column,
         ),
@@ -133,9 +136,10 @@ def _scope(query, filters: CampaignFilters):
             query = query.where(getattr(Campaign, key) == value)
     if filters.branch_id is not None:
         query = query.where(Campaign.target_branch_id == filters.branch_id)
-    if filters.provider == "APPLE":
-        # Apple location relevance is a separate capability. These campaigns have no Apple delivery jobs.
-        query = query.where(literal(False))
+    if filters.provider:
+        query = query.where(
+            Campaign.delivery_provider.in_((filters.provider, DeliveryProvider.BOTH))
+        )
     if filters.search:
         query = query.where(
             or_(
@@ -178,22 +182,52 @@ def _campaign_rows():
     )
 
 
-async def _counts(db, records: list[CampaignRecord]) -> None:
+def _outcomes(campaigns, provider=None):
+    item = CampaignRecipient
+
+    def channel(status, error):
+        return select(
+            item.campaign_id,
+            item.customer_id,
+            status.label("status"),
+            error.label("error"),
+        ).where(
+            item.campaign_id.in_(campaigns),
+            status.is_not(None),
+        )
+
+    google = channel(item.google_status, item.last_error)
+    apple = channel(item.apple_status, item.apple_skip_reason).where(
+        item.apple_skip_reason.is_distinct_from("APPLE_MARKETING_UNSUPPORTED")
+    )
+    return (
+        google
+        if provider == "GOOGLE"
+        else apple
+        if provider == "APPLE"
+        else union_all(google, apple)
+    ).subquery()
+
+
+async def _counts(db, records: list[CampaignRecord], provider=None) -> None:
     if not records:
         return
-    item = CampaignRecipient
+    delivery = _outcomes([entry.id for entry in records], provider).c
     rows = await db.execute(
-        select(item.campaign_id, item.google_status, func.count())
-        .where(
-            item.campaign_id.in_([entry.id for entry in records]),
-            item.google_status.is_not(None),
+        select(delivery.campaign_id, delivery.status, func.count()).group_by(
+            delivery.campaign_id, delivery.status
         )
-        .group_by(item.campaign_id, item.google_status)
     )
     grouped = {record.id: record for record in records}
+    targets = await db.execute(
+        select(
+            delivery.campaign_id, func.count(func.distinct(delivery.customer_id))
+        ).group_by(delivery.campaign_id)
+    )
+    for campaign_id, total in targets:
+        grouped[campaign_id].recipients = total
     for campaign_id, status, count in rows:
         entry = grouped[campaign_id]
-        entry.recipients += count
         if status in (RecipientStatus.PENDING, RecipientStatus.PROCESSING):
             entry.pending += count
         elif status == RecipientStatus.ACCEPTED:
@@ -225,17 +259,11 @@ async def summary(
                 )
             ).all()
         )
-        item = CampaignRecipient
+        delivered = _outcomes(select(campaigns.c.id), filters.provider).c
         recipients = dict(
             (
                 await db.execute(
-                    select(item.google_status, func.count())
-                    .join(
-                        campaigns,
-                        campaigns.c.id == item.campaign_id,
-                    )
-                    .where(item.google_status.is_not(None))
-                    .group_by(item.google_status)
+                    select(delivered.status, func.count()).group_by(delivered.status)
                 )
             ).all()
         )
@@ -256,6 +284,7 @@ async def summary(
         remaining_today=remaining,
         google_enabled=settings.GOOGLE_WALLET_ENABLED,
         google_blocker=service.google_blocker(),
+        apple_blocker=service.apple_blocker(),
     )
 
 
@@ -284,7 +313,7 @@ async def campaigns(
             page_size=filters.page_size,
             use_mappings=True,
         )
-        await _counts(db, page.items)
+        await _counts(db, page.items, filters.provider)
         return page
 
 
@@ -309,16 +338,13 @@ async def campaign_detail(
         )
         if row is None:
             raise HTTPException(404, "Campaign not found.")
-        item = CampaignRecipient
-        reason = _safe_error(item.last_error)
+        delivered = _outcomes([campaign_id]).c
+        reason = _safe_error(delivered.error)
         failures = dict(
             (
                 await db.execute(
                     select(reason, func.count())
-                    .where(
-                        item.campaign_id == campaign_id,
-                        item.last_error.is_not(None),
-                    )
+                    .where(delivered.error.is_not(None))
                     .group_by(reason)
                 )
             ).all()
@@ -335,23 +361,28 @@ async def proximity(
     async with db.begin():
         await lock_role_session(db, admin.claims, RoleName.SUPER_ADMIN)
         branch_scope = covered(Branch.merchant_id, Branch.id)
-        candidates = select(
-            Branch.id,
-            func.row_number()
-            .over(
-                partition_by=Branch.merchant_id, order_by=(Branch.created_at, Branch.id)
-            )
-            .label("rank"),
-        ).where(
-            Branch.is_active,
-            Branch.proximity_enabled,
-            branch_scope,
+
+        def ranked(flag):
+            candidates = select(
+                Branch.id,
+                func.row_number()
+                .over(
+                    partition_by=Branch.merchant_id,
+                    order_by=(Branch.created_at, Branch.id),
+                )
+                .label("rank"),
+            ).where(Branch.is_active, flag, branch_scope)
+            if filters.merchant_id is not None:
+                candidates = candidates.where(Branch.merchant_id == filters.merchant_id)
+            return candidates.subquery()
+
+        apple = ranked(Branch.apple_proximity_enabled)
+        google = ranked(Branch.google_proximity_enabled)
+        apple_eligible = func.coalesce(
+            (apple.c.rank <= LOCATION_LIMIT) & Merchant.is_active, False
         )
-        if filters.merchant_id is not None:
-            candidates = candidates.where(Branch.merchant_id == filters.merchant_id)
-        ranked = candidates.subquery()
-        eligible = func.coalesce(
-            (ranked.c.rank <= LOCATION_LIMIT) & Merchant.is_active, False
+        google_eligible = func.coalesce(
+            (google.c.rank <= LOCATION_LIMIT) & Merchant.is_active, False
         )
         query = (
             select(
@@ -363,17 +394,18 @@ async def proximity(
                 Branch.name_en,
                 Branch.working_hours,
                 branch_scope.label("has_coverage"),
-                eligible.label("eligible"),
+                or_(apple_eligible, google_eligible).label("eligible"),
                 Branch.proximity_radius.label("requested_radius"),
-                (eligible & literal(settings.APPLE_WALLET_ENABLED)).label(
+                (apple_eligible & literal(settings.APPLE_WALLET_ENABLED)).label(
                     "apple_available"
                 ),
-                (eligible & literal(settings.GOOGLE_WALLET_ENABLED)).label(
+                (google_eligible & literal(settings.GOOGLE_WALLET_ENABLED)).label(
                     "google_available"
                 ),
             )
             .join(Merchant, Merchant.id == Branch.merchant_id)
-            .outerjoin(ranked, ranked.c.id == Branch.id)
+            .outerjoin(apple, apple.c.id == Branch.id)
+            .outerjoin(google, google.c.id == Branch.id)
             .where(Branch.proximity_enabled)
         )
         if filters.search:

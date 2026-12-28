@@ -253,6 +253,7 @@ test('real employee quick service registers, earns and redeems at its assigned b
       permissions: [
         'customers.create',
         'customers.view',
+        'customers.recover',
         'loyalty.earn',
         'loyalty.transactions.view',
         'rewards.redeem',
@@ -322,6 +323,7 @@ test('real employee quick service registers, earns and redeems at its assigned b
     await dialog.getByRole('button', { name: 'Confirm' }).click()
     await expect(dialog).toHaveCount(0)
     await expect(staff.getByText(/Points available to redeem/)).toContainText('10')
+    await expect(staff.getByText('Customer balance: 10 (Points)')).toBeVisible()
 
     await staff.getByRole('button', { name: 'Redeem points', exact: true }).click()
     await dialog.getByRole('button', { name: /Service fixture reward/ }).click()
@@ -339,6 +341,14 @@ test('real employee quick service registers, earns and redeems at its assigned b
       ['REDEEM', identity.branch_id, identity.id],
       ['EARN', identity.branch_id, identity.id],
     ])
+    await staff.goto(`/employee/customers/${customer.id}?tab=card`)
+    await staff.getByRole('button', { name: 'Recover card access' }).click()
+    await expect(dialog.getByRole('button', { name: 'Create one-time link' })).toBeDisabled()
+    await dialog.getByRole('checkbox').check()
+    await dialog.getByRole('button', { name: 'Create one-time link' }).click()
+    await expect(dialog.getByRole('textbox', { name: 'Private recovery link' })).toHaveAttribute(
+      'readonly',
+    )
   } finally {
     await context.close()
   }

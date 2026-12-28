@@ -99,6 +99,8 @@ class BranchUpdate(StrictInput):
     latitude: Latitude | None = None
     longitude: Longitude | None = None
     proximity_enabled: StrictBool | None = None
+    apple_proximity_enabled: StrictBool | None = None
+    google_proximity_enabled: StrictBool | None = None
     proximity_radius: Radius | None = None
     proximity_message_ar: OptionalMessage = None
     proximity_message_en: OptionalMessage = None
@@ -106,13 +108,22 @@ class BranchUpdate(StrictInput):
 
     @model_validator(mode="after")
     def required_fields(self) -> Self:
-        if not self.model_fields_set or (
-            "proximity_enabled" in self.model_fields_set
-            and self.proximity_enabled is None
+        flags = {
+            "proximity_enabled",
+            "apple_proximity_enabled",
+            "google_proximity_enabled",
+        }
+        if not self.model_fields_set or any(
+            getattr(self, flag) is None for flag in flags & self.model_fields_set
         ):
             raise ValueError(
                 "Provide changes and keep required branch fields non-null."
             )
+        if (
+            "proximity_enabled" in self.model_fields_set
+            and len(flags & self.model_fields_set) > 1
+        ):
+            raise ValueError("Use either the shared proximity flag or provider flags.")
         return self
 
 
@@ -130,6 +141,8 @@ class BranchResponse(BranchDetails):
     proximity_message: str | None
     proximity_message_ar: str | None
     proximity_message_en: str | None
+    apple_proximity_enabled: bool = False
+    google_proximity_enabled: bool = False
     is_active: bool
     created_at: datetime
     updated_at: datetime

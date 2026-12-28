@@ -12,9 +12,11 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import log_event
+from app.core.config import settings
 from app.features.customers.model import Customer
 from app.features.customers.proof import resolve_customer_proof
 from app.features.loyalty.model import LoyaltySettings
+from app.features.marketing.apple import latest_offer
 from app.features.merchants.model import Merchant
 from app.features.wallet.model import (
     BRANCH_LOGOS,
@@ -82,7 +84,17 @@ async def _read_asset(
 async def _content(db: AsyncSession, pass_id: UUID) -> tuple[PassContent, datetime]:
     # One MVCC snapshot supplies all database content. The merchant share lock
     # held by the caller keeps referenced originals available while reading them.
-    wallet_pass, customer, merchant, design, custom, program, locations, subscribed = (
+    (
+        wallet_pass,
+        customer,
+        merchant,
+        design,
+        custom,
+        program,
+        locations,
+        subscribed,
+        offer,
+    ) = (
         await db.execute(
             select(
                 WalletPass,
@@ -93,6 +105,7 @@ async def _content(db: AsyncSession, pass_id: UUID) -> tuple[PassContent, dateti
                 LoyaltySettings,
                 pass_locations(Merchant.id),
                 covered(Merchant.id),
+                latest_offer(Customer.merchant_id, Customer.id),
             )
             .join(
                 Customer,
@@ -145,6 +158,15 @@ async def _content(db: AsyncSession, pass_id: UUID) -> tuple[PassContent, dateti
         title_ar=design.card_title_ar,
         merchant_name_ar=merchant.name_ar,
         merchant_description_ar=merchant.description_ar,
+        offer=offer
+        if (
+            customer.is_active
+            and merchant.is_active
+            and subscribed
+            and merchant.marketing_enabled
+            and settings.APPLE_PROMOTIONAL_DELIVERY_ENABLED
+        )
+        else None,
     )
     return content, wallet_pass.http_revision_at
 

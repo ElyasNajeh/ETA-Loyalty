@@ -133,6 +133,7 @@
   "invalidPhone": "أدخل رقم هاتف صالحًا مع رمز المنطقة أو الدولة.",
   "customerCreated": "تم تسجيل العميل.",
   "transactionSaved": "تم تسجيل المعاملة.",
+  "confirmedBalance": "رصيد العميل: {{balance}} ({{unit}})",
   "uncertain": "إذا لم يصل ردّ التأكيد، راجع آخر المعاملات قبل بدء طلب جديد.",
   "cameraPreview": "معاينة الكاميرا لمسح بطاقة العميل",
   "cameraUnavailable": "لا يمكن استخدام الكاميرا. أدخل رمز البطاقة أو استخدم قارئًا متصلًا.",
@@ -263,6 +264,8 @@
   "identityVerified": "تحققت من هوية هذا العميل.",
   "issueRecovery": "إنشاء رابط للاستخدام مرة واحدة",
   "recoveryReady": "يمكن استخدام الرابط مرة واحدة حتى {{date}}.",
+  "privateRecoveryLink": "رابط الاستعادة الخاص",
+  "recoveryPermissionRequired": "تحتاج إلى صلاحية استعادة بطاقة العميل لإنشاء هذا الرابط.",
   "copyRecovery": "نسخ رابط الاستعادة الخاص",
   "copyLink": "نسخ رابط التسجيل",
   "linkCopied": "تم نسخ الرابط.",
@@ -414,7 +417,16 @@
     "name": "اسم المكافأة",
     "points_required": "النقاط المطلوبة"
   },
+  "apple_proximity_enabled": "تفعيل ظهور البطاقة بالقرب من الفرع في محفظة Apple",
+  "google_proximity_enabled": "تفعيل المواقع القريبة في محفظة Google",
+  "proximity_message_ar": "رسالة القرب لمحفظة Apple بالعربية (اختياري)",
+  "proximity_message_en": "رسالة القرب لمحفظة Apple بالإنجليزية (اختياري)",
+  "proximityHelp": "تستخدم كل محفظة موقع هذا الفرع. يمكن لـ Apple عرض رسالة القرب، بينما تستخدم Google رسالتها الخاصة. تؤثر إعدادات الجهاز في ظهور البطاقة.",
+  "proximityCoordinates": "أدخل خط عرض وخط طول صالحين. يلزم كلاهما عند تفعيل القرب.",
+  "proximityMessagePair": "أدخل رسالتي القرب لمحفظة Apple أو اترك الحقلين فارغين.",
+  "proximitySaved": "تم حفظ إعدادات القرب للفرع.",
   "cardTab": {
+    "proximity": "القرب من الفرع",
     "design": "تصميم البطاقة",
     "apple": "محفظة Apple",
     "google": "محفظة Google"

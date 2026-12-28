@@ -129,6 +129,7 @@
   "invalidPhone": "Enter a valid phone number with its area or country code.",
   "customerCreated": "Customer registered.",
   "transactionSaved": "Transaction recorded.",
+  "confirmedBalance": "Customer balance: {{balance}} ({{unit}})",
   "uncertain": "If a confirmation failed to return, check recent transactions before starting another request.",
   "cameraPreview": "Customer card camera preview",
   "cameraUnavailable": "Camera access is unavailable. Enter the customer’s card code or use a connected scanner.",
@@ -260,6 +261,8 @@
   "issueRecovery": "Create one-time link",
   "recoveryReady": "The link can be used once and expires at {{date}}.",
   "copyRecovery": "Copy private recovery link",
+  "privateRecoveryLink": "Private recovery link",
+  "recoveryPermissionRequired": "You need customer recovery permission to create this link.",
   "copyLink": "Copy registration link",
   "linkCopied": "Link copied.",
   "copyFailed": "Could not copy the link. Check your browser’s clipboard permissions.",
@@ -410,7 +413,16 @@
     "name": "Reward name",
     "points_required": "Required points"
   },
+  "apple_proximity_enabled": "Enable nearby pass relevance in Apple Wallet",
+  "google_proximity_enabled": "Enable nearby locations in Google Wallet",
+  "proximity_message_ar": "Apple relevance message in Arabic (optional)",
+  "proximity_message_en": "Apple relevance message in English (optional)",
+  "proximityHelp": "Each provider uses this branch’s location. Apple can display your relevance message. Google uses its own nearby message. Device settings affect when a card appears.",
+  "proximityCoordinates": "Enter valid latitude and longitude. Both are required when proximity is enabled.",
+  "proximityMessagePair": "Enter both Apple relevance messages, or leave both blank.",
+  "proximitySaved": "Branch proximity settings saved.",
   "cardTab": {
+    "proximity": "Proximity",
     "design": "Card Design",
     "apple": "Apple Wallet",
     "google": "Google Wallet"

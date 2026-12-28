@@ -19,6 +19,7 @@ from app.features.marketing.model import (
     Campaign,
     CampaignRecipient,
     CampaignStatus,
+    DeliveryProvider,
     RecipientStatus,
     TargetType,
 )
@@ -526,6 +527,7 @@ async def test_wallet_and_marketing_only_report_observed_records(
             title="Fixture",
             message="Fixture",
             target_type=TargetType.ALL_CUSTOMERS,
+            delivery_provider=DeliveryProvider.BOTH,
             status=CampaignStatus.COMPLETED,
             execution_key=uuid4(),
             started_at=now,
@@ -560,6 +562,9 @@ async def test_wallet_and_marketing_only_report_observed_records(
                     campaign_id=completed.id,
                     customer_id=first.id,
                     google_status=RecipientStatus.SKIPPED,
+                    apple_status=RecipientStatus.ACCEPTED,
+                    apple_accepted_at=now,
+                    apple_pass_tag=apple.update_tag,
                 ),
                 CampaignRecipient(
                     merchant_id=merchant.id, campaign_id=draft.id, customer_id=first.id
@@ -601,7 +606,9 @@ async def test_wallet_and_marketing_only_report_observed_records(
         assert campaigns["statuses"]["DRAFT"] == campaigns["statuses"]["COMPLETED"] == 1
         assert (
             campaigns["google"]["accepted"] == 0
-            and campaigns["google"]["skipped"] == campaigns["apple"]["skipped"] == 1
+            and campaigns["google"]["skipped"] == 1
+            and campaigns["apple"]["accepted"] == 1
+            and campaigns["apple"]["skipped"] == 0
         )
         assert (await report(staff, "/merchant/marketing", status="DRAFT"))[
             "targeted_recipients"

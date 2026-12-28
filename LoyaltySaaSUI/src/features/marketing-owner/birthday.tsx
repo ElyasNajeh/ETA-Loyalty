@@ -16,7 +16,8 @@ import {
 import { QuerySection } from '@/features/subscriptions/list-ui'
 import { normalizeApiError, type ApiError } from '@/lib/api/errors'
 import { mapFieldErrors, useSubmissionLock, useValidatedForm } from '@/lib/forms'
-import { useMarketingPolicy } from './api'
+import { deliveryProviders, useMarketingPolicy } from './api'
+import { DeliverySelect } from './delivery'
 
 const path = '/my/marketing/birthday'
 const message = z
@@ -28,6 +29,7 @@ const message = z
   )
 const schema = z.object({
   enabled: z.boolean(),
+  delivery_provider: z.enum(deliveryProviders),
   days_before: z
     .string()
     .check(
@@ -50,6 +52,7 @@ const schema = z.object({
 type Settings = Schema['BirthdaySettings']
 const draft = (data: Settings | null) => ({
   enabled: data?.enabled ?? false,
+  delivery_provider: data?.delivery_provider ?? 'GOOGLE',
   days_before: String(data?.days_before ?? 0),
   local_time: data?.local_time.slice(0, 5) ?? '09:00',
   message_ar: data?.message_ar ?? '',
@@ -79,11 +82,20 @@ function BirthdayForm({ settings }: { settings: Settings | null }) {
   const lock = useSubmissionLock()
   const { errors, isDirty } = form.formState
   const editable = hasCoverage(entitlement.data?.status)
+  const provider = form.watch('delivery_provider')
+  const blocked =
+    policy.data &&
+    (!policy.data.marketing_enabled ||
+      (provider === 'APPLE'
+        ? policy.data.apple_delivery_blocker
+        : provider === 'GOOGLE'
+          ? policy.data.google_delivery_blocker
+          : policy.data.apple_delivery_blocker && policy.data.google_delivery_blocker))
   return (
     <section className="workspace-panel grid gap-3">
       <h2 className="text-lg font-semibold">{t('marketingOwner.birthdayTitle')}</h2>
       <p className="text-sm text-muted-foreground">{t('marketingOwner.birthdayHelp')}</p>
-      {policy.data && (!policy.data.marketing_enabled || policy.data.google_delivery_blocker) && (
+      {blocked && (
         <p role="status" className="text-sm text-muted-foreground">
           {t('marketingOwner.birthdayDeliveryUnavailable')}
         </p>
@@ -124,6 +136,10 @@ function BirthdayForm({ settings }: { settings: Settings | null }) {
             <input type="checkbox" {...form.register('enabled')} />
             {t('marketingOwner.birthdayEnabled')}
           </label>
+          <DeliverySelect
+            value={provider}
+            change={(value) => form.setValue('delivery_provider', value, { shouldDirty: true })}
+          />
           <div className="grid gap-3 sm:grid-cols-2">
             <TextField
               label={t('marketingOwner.birthdayDays')}

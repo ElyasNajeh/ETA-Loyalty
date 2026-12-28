@@ -81,6 +81,8 @@ class Branch(Base):
     latitude: Mapped[float | None] = mapped_column(DOUBLE_PRECISION)
     longitude: Mapped[float | None] = mapped_column(DOUBLE_PRECISION)
     proximity_enabled: Mapped[bool] = mapped_column(server_default=false())
+    apple_proximity_enabled: Mapped[bool] = mapped_column(server_default=false())
+    google_proximity_enabled: Mapped[bool] = mapped_column(server_default=false())
     proximity_radius: Mapped[int | None] = mapped_column(server_default=text("100"))
     proximity_message: Mapped[str | None] = mapped_column(Text)
     proximity_message_ar: Mapped[str | None] = mapped_column(Text)

@@ -19,6 +19,7 @@ from app.features.marketing.model import (
     Campaign,
     CampaignRecipient,
     CampaignStatus,
+    DeliveryProvider,
     RecipientStatus,
     TargetType,
 )
@@ -71,6 +72,22 @@ def google_blocker() -> str | None:
     )
 
 
+def apple_blocker() -> str | None:
+    if not settings.APPLE_WALLET_ENABLED or not settings.APPLE_APNS_ENABLED:
+        return "APPLE_WALLET_DISABLED"
+    if not settings.APPLE_PROMOTIONAL_DELIVERY_ENABLED:
+        return "APPLE_PROMOTIONS_DISABLED"
+    return None
+
+
+def apple_registered(merchant_id, customer_id):
+    return exists().where(
+        WalletPass.merchant_id == merchant_id,
+        WalletPass.customer_id == customer_id,
+        WalletRegistration.pass_id == WalletPass.id,
+    )
+
+
 def day_window(instant: datetime) -> tuple[datetime, datetime]:
     day = instant.astimezone(BUSINESS_ZONE).date()
     start = datetime.combine(day, time.min, BUSINESS_ZONE).astimezone(timezone.utc)
@@ -88,6 +105,7 @@ async def used_today(db: AsyncSession, tenant: UUID, instant: datetime) -> int:
             .select_from(Campaign)
             .where(
                 Campaign.merchant_id == tenant,
+                Campaign.reward_origin_id.is_(None),
                 Campaign.started_at >= start,
                 Campaign.started_at < end,
             )
@@ -106,6 +124,9 @@ async def policy(db: AsyncSession, merchant: Merchant) -> MarketingPolicy:
         business_timezone=BUSINESS_ZONE.key,
         google_wallet_enabled=settings.GOOGLE_WALLET_ENABLED,
         google_delivery_blocker=google_blocker(),
+        apple_marketing_supported=True,
+        apple_delivery_blocker=apple_blocker(),
+        reward_alerts_enabled=merchant.reward_alerts_enabled,
         apple_balance_notifications=settings.APPLE_WALLET_ENABLED
         and settings.APPLE_APNS_ENABLED
         and settings.APPLE_WALLET_BALANCE_NOTIFICATIONS,
@@ -284,6 +305,8 @@ async def edit(
     )
     if "name" not in data.model_fields_set:
         fields.pop("name")
+    if "delivery_provider" not in data.model_fields_set:
+        fields.pop("delivery_provider")
     if data.scheduled_at is not None:
         if campaign.status != CampaignStatus.SCHEDULED:
             raise CampaignRule(
@@ -451,11 +474,7 @@ async def preview_counts(
         )
         .exists()
     )
-    apple = exists().where(
-        WalletPass.merchant_id == merchant.id,
-        WalletPass.customer_id == selected.c.id,
-        WalletRegistration.pass_id == WalletPass.id,
-    )
+    apple = apple_registered(literal(merchant.id), selected.c.id)
     google = exists().where(
         GoogleObject.merchant_id == merchant.id,
         GoogleObject.customer_id == selected.c.id,
@@ -464,7 +483,8 @@ async def preview_counts(
         GoogleClass.id == GoogleObject.class_ref,
         GoogleClass.review_status == "APPROVED",
     )
-    total, registered, saved, authorized = (
+    consented = google_authorized(literal(merchant.id), selected.c.id)
+    total, registered, saved, authorized, apple_authorized = (
         await db.execute(
             select(
                 func.count(),
@@ -473,8 +493,9 @@ async def preview_counts(
                 func.count().filter(
                     google,
                     subscribed,
-                    google_authorized(literal(merchant.id), selected.c.id),
+                    consented,
                 ),
+                func.count().filter(apple, subscribed, consented),
             ).select_from(selected)
         )
     ).one()
@@ -490,6 +511,12 @@ async def preview_counts(
         google_delivery_blocker=google_blocker()
         if merchant.marketing_enabled
         else "MARKETING_DISABLED",
+        apple_marketing_eligible_customers=apple_authorized
+        if merchant.is_active and merchant.marketing_enabled and apple_blocker() is None
+        else 0,
+        apple_delivery_blocker=apple_blocker()
+        if merchant.marketing_enabled
+        else "MARKETING_DISABLED",
     )
 
 
@@ -500,6 +527,26 @@ async def materialize(db: AsyncSession, campaign: Campaign, instant: datetime) -
     pending = literal(RecipientStatus.PENDING, type_=state_type)
     skipped = literal(RecipientStatus.SKIPPED, type_=state_type)
     authorized = google_authorized(literal(campaign.merchant_id), Customer.id)
+    google = campaign.delivery_provider != DeliveryProvider.APPLE
+    apple = campaign.delivery_provider != DeliveryProvider.GOOGLE
+
+    def states(eligible):
+        fields = {}
+        if google:
+            fields.update(
+                google_status=case((eligible, pending), else_=skipped),
+                next_attempt_at=case(
+                    (eligible, literal(instant, type_=recipient.c.next_attempt_at.type))
+                ),
+                last_error=case((~eligible, "MARKETING_AUTHORIZATION_REQUIRED")),
+            )
+        if apple:
+            fields.update(
+                apple_status=case((eligible, pending), else_=skipped),
+                apple_skip_reason=case((~eligible, "MARKETING_AUTHORIZATION_REQUIRED")),
+            )
+        return fields
+
     if campaign.target_type == TargetType.SELECTED_CUSTOMERS:
         eligible = CampaignRecipient.customer_id.in_(selected.where(authorized))
         await db.execute(
@@ -509,20 +556,15 @@ async def materialize(db: AsyncSession, campaign: Campaign, instant: datetime) -
                 CampaignRecipient.campaign_id == campaign.id,
                 CampaignRecipient.customer_id.in_(selected),
             )
-            .values(
-                google_status=case((eligible, pending), else_=skipped),
-                next_attempt_at=case((eligible, instant)),
-                last_error=case((~eligible, "MARKETING_AUTHORIZATION_REQUIRED")),
-            )
+            .values(**states(eligible))
         )
         return
+    fields = states(authorized)
     targets = selected.with_only_columns(
         literal(campaign.id),
         literal(campaign.merchant_id),
         Customer.id,
-        case((authorized, pending), else_=skipped),
-        case((authorized, literal(instant, type_=recipient.c.next_attempt_at.type))),
-        case((~authorized, "MARKETING_AUTHORIZATION_REQUIRED")),
+        *fields.values(),
     )
     await db.execute(
         insert(CampaignRecipient)
@@ -531,9 +573,7 @@ async def materialize(db: AsyncSession, campaign: Campaign, instant: datetime) -
                 "campaign_id",
                 "merchant_id",
                 "customer_id",
-                "google_status",
-                "next_attempt_at",
-                "last_error",
+                *fields,
             ],
             targets,
         )
@@ -546,20 +586,32 @@ async def with_counts(
 ) -> list[CampaignView]:
     if not views:
         return views
-    state = CampaignRecipient.google_status
+    google = CampaignRecipient.google_status
+    apple = CampaignRecipient.apple_status
+    states = (RecipientStatus.ACCEPTED, RecipientStatus.FAILED, RecipientStatus.SKIPPED)
     rows = (
         await db.execute(
             select(
                 CampaignRecipient.campaign_id,
                 func.count(),
-                func.count().filter(state == RecipientStatus.ACCEPTED),
-                func.count().filter(state == RecipientStatus.FAILED),
-                func.count().filter(state == RecipientStatus.SKIPPED),
+                *(
+                    func.count().filter(channel == status)
+                    for channel in (google, apple)
+                    for status in states
+                ),
+                *(
+                    func.count().filter(
+                        channel.in_(
+                            (RecipientStatus.PENDING, RecipientStatus.PROCESSING)
+                        )
+                    )
+                    for channel in (google, apple)
+                ),
             )
             .where(
                 CampaignRecipient.merchant_id == tenant,
                 CampaignRecipient.campaign_id.in_([view.id for view in views]),
-                state.is_not(None),
+                or_(google.is_not(None), apple.is_not(None)),
             )
             .group_by(CampaignRecipient.campaign_id)
         )
@@ -590,14 +642,29 @@ async def with_counts(
         view.target_branches = {
             id_: names[id_] for id_ in branch_ids[view.id] if id_ in names
         }
-        total, accepted, failed, skipped = counts.get(view.id, (0, 0, 0, 0))
+        (
+            total,
+            accepted,
+            failed,
+            skipped,
+            apple_accepted,
+            apple_failed,
+            apple_skipped,
+            pending_google,
+            pending_apple,
+        ) = counts.get(view.id, (0,) * 9)
         view.targeted_customers = total
-        view.apple = WalletOperationCounts(skipped=total)
+        view.apple = WalletOperationCounts(
+            accepted=apple_accepted,
+            failed=apple_failed,
+            skipped=apple_skipped,
+            pending=pending_apple,
+        )
         view.google = WalletOperationCounts(
             accepted=accepted,
             failed=failed,
             skipped=skipped,
-            pending=total - accepted - failed - skipped,
+            pending=pending_google,
         )
     return views
 

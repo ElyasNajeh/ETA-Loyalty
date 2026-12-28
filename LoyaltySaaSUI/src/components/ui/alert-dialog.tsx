@@ -8,6 +8,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
+  confirmDisabled = false,
   onConfirm,
   open,
   onCancel,
@@ -18,6 +19,7 @@ export function ConfirmDialog({
   title: string
   description: string
   confirmLabel: string
+  confirmDisabled?: boolean
   onConfirm: () => void
 }) {
   const { t } = useTranslation()
@@ -41,7 +43,9 @@ export function ConfirmDialog({
               </Button>
             </AlertDialog.Cancel>
             <AlertDialog.Action asChild>
-              <Button onClick={onConfirm}>{confirmLabel}</Button>
+              <Button onClick={onConfirm} disabled={confirmDisabled}>
+                {confirmLabel}
+              </Button>
             </AlertDialog.Action>
           </div>
         </AlertDialog.Content>

@@ -18,6 +18,8 @@ from app.core.config import settings
 from app.core.logging import configure_logging, log_event
 from app.core.redis import create_redis
 from app.db.database import SessionLocal, engine, verify_runtime_role
+from app.features.customers.proof import has_promotional_consent
+from app.features.marketing.model import CampaignRecipient, RecipientStatus
 from app.features.marketing.worker import run_campaigns
 from app.features.subscriptions.transition import run_expirations
 from app.features.wallet.google import (
@@ -99,6 +101,7 @@ class Delivery:
     retry_after: float | None = None
     invalid: bool = False
     invalid_since: datetime | None = None
+    accepted: bool = False
 
 
 def _retry_after(value: str | None) -> float:
@@ -117,7 +120,7 @@ def _retry_after(value: str | None) -> float:
 
 def _apns_result(response: httpx.Response) -> Delivery:
     if response.status_code == 200:
-        return Delivery()
+        return Delivery(accepted=True)
     try:
         payload = response.json()
     except ValueError:
@@ -232,7 +235,12 @@ async def _deliver(
 
 
 async def _finish(
-    db: AsyncSession, claim: Claim, result: Delivery, *, interrupted: bool = False
+    db: AsyncSession,
+    claim: Claim,
+    result: Delivery,
+    *,
+    interrupted: bool = False,
+    apple_accepted: bool = False,
 ) -> None:
     job = await db.scalar(
         select(WalletJob)
@@ -288,6 +296,40 @@ async def _finish(
                 reason=result.error,
                 attempts=claim.attempts,
             )
+    if claim.pass_id is not None and job.status in (
+        JobStatus.COMPLETED,
+        JobStatus.FAILED,
+    ):
+        recipient = CampaignRecipient
+        rows = await db.scalars(
+            select(recipient)
+            .where(
+                recipient.merchant_id == job.merchant_id,
+                recipient.customer_id
+                == select(WalletPass.customer_id)
+                .where(WalletPass.id == claim.pass_id)
+                .scalar_subquery(),
+                recipient.apple_status == RecipientStatus.PROCESSING,
+                recipient.apple_pass_tag <= claim.claimed_tag,
+            )
+            .with_for_update()
+        )
+        for row in rows:
+            consented = await db.scalar(
+                select(has_promotional_consent(row.merchant_id, row.customer_id))
+            )
+            if not consented:
+                row.apple_status = RecipientStatus.SKIPPED
+                row.apple_skip_reason = "MARKETING_AUTHORIZATION_REQUIRED"
+            elif apple_accepted:
+                row.apple_status = RecipientStatus.ACCEPTED
+                row.apple_accepted_at = func.clock_timestamp()
+            elif job.status == JobStatus.FAILED:
+                row.apple_status = RecipientStatus.FAILED
+                row.apple_skip_reason = result.error
+            else:
+                row.apple_status = RecipientStatus.SKIPPED
+                row.apple_skip_reason = "APPLE_PASS_NOT_REGISTERED"
 
 
 async def _process(
@@ -297,6 +339,7 @@ async def _process(
     stop: asyncio.Event,
 ) -> None:
     outcome = Delivery()
+    accepted = False
     after = None
     if claim.attempts > _MAX_ATTEMPTS:
         outcome = Delivery("APNS_LEASE_RETRIES_EXHAUSTED")
@@ -317,6 +360,7 @@ async def _process(
                         error=type(result).__name__,
                     )
                     result = Delivery("WALLET_DELIVERY_PROCESSING_ERROR", 0)
+                accepted |= result.accepted
                 if result.retry_after is not None and (
                     outcome.retry_after is None
                     or result.retry_after > outcome.retry_after
@@ -328,7 +372,9 @@ async def _process(
                 break
             after = devices[-1].id
     async with SessionLocal.begin() as db:
-        await _finish(db, claim, outcome, interrupted=stop.is_set())
+        await _finish(
+            db, claim, outcome, interrupted=stop.is_set(), apple_accepted=accepted
+        )
 
 
 async def _cleanup(db: AsyncSession) -> None:

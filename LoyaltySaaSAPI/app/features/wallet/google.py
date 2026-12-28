@@ -327,6 +327,10 @@ class GoogleWallet:
             current.get("classId") != desired["classId"]
             or not isinstance(current.get("barcode"), dict)
             or current["barcode"].get("value") != desired["barcode"]["value"]
+            or not _matches(
+                _barcode_type(current["barcode"].get("type")),
+                desired["barcode"]["type"],
+            )
         ):
             raise GoogleError("GOOGLE_RESOURCE_MISMATCH")
 
@@ -359,7 +363,7 @@ def _differences(collection: str, current: dict, desired: dict) -> dict:
         and not (
             _class_field_matches(current, key, value)
             if collection == "loyaltyClass"
-            else _matches(current.get(key), value)
+            else _object_field_matches(current.get(key), key, value)
         )
     }
 
@@ -389,6 +393,17 @@ def _class_field_matches(current: dict, key: str, desired: object) -> bool:
     ):
         return value.lower() == desired.lower()
     return _matches(value, desired)
+
+
+def _barcode_type(value: object) -> object:
+    # Google returns the documented legacy enum spelling for existing objects.
+    return "QR_CODE" if value in ("qrCode", "qrcode") else value
+
+
+def _object_field_matches(current: object, key: str, desired: object) -> bool:
+    if key == "barcode" and isinstance(current, dict):
+        current = {**current, "type": _barcode_type(current.get("type"))}
+    return _matches(current, desired)
 
 
 def _matches(current, desired) -> bool:

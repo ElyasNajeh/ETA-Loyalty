@@ -105,7 +105,7 @@ export default function Operations({
       }
     })
 
-  function success() {
+  function success(transaction?: Schema['TransactionResponse']) {
     for (const key of [
       'dashboard',
       'customers',
@@ -117,7 +117,16 @@ export default function Operations({
     ]) {
       void cache.invalidateQueries({ queryKey: [...api.key, key] })
     }
-    toast.success(t(mode === 'register' ? 'owner.customerCreated' : 'owner.transactionSaved'))
+    const balance = transaction?.balance_after
+    toast.success(t(mode === 'register' ? 'owner.customerCreated' : 'owner.transactionSaved'), {
+      description:
+        balance === undefined
+          ? undefined
+          : t('owner.confirmedBalance', {
+              balance: formatInteger(balance, api.language),
+              unit: t(`owner.unit.${transaction?.program_type ?? 'POINTS'}`),
+            }),
+    })
     close()
   }
 
@@ -356,7 +365,7 @@ type LoyaltyAction = {
   run: Run
   pending: boolean
   error?: ApiError
-  success: () => void
+  success: (transaction: Schema['TransactionResponse']) => void
 }
 const canRestart = (sent: boolean, error?: ApiError) =>
   !sent || (error?.kind === 'http' && [400, 403, 404, 409, 422].includes(error.info.status ?? 0))
@@ -438,11 +447,14 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
           onClick={() =>
             void run(async () => {
               setSubmitted(true)
-              await api.request('/my/loyalty/transactions', {
-                method: 'POST',
-                data: preview.confirm,
-              })
-              success()
+              const transaction = await api.request<Schema['TransactionResponse']>(
+                '/my/loyalty/transactions',
+                {
+                  method: 'POST',
+                  data: preview.confirm,
+                },
+              )
+              success(transaction)
             })
           }
         >
@@ -638,8 +650,11 @@ function Redeem({
           onClick={() =>
             void run(async () => {
               setSubmitted(true)
-              await api.request(endpoint, { method: 'POST', data: preview.confirm })
-              success()
+              const transaction = await api.request<Schema['TransactionResponse']>(endpoint, {
+                method: 'POST',
+                data: preview.confirm,
+              })
+              success(transaction)
             })
           }
         >

@@ -4,11 +4,13 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { LoadingButton } from '@/components/shared/loading-button'
 import { FormFailure } from '@/features/auth/form-controls'
+import { useIdentity } from '@/features/auth/context'
 import { normalizeApiError, type ApiError } from '@/lib/api/errors'
 import { formatDate } from '@/lib/format'
 import { useSubmissionLock } from '@/lib/forms'
 import { WorkspaceDialog } from './workspace-dialog'
 import { branchOperational, useBranchSubscription, useOwnerApi, type Schema } from './api'
+import { staffCan } from './staff-access'
 
 export default function RecoveryDialog({
   customer,
@@ -19,13 +21,17 @@ export default function RecoveryDialog({
 }) {
   const { t } = useTranslation()
   const api = useOwnerApi()
+  const identity = useIdentity()
   const coverage = useBranchSubscription(customer.registration_branch_id)
   const lock = useSubmissionLock()
   const [verified, setVerified] = useState(false)
   const [pending, setPending] = useState(false)
   const [result, setResult] = useState<Schema['RecoveryLink']>()
   const [error, setError] = useState<ApiError>()
-  const eligible = coverage.data && branchOperational(coverage.data)
+  const allowed = staffCan(identity, 'recover')
+  const checking = allowed && !api.employee && coverage.isFetching && !coverage.data
+  const eligible =
+    allowed && (api.employee || (coverage.data != null && branchOperational(coverage.data)))
   return (
     <WorkspaceDialog title={t('owner.recover')} close={close} pending={pending}>
       <div className="grid gap-4">
@@ -41,6 +47,15 @@ export default function RecoveryDialog({
                 date: formatDate(result.expires_at, api.language, true),
               })}
             </p>
+            <input
+              aria-label={t('owner.privateRecoveryLink')}
+              className="auth-input"
+              dir="ltr"
+              readOnly
+              spellCheck={false}
+              value={result.recovery_url}
+              onFocus={(event) => event.currentTarget.select()}
+            />
             <Button
               onClick={async () => {
                 try {
@@ -93,10 +108,13 @@ export default function RecoveryDialog({
               {t('owner.issueRecovery')}
             </LoadingButton>
           </>
-        ) : (
-          !coverage.isPending &&
-          !coverage.error && <p role="status">{t('owner.branchOperationsUnavailable')}</p>
-        )}
+        ) : !allowed ? (
+          <p role="status">{t('owner.recoveryPermissionRequired')}</p>
+        ) : checking ? (
+          <p role="status">{t('owner.recovering')}</p>
+        ) : !coverage.error ? (
+          <p role="status">{t('owner.branchOperationsUnavailable')}</p>
+        ) : null}
         <Button variant="ghost" disabled={pending} onClick={close}>
           {t('actions.close')}
         </Button>

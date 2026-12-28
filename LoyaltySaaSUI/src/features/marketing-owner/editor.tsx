@@ -28,8 +28,14 @@ import type { WorkspaceBranding } from '@/features/workspace/branding'
 import { normalizeApiError, type ApiError } from '@/lib/api/errors'
 import { businessText, formatDate } from '@/lib/format'
 import { mapFieldErrors, useSubmissionLock, useValidatedForm } from '@/lib/forms'
-import { type CampaignDetail, useMarketingPolicy } from './api'
+import {
+  deliveryAvailability,
+  deliveryProviders,
+  type CampaignDetail,
+  useMarketingPolicy,
+} from './api'
 import { AudienceCounts, MessagePreview } from './preview'
+import { DeliverySelect } from './delivery'
 
 const steps = ['details', 'audience', 'delivery', 'review'] as const
 const segments = [
@@ -108,6 +114,7 @@ const schema = z
     birthday: z.enum(['', ...birthdayTypes]),
     upcoming_days: optionalNumber(366),
     timing: z.enum(['immediate', 'scheduled']),
+    delivery_provider: z.enum(deliveryProviders),
     scheduled: z.string(),
   })
   .check(
@@ -204,6 +211,7 @@ function defaultDraft(
     birthday: filters?.birthday ?? '',
     upcoming_days: String(filters?.upcoming_days ?? ''),
     timing: 'immediate',
+    delivery_provider: campaign?.delivery_provider ?? 'GOOGLE',
     scheduled: '',
   }
 }
@@ -309,7 +317,7 @@ function Editor({
   filters.delete('customer')
   filters.set('tab', 'campaigns')
   const returnPath = { pathname: '/merchant/marketing', search: filters.toString() }
-  const canSend = policy.data?.marketing_enabled && !policy.data.google_delivery_blocker
+  const entitlement = useOwnerEntitlement()
   const preview = useQuery<Schema['AudiencePreview'], ApiError>({
     queryKey: [...api.key, 'marketing', 'audience', review],
     queryFn: ({ signal }) =>
@@ -329,6 +337,24 @@ function Editor({
   }
   const audienceReviewed =
     review && JSON.stringify(review) === JSON.stringify(audience(form.getValues()))
+  const channels = deliveryAvailability(
+    values.delivery_provider ?? 'GOOGLE',
+    policy.data,
+    preview.data,
+  )
+  const sendReason = !entitlement.data
+    ? 'checkingCoverage'
+    : !hasCoverage(entitlement.data.status)
+      ? 'coverageRequired'
+      : !audienceReviewed || preview.isFetching || preview.isError
+        ? 'reviewAudienceAgain'
+        : values.timing === 'scheduled' && form.formState.errors.scheduled
+          ? 'future'
+          : values.timing !== 'scheduled' && policy.data?.remaining_today === 0
+            ? 'allowanceExhausted'
+            : channels.every(({ reason }) => reason)
+              ? 'chooseAvailableProvider'
+              : undefined
   const draftErrors = form.formState.errors
   const previewLanguage = api.language
   const localizedTitle = previewLanguage === 'ar' ? values.title_ar : values.title_en
@@ -348,6 +374,7 @@ function Editor({
           title_en: draft.title_en,
           message_ar: draft.message_ar,
           message_en: draft.message_en,
+          delivery_provider: draft.delivery_provider,
           link: draft.link || null,
         }
         if (!submitKey) {
@@ -661,15 +688,19 @@ function Editor({
                     required
                   />
                 )}
-                <p className="text-sm text-muted-foreground">
-                  {t(canSend ? 'marketingOwner.googleDelivery' : 'marketingOwner.deliveryBlocked')}
-                </p>
+                <DeliverySelect
+                  value={values.delivery_provider}
+                  change={(value) => setValue('delivery_provider', value)}
+                />
               </>
             )}
           </fieldset>
           {step === 3 && (
             <>
-              <p>{t(`marketingOwner.segment.${values.segment ?? 'all'}`)} · Google Wallet</p>
+              <p>
+                {t(`marketingOwner.segment.${values.segment ?? 'all'}`)} ·{' '}
+                {t(`marketingOwner.provider.${values.delivery_provider ?? 'GOOGLE'}`)}
+              </p>
               <p>
                 {values.timing === 'scheduled' && values.scheduled
                   ? formatDate(new Date(values.scheduled).toISOString(), api.language, true)
@@ -688,6 +719,17 @@ function Editor({
                 {(data) => <AudienceCounts data={data} language={api.language} />}
               </QuerySection>
               <p className="text-sm text-muted-foreground">{t('marketingOwner.eligibility')}</p>
+              <div role="status" className="grid gap-1 text-sm text-muted-foreground">
+                {channels.map(
+                  ({ channel, reason }) =>
+                    reason && (
+                      <p key={channel}>
+                        {t(`marketingOwner.provider.${channel}`)} · {t(`marketingOwner.${reason}`)}
+                      </p>
+                    ),
+                )}
+                {sendReason && <p>{t(`marketingOwner.${sendReason}`)}</p>}
+              </div>
             </>
           )}
           <FormFailure error={failure} />
@@ -716,9 +758,7 @@ function Editor({
                 </LoadingButton>
                 <LoadingButton
                   pending={pending}
-                  disabled={
-                    blockedCreate || !canSend || !preview.data?.google_marketing_eligible_customers
-                  }
+                  disabled={blockedCreate || Boolean(sendReason)}
                   onClick={() => void form.handleSubmit(setConfirm)()}
                 >
                   {t('marketingOwner.reviewSend')}
@@ -731,19 +771,26 @@ function Editor({
           merchant={branding?.merchantName ?? t('workspace.merchant')}
           title={localizedTitle ?? ''}
           message={localizedMessage ?? ''}
+          delivery={values.delivery_provider}
         />
       </div>
       {confirm && (
         <ConfirmDialog
           open
           title={t('marketingOwner.reviewSend')}
-          description={t('marketingOwner.confirmSend')}
+          description={t(
+            sendReason ? `marketingOwner.${sendReason}` : 'marketingOwner.confirmSend',
+          )}
           confirmLabel={t('marketingOwner.confirm')}
+          confirmDisabled={Boolean(sendReason)}
           onCancel={() => setConfirm(undefined)}
           onConfirm={() => {
             const data = confirm
             setConfirm(undefined)
-            void save(data, true)
+            if (!sendReason)
+              void form.trigger('scheduled').then((valid) => {
+                if (valid) void save(data, true)
+              })
           }}
         />
       )}

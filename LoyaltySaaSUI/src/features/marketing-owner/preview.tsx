@@ -8,17 +8,26 @@ export function MessagePreview({
   title,
   message,
   appleBalance = false,
+  delivery = 'GOOGLE',
 }: {
   merchant: string
   title: string
   message: string
   appleBalance?: boolean
+  delivery?: Schema['DeliveryProvider']
 }) {
   const { t } = useTranslation()
+  const apple = !appleBalance && delivery !== 'GOOGLE'
   return (
     <figure className="grid min-w-0 gap-3 rounded-xl border border-border bg-muted/40 p-4">
       <figcaption className="text-sm font-semibold">
-        {t(appleBalance ? 'marketingOwner.applePreview' : 'marketingOwner.preview')}
+        {t(
+          appleBalance
+            ? 'marketingOwner.applePreview'
+            : apple
+              ? 'marketingOwner.offerPreview'
+              : 'marketingOwner.preview',
+        )}
       </figcaption>
       <div className="grid min-w-0 gap-2 rounded-lg border border-border bg-surface p-3">
         <p className="flex items-center gap-2 text-sm font-semibold">
@@ -36,6 +45,12 @@ export function MessagePreview({
           </p>
         )}
       </div>
+      {apple && (
+        <p className="text-sm text-muted-foreground">{t('marketingOwner.appleOfferNote')}</p>
+      )}
+      {delivery === 'BOTH' && (
+        <p className="text-sm text-muted-foreground">{t('marketingOwner.googleOfferNote')}</p>
+      )}
       <p className="text-sm text-muted-foreground">{t('marketingOwner.previewNote')}</p>
     </figure>
   )
@@ -57,6 +72,7 @@ export function AudienceCounts({
           ['eligible', data.google_marketing_eligible_customers],
           ['googleSaved', data.google_reported_saved_customers],
           ['appleRegistered', data.apple_registered_customers],
+          ['eligibleApple', data.apple_marketing_eligible_customers ?? 0],
         ] as const
       ).map(([key, value]) => (
         <div key={key} className="account-card min-w-0">

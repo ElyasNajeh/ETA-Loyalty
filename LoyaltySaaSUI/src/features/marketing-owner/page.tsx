@@ -273,7 +273,8 @@ function Campaigns() {
                     <bdi>{formatInteger(item.targeted_customers ?? 0, api.language)}</bdi>
                   </p>
                   <p>
-                    <bdi>{branches(item)}</bdi> · Google Wallet
+                    <bdi>{branches(item)}</bdi> ·{' '}
+                    {t(`marketingOwner.provider.${item.delivery_provider ?? 'GOOGLE'}`)}
                   </p>
                   {open(item)}
                 </article>
@@ -291,6 +292,7 @@ export function Notifications({ campaignId }: { campaignId?: string }) {
   const branch = useOwnerBranch()
   const controls = useListControls(notificationSort, 'updated_at', 'desc')
   const status = choice(controls.params, 'notification_status', notificationStatuses)
+  const provider = choice(controls.params, 'notification_provider', ['GOOGLE', 'APPLE'] as const)
   const { search, page, page_size, sort_direction } = queryPage(controls)
   const dates = readDates(controls.params)
   const params = {
@@ -300,6 +302,7 @@ export function Notifications({ campaignId }: { campaignId?: string }) {
     sort_direction,
     ...dates,
     status,
+    provider,
     campaign_id: campaignId,
     branch_id: branch.branchId,
   }
@@ -310,11 +313,19 @@ export function Notifications({ campaignId }: { campaignId?: string }) {
     placeholderData: keepPreviousData,
     select: (data) => ({
       ...data,
-      items: data.items.map((item) => ({ ...item, id: `${item.campaign_id}:${item.customer_id}` })),
+      items: data.items.map((item) => ({
+        ...item,
+        id: `${item.campaign_id}:${item.customer_id}:${item.provider ?? 'GOOGLE'}`,
+      })),
     }),
   })
   const report = useMarketingReport(branch.branchId)
   const columns: DataColumn<Row>[] = [
+    {
+      id: 'provider',
+      header: t('marketingOwner.deliveryProvider'),
+      cell: ({ row }) => t(`marketingOwner.provider.${row.original.provider ?? 'GOOGLE'}`),
+    },
     {
       id: 'campaign',
       header: t('marketingOwner.name'),
@@ -368,13 +379,23 @@ export function Notifications({ campaignId }: { campaignId?: string }) {
             onChange={(value) => controls.setCriterion('notification_status', value)}
           />
           <DateFilter controls={controls} />
+          <ListSelect
+            label={t('marketingOwner.deliveryProvider')}
+            value={provider ?? ''}
+            options={[
+              ['', t('marketingOwner.provider.BOTH')],
+              ['GOOGLE', t('marketingOwner.provider.GOOGLE')],
+              ['APPLE', t('marketingOwner.provider.APPLE')],
+            ]}
+            onChange={(value) => controls.setCriterion('notification_provider', value)}
+          />
         </div>
         <BillingTable
           query={query}
           columns={columns}
           state={controls}
           label={t('marketingOwner.history')}
-          filtered={Boolean(search || status || dates.date_from || branch.branchId)}
+          filtered={Boolean(search || status || provider || dates.date_from || branch.branchId)}
         />
       </section>
     </>

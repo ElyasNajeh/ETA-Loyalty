@@ -11,12 +11,16 @@ from pydantic import (
     Field,
     PlainSerializer,
     StringConstraints,
-    computed_field,
     model_validator,
 )
 
 from app.core.config import _url
-from app.features.marketing.model import CampaignStatus, RecipientStatus, TargetType
+from app.features.marketing.model import (
+    CampaignStatus,
+    DeliveryProvider,
+    RecipientStatus,
+    TargetType,
+)
 from app.shared.bilingual import Language
 from app.features.merchants.schema import WorkspaceDisplayName
 from app.shared.fields import (
@@ -77,6 +81,7 @@ MinimumPoints = Annotated[
 
 
 class BirthdaySettings(StrictInput):
+    delivery_provider: DeliveryProvider = DeliveryProvider.GOOGLE
     enabled: StrictBool
     days_before: Annotated[int, Field(strict=True, ge=0, le=366)]
     local_time: time
@@ -147,6 +152,7 @@ class AudienceInput(StrictInput):
 
 
 class CampaignInput(AudienceInput):
+    delivery_provider: DeliveryProvider = DeliveryProvider.GOOGLE
     name: CampaignName | None = None
     title_ar: Title
     title_en: Title
@@ -194,9 +200,11 @@ class NotificationFilters(ListFilters, CalendarFilters):
     customer_id: UUID | None = None
     is_active: Literal[None] = None
     status: RecipientStatus | None = None
+    provider: Literal["APPLE", "GOOGLE"] | None = None
 
 
 class NotificationRow(BaseModel):
+    provider: Literal["APPLE", "GOOGLE"] = "GOOGLE"
     campaign_id: UUID
     customer_id: UUID
     branch_id: UUID
@@ -225,6 +233,7 @@ class WalletOperationCounts(BaseModel):
 
 class CampaignView(BaseModel):
     birthday_occurrence: date | None = None
+    delivery_provider: DeliveryProvider = DeliveryProvider.GOOGLE
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
@@ -266,15 +275,9 @@ class RecipientView(BaseModel):
     accepted_at: datetime | None
     last_error: str | None
 
-    @computed_field
-    @property
-    def apple_status(self) -> str | None:
-        return "SKIPPED" if self.google_status is not None else None
-
-    @computed_field
-    @property
-    def apple_skip_reason(self) -> str | None:
-        return "APPLE_MARKETING_UNSUPPORTED" if self.google_status is not None else None
+    apple_status: RecipientStatus | None = None
+    apple_skip_reason: str | None = None
+    apple_accepted_at: datetime | None = None
 
 
 class AudiencePreview(BaseModel):
@@ -283,6 +286,8 @@ class AudiencePreview(BaseModel):
     google_reported_saved_customers: int
     google_marketing_eligible_customers: int
     google_delivery_blocker: str | None
+    apple_marketing_eligible_customers: int = 0
+    apple_delivery_blocker: str | None = None
 
 
 class MarketingPolicy(BaseModel):
@@ -294,4 +299,10 @@ class MarketingPolicy(BaseModel):
     apple_balance_notifications: bool = False
     google_balance_notifications: bool = False
     google_delivery_blocker: str | None
-    apple_marketing_supported: Literal[False] = False
+    apple_marketing_supported: bool = False
+    apple_delivery_blocker: str | None = None
+    reward_alerts_enabled: bool = False
+
+
+class RewardAlertSettings(StrictInput):
+    enabled: StrictBool

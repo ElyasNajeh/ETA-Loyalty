@@ -15,6 +15,7 @@ from app.features.marketing.model import (
     Campaign,
     CampaignRecipient,
     CampaignStatus,
+    DeliveryProvider,
     TargetType,
 )
 from app.features.marketing.schema import AudienceFilters, BirthdaySettings
@@ -60,7 +61,9 @@ async def save(
 
 
 async def enqueue_due(db: AsyncSession) -> bool:
-    if service.google_blocker() is not None:
+    apple_blocked = service.apple_blocker() is not None
+    google_blocked = service.google_blocker() is not None
+    if apple_blocked and google_blocked:
         return False
     now = await db.scalar(select(func.clock_timestamp()))
     tenant = await db.scalar(
@@ -92,6 +95,10 @@ async def enqueue_due(db: AsyncSession) -> bool:
     if not (
         merchant.is_active
         and merchant.marketing_enabled
+        and (
+            schedule.delivery_provider != DeliveryProvider.GOOGLE or not google_blocked
+        )
+        and (schedule.delivery_provider != DeliveryProvider.APPLE or not apple_blocked)
         and await db.scalar(select(covered(tenant)))
         and await db.scalar(
             select(User.id)
@@ -146,6 +153,7 @@ async def enqueue_due(db: AsyncSession) -> bool:
         message_ar=schedule.message_ar,
         target_type=TargetType.SELECTED_CUSTOMERS,
         birthday_occurrence=occurrence,
+        delivery_provider=schedule.delivery_provider,
         status=CampaignStatus.SCHEDULED,
         execution_key=uuid4(),
         scheduled_at=now,

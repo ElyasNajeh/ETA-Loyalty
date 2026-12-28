@@ -64,7 +64,7 @@ function Detail({ campaign }: { campaign: CampaignDetail }) {
     { ar: campaign.message_ar, en: campaign.message_en, legacy: campaign.message },
     api.language,
   )?.text
-  const counts = campaign.google
+  const delivery = campaign.delivery_provider ?? 'GOOGLE'
   const count = (value: number | undefined) => formatInteger(value ?? 0, api.language)
   return (
     <div className="grid min-w-0 gap-4">
@@ -135,19 +135,30 @@ function Detail({ campaign }: { campaign: CampaignDetail }) {
               merchant={branding?.merchantName ?? t('workspace.merchant')}
               title={title ?? ''}
               message={message ?? ''}
+              delivery={delivery}
             />
           ) : tab === 'audience' ? (
             <Audience campaign={campaign} />
           ) : tab === 'delivery' ? (
             <>
-              <Metrics
-                values={[
-                  [t('marketingOwner.accepted'), count(counts?.accepted)],
-                  [t('marketingOwner.pending'), count(counts?.pending)],
-                  [t('marketingOwner.failed'), count(counts?.failed)],
-                  [t('marketingOwner.skipped'), count(counts?.skipped)],
-                ]}
-              />
+              {(['GOOGLE', 'APPLE'] as const)
+                .filter((provider) => delivery === 'BOTH' || delivery === provider)
+                .map((provider) => {
+                  const counts = provider === 'APPLE' ? campaign.apple : campaign.google
+                  return (
+                    <section key={provider} className="grid gap-2">
+                      <h2 className="font-semibold">{t(`marketingOwner.provider.${provider}`)}</h2>
+                      <Metrics
+                        values={[
+                          [t('marketingOwner.accepted'), count(counts?.accepted)],
+                          [t('marketingOwner.pending'), count(counts?.pending)],
+                          [t('marketingOwner.failed'), count(counts?.failed)],
+                          [t('marketingOwner.skipped'), count(counts?.skipped)],
+                        ]}
+                      />
+                    </section>
+                  )
+                })}
               <p className="text-sm text-muted-foreground">
                 {t('marketingOwner.deviceLimitations')}
               </p>

@@ -11,6 +11,8 @@ from sqlalchemy.exc import IntegrityError
 from app.core.config import settings
 from app.features.authorization.registry import RoleName
 from app.features.customers.model import Customer, CustomerMarketingConsent
+from app.features.loyalty.model import EarningMode, LoyaltySettings
+from app.features.rewards.model import Reward, RewardType
 from app.core.business_time import BUSINESS_ZONE
 from app.features.marketing import service, worker
 from app.features.marketing.model import (
@@ -316,13 +318,16 @@ async def test_worker_durable_quota_claims_and_guarded_results(
         for cid in started:
             result = (await staff.get(f"{ROOT}/campaigns/{cid}")).json()
             assert result["status"] == "COMPLETED" and result["targeted_customers"] == 1
-            assert result["google"]["skipped"] == result["apple"]["skipped"] == 1
+            assert result["google"]["skipped"] == 1
+            assert result["apple"]["skipped"] == 0
             assert result["google"]["accepted"] == result["google"]["failed"] == 0
             detail = (await staff.get(f"{ROOT}/campaigns/{cid}/recipients")).json()[
                 "items"
             ][0]
             assert detail["last_error"] == "MARKETING_AUTHORIZATION_REQUIRED"
-            assert detail["apple_skip_reason"] == "APPLE_MARKETING_UNSUPPORTED"
+            assert (
+                detail["apple_status"] is None and detail["apple_skip_reason"] is None
+            )
         assert (await staff.get(f"{ROOT}/policy")).json()["remaining_today"] == 0
         with pytest.raises(IntegrityError):
             async with factory.begin() as db:
@@ -1037,6 +1042,7 @@ async def test_automatic_birthday_is_durable_consent_scoped_and_deduplicated(
     due = datetime.now(BUSINESS_ZONE).date() + timedelta(days=1)
     path = f"{ROOT}/birthday"
     draft = {
+        "delivery_provider": "BOTH",
         "enabled": True,
         "days_before": 1,
         "local_time": "00:00",
@@ -1091,6 +1097,7 @@ async def test_automatic_birthday_is_durable_consent_scoped_and_deduplicated(
             ).one()
             assert recipient.customer_id == consented
             assert recipient.birthday_occurrence == due
+            assert greeting.delivery_provider == "BOTH"
         assert (
             await staff.put(
                 path, json={**draft, "message_en": "Updated for future birthdays"}
@@ -1105,3 +1112,74 @@ async def test_automatic_birthday_is_durable_consent_scoped_and_deduplicated(
             result = await db.get(Campaign, greeting.id)
             assert result.status == CampaignStatus.FAILED
             assert result.last_error == "BIRTHDAY_AUTOMATION_DISABLED"
+
+
+async def test_reward_alert_consolidates_new_eligibility_in_the_earning_branch(
+    browser, factory, make_tenant, make_user, login, monkeypatch
+):
+    monkeypatch.setattr(settings, "GOOGLE_WALLET_ENABLED", True)
+    monkeypatch.setattr(settings, "GOOGLE_PROMOTIONAL_DELIVERY_ENABLED", True)
+    tenant = await make_tenant()
+    merchant, (east, west) = tenant
+    owner = await make_user(
+        "reward-alert-owner", tenant=tenant, role=RoleName.MERCHANT_OWNER
+    )
+    async with browser() as staff:
+        assert (await login(staff, owner.username)).is_success
+        target = await customer(staff, east.id, "+12025550143")
+        assert (
+            await staff.put(f"{ROOT}/reward-alerts", json={"enabled": True})
+        ).status_code == 200
+        async with factory.begin() as db:
+            program = await db.get(LoyaltySettings, merchant.id)
+            program.earning_mode = EarningMode.VISIT_BASED
+            program.points_per_rule = 3
+            program.allow_cross_branch_redemption = False
+            db.add(
+                CustomerMarketingConsent(
+                    merchant_id=merchant.id,
+                    customer_id=UUID(target),
+                    granted=True,
+                    terms_version="promotional-v1",
+                    language="en",
+                )
+            )
+            for cost in (4, 5):
+                db.add(
+                    Reward(
+                        merchant_id=merchant.id,
+                        name=f"Reward {cost}",
+                        points_required=cost,
+                        reward_type=RewardType.FREE_ITEM,
+                    )
+                )
+
+        async def earn(branch):
+            request = {"customer_id": target, "branch_id": str(branch.id)}
+            preview = await staff.post("/api/v1/my/loyalty/earn/preview", json=request)
+            assert preview.status_code == 200, preview.text
+            result = preview.json()
+            movement = await staff.post(
+                "/api/v1/my/loyalty/transactions",
+                json={
+                    **request,
+                    "settings_version": result["settings_version"],
+                    "expected_balance_before": str(result["balance_before"]),
+                    "idempotency_key": str(uuid4()),
+                },
+            )
+            assert movement.status_code == 201, movement.text
+            return movement.json()
+
+        await earn(east)
+        await earn(west)
+        async with factory() as db:
+            assert not (await db.scalars(select(Campaign))).all()
+        crossing = await earn(east)
+        await earn(east)
+        async with factory() as db:
+            [alert] = (await db.scalars(select(Campaign))).all()
+            assert str(alert.reward_origin_id) == crossing["id"]
+            assert (alert.reward_floor, alert.reward_ceiling) == (3, 6)
+            [recipient] = (await db.scalars(select(CampaignRecipient))).all()
+            assert str(recipient.customer_id) == target

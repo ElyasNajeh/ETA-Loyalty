@@ -498,6 +498,10 @@
 .auth-input[aria-invalid='true'] {
   border-color: var(--danger);
 }
+.auth-input[type='date']::-webkit-date-and-time-value {
+  min-inline-size: 0;
+  text-align: start;
+}
 .username-input {
   padding-inline: 2.65rem;
 }

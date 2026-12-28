@@ -637,7 +637,7 @@ function EnrollmentForm({ info, code }: { info: EnrollmentPage; code: string }) 
         </>
       ) : (
         <form
-          className="grid min-w-0 gap-3"
+          className="grid min-w-0 grid-cols-1 gap-3"
           noValidate
           onSubmit={form.handleSubmit((draft) =>
             lock(async () => {

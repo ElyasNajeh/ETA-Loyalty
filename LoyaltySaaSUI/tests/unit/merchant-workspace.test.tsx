@@ -623,6 +623,9 @@ test('customer listing preserves the exact balance and URL state through details
   await user.click(modal.getByRole('checkbox'))
   await user.dblClick(issue)
   expect(await modal.findByText(/link can be used once/)).toBeVisible()
+  expect(modal.getByRole('textbox', { name: 'Private recovery link' })).toHaveValue(
+    'https://example.test/recover#token=disposable',
+  )
   expect(issueCount).toBe(1)
   await user.click(modal.getByRole('button', { name: 'Copy private recovery link' }))
   await user.click(modal.getByRole('button', { name: 'Close' }))
@@ -1242,7 +1245,7 @@ test('Google Wallet records distinguish save reports from class review and proce
   expect(calls[0]?.get('observation')).toBe('REPORTED_SAVED')
 })
 
-test('campaign review confirms the exact eligible audience and submits only after confirmation', async () => {
+test('campaign review explains a blocked Google audience and confirms the eligible Apple channel', async () => {
   const id = '6dda1395-a72d-45f7-a04f-8fe124fb5d20'
   const stamp = '2026-12-27T09:00:00Z'
   const changes: unknown[] = []
@@ -1255,6 +1258,8 @@ test('campaign review confirms the exact eligible audience and submits only afte
         marketing_enabled: true,
         google_delivery_blocker: null,
         google_wallet_enabled: true,
+        apple_marketing_supported: true,
+        apple_delivery_blocker: null,
       }),
     ),
     http.post(`${base}/my/marketing/audience/preview`, async ({ request }) => {
@@ -1262,9 +1267,11 @@ test('campaign review confirms the exact eligible audience and submits only afte
       return HttpResponse.json({
         targeted_customers: 4,
         apple_registered_customers: 1,
-        google_reported_saved_customers: 2,
-        google_marketing_eligible_customers: 2,
+        google_reported_saved_customers: 0,
+        google_marketing_eligible_customers: 0,
         google_delivery_blocker: null,
+        apple_marketing_eligible_customers: 1,
+        apple_delivery_blocker: null,
       })
     }),
     http.post(`${base}/my/marketing/campaigns`, async ({ request }) => {
@@ -1307,15 +1314,21 @@ test('campaign review confirms the exact eligible audience and submits only afte
   await screen.findByLabelText('Delivery timing')
   await user.click(screen.getByRole('button', { name: /^Next$/ }))
   await screen.findByText('Eligible for Google notifications')
+  expect(screen.getByRole('button', { name: 'Confirm delivery' })).toBeDisabled()
+  expect(await screen.findByText(/no saved or registered cards/i)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: /^Previous$/ }))
+  await user.selectOptions(await screen.findByLabelText('Wallet provider'), 'BOTH')
+  await user.click(screen.getByRole('button', { name: /^Next$/ }))
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Confirm delivery' })).toBeEnabled(),
+  )
   await user.click(screen.getByRole('button', { name: 'Confirm delivery' }))
   expect(draftRequests).toBe(0)
-  expect(changes).toEqual([
-    {
-      target_type: 'ALL_CUSTOMERS',
-      selected_customer_ids: [],
-      audience_filters: { branch_ids: [], minimum_visits: 3 },
-    },
-  ])
+  expect(changes[0]).toEqual({
+    target_type: 'ALL_CUSTOMERS',
+    selected_customer_ids: [],
+    audience_filters: { branch_ids: [], minimum_visits: 3 },
+  })
   await user.click(
     within(await screen.findByRole('alertdialog')).getByRole('button', {
       name: /^Confirm$/,
@@ -1323,6 +1336,7 @@ test('campaign review confirms the exact eligible audience and submits only afte
   )
   await waitFor(() => expect(router.state.location.pathname).toBe(`/merchant/marketing/${id}`))
   expect(draftRequests).toBe(1)
+  expect(changes).toContainEqual(expect.objectContaining({ delivery_provider: 'BOTH' }))
   expect(submissions).toEqual([{ idempotency_key: expect.any(String), scheduled_at: null }])
 })
 
@@ -1422,7 +1436,103 @@ test('redeem-only staff use authorized search and cannot switch branches or open
   expect(screen.getByRole('heading', { name: 'Access denied' })).toBeVisible()
 })
 
-test('notification history distinguishes provider acceptance and shows only supported Apple alerts', async () => {
+test.each([true, false])(
+  'customer recovery honors the employee grant independently of owner-only subscription queries (%s)',
+  async (granted) => {
+    const clerk = {
+      ...employee,
+      permissions: ['customers.view', ...(granted ? ['customers.recover'] : [])],
+    }
+    const { user } = open(
+      `/employee/customers/${phaseTwoCustomer.id}?tab=card`,
+      ownerEntitlement,
+      clerk,
+    )
+    let recoveryRequests = 0
+    let billingRequests = 0
+    server.use(
+      http.get(`${base}/my/subscription/branches`, () => {
+        billingRequests++
+        return HttpResponse.json(problem('INSUFFICIENT_PERMISSIONS'), { status: 403 })
+      }),
+      http.get(`${base}/my/customers/${phaseTwoCustomer.id}`, () =>
+        HttpResponse.json(phaseTwoDetail),
+      ),
+      http.get(`${base}/my/customers/${phaseTwoCustomer.id}/wallet`, () =>
+        HttpResponse.json(phaseTwoWallet),
+      ),
+      http.post(
+        `${base}/my/customers/${phaseTwoCustomer.id}/recovery-links`,
+        async ({ request }) => {
+          recoveryRequests++
+          expect(await request.json()).toEqual({ identity_verified: true })
+          return HttpResponse.json(
+            {
+              recovery_url: 'https://example.test/recover#token=disposable',
+              expires_at: '2026-12-29T12:00:00Z',
+            },
+            { status: 201 },
+          )
+        },
+      ),
+    )
+    await screen.findByText('The customer’s loyalty account is active.')
+    if (granted) {
+      await user.click(screen.getByRole('button', { name: 'Recover card access' }))
+      const dialog = within(await screen.findByRole('dialog'))
+      const create = dialog.getByRole('button', { name: 'Create one-time link' })
+      expect(create).toBeDisabled()
+      await user.click(dialog.getByRole('checkbox'))
+      await user.click(create)
+      expect(await dialog.findByRole('textbox', { name: 'Private recovery link' })).toHaveAttribute(
+        'readonly',
+      )
+    } else {
+      expect(screen.queryByRole('button', { name: 'Recover card access' })).toBeNull()
+    }
+    expect(recoveryRequests).toBe(granted ? 1 : 0)
+    expect(billingRequests).toBe(0)
+  },
+)
+
+test('Loyalty Card proximity saves independent provider settings for the selected branch', async () => {
+  const { user } = open(`/merchant/card?branch=${east}&tab=proximity`)
+  const writes: unknown[] = []
+  const branch = {
+    id: east,
+    name: 'East branch',
+    latitude: 31.53,
+    longitude: 35.12,
+    proximity_enabled: true,
+    apple_proximity_enabled: true,
+    google_proximity_enabled: true,
+    proximity_message_ar: null,
+    proximity_message_en: null,
+  }
+  server.use(
+    http.get(`${base}/my/branches/${east}`, () => HttpResponse.json(branch)),
+    http.patch(`${base}/my/branches/${east}`, async ({ request }) => {
+      writes.push(await request.json())
+      return HttpResponse.json({ ...branch, google_proximity_enabled: false })
+    }),
+  )
+  const apple = await screen.findByRole('checkbox', { name: /nearby pass relevance/i })
+  const google = screen.getByRole('checkbox', { name: /nearby locations in Google Wallet/i })
+  expect(apple).toBeChecked()
+  await user.click(google)
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByText('Branch proximity settings saved.')).toBeVisible()
+  expect(writes).toEqual([
+    {
+      latitude: 31.53,
+      longitude: 35.12,
+      apple_proximity_enabled: true,
+      google_proximity_enabled: false,
+    },
+  ])
+})
+
+test('notification history distinguishes provider acceptance and shows the Apple balance preview', async () => {
   const { user } = open('/merchant/marketing?tab=notifications')
   const row = {
     campaign_id: '8c493bfb-a553-4e15-bc58-d0225664b011',
@@ -1453,6 +1563,7 @@ test('notification history distinguishes provider acceptance and shows only supp
         distinct_targeted_customers: 1,
         statuses: { COMPLETED: 1 },
         google: { accepted: 1, failed: 0, skipped: 0, pending: 0 },
+        apple: { accepted: 0, failed: 0, skipped: 0, pending: 0 },
       }),
     ),
     http.get(`${base}/my/marketing/notifications`, ({ request }) => {
@@ -1461,7 +1572,7 @@ test('notification history distinguishes provider acceptance and shows only supp
       return HttpResponse.json(fixturePage(state === 'FAILED' ? [] : [row]))
     }),
   )
-  expect(await screen.findByText('Apple Wallet balance alert preview')).toBeVisible()
+  await waitFor(() => expect(screen.getByText('Apple Wallet balance alert preview')).toBeVisible())
   expect(screen.getByText('Your loyalty balance is now [current balance] points.')).toBeVisible()
   expect(screen.getByText(/Google promotional delivery is unavailable/)).toBeVisible()
   expect(await screen.findByText('Loyalty offer')).toBeVisible()
@@ -1637,7 +1748,9 @@ test('birthday settings validate the local schedule and save both language messa
   await user.click(
     await screen.findByRole('checkbox', { name: 'Enable automatic birthday notifications' }),
   )
-  expect(await screen.findByText(/promotional delivery is currently unavailable/i)).toBeVisible()
+  expect(
+    await screen.findByText(/delivery for the selected wallet provider is unavailable/i),
+  ).toBeVisible()
   const days = screen.getByRole('textbox', { name: /Days before birthday/ })
   await user.clear(days)
   await user.type(days, '367')
@@ -1659,6 +1772,7 @@ test('birthday settings validate the local schedule and save both language messa
   expect(requests).toEqual([
     {
       enabled: true,
+      delivery_provider: 'GOOGLE',
       days_before: 2,
       local_time: '09:00',
       message_ar: 'عيد ميلاد سعيد',

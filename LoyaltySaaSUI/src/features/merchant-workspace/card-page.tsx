@@ -7,7 +7,8 @@ import { WorkspaceTabs } from './workspace-tabs'
 
 const Design = lazy(() => import('./card-design'))
 const Records = lazy(() => import('./wallet-records'))
-const tabs = ['design', 'apple', 'google'] as const
+const Proximity = lazy(() => import('./card-proximity'))
+const tabs = ['design', 'proximity', 'apple', 'google'] as const
 
 export function Component() {
   const { t } = useTranslation()
@@ -27,6 +28,12 @@ export function Component() {
             {tab === 'design' ? (
               branch.branchId ? (
                 <Design key={branch.branchId} branchId={branch.branchId} />
+              ) : (
+                <p className="workspace-panel text-sm">{t('owner.cardChooseBranch')}</p>
+              )
+            ) : tab === 'proximity' ? (
+              branch.branchId ? (
+                <Proximity key={branch.branchId} branchId={branch.branchId} />
               ) : (
                 <p className="workspace-panel text-sm">{t('owner.cardChooseBranch')}</p>
               )

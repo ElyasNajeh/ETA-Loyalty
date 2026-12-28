@@ -3,6 +3,7 @@ from enum import StrEnum
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Date,
     DateTime,
@@ -45,6 +46,15 @@ class RecipientStatus(StrEnum):
     SKIPPED = "SKIPPED"
 
 
+class DeliveryProvider(StrEnum):
+    GOOGLE = "GOOGLE"
+    APPLE = "APPLE"
+    BOTH = "BOTH"
+
+
+DELIVERY_CHANNELS = "delivery_provider IN ('GOOGLE', 'APPLE', 'BOTH')"
+
+
 _CAMPAIGN_STATE = (
     "(status = 'DRAFT' AND execution_key IS NULL AND scheduled_at IS NULL AND started_at IS NULL AND completed_at IS NULL) OR "
     "(status = 'SCHEDULED' AND execution_key IS NOT NULL AND started_at IS NULL AND completed_at IS NULL) OR "
@@ -71,6 +81,12 @@ class Campaign(Base):
             name="fk_marketing_campaign_branch",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["merchant_id", "reward_origin_id"],
+            ["loyalty_transactions.merchant_id", "loyalty_transactions.id"],
+            name="fk_marketing_reward_origin",
+            ondelete="RESTRICT",
+        ),
         CheckConstraint(
             "(target_type = 'BY_BRANCH') = (target_branch_id IS NOT NULL)",
             name="ck_marketing_campaign_target",
@@ -83,6 +99,13 @@ class Campaign(Base):
             "link ~ '^https://[^[:space:]]+$'", name="ck_marketing_campaign_link"
         ),
         CheckConstraint(_CAMPAIGN_STATE, name="ck_marketing_campaign_state"),
+        CheckConstraint(DELIVERY_CHANNELS, name="ck_marketing_campaign_provider"),
+        CheckConstraint(
+            "(reward_origin_id IS NULL AND reward_floor IS NULL AND reward_ceiling IS NULL) OR "
+            "(reward_origin_id IS NOT NULL AND reward_floor IS NOT NULL AND reward_ceiling IS NOT NULL "
+            "AND reward_floor >= 0 AND reward_ceiling > reward_floor)",
+            name="ck_marketing_reward_range",
+        ),
         CheckConstraint(
             "jsonb_typeof(audience_filters) = 'object'",
             name="ck_marketing_audience_object",
@@ -128,6 +151,12 @@ class Campaign(Base):
     )
     target_branch_id: Mapped[UUID | None]
     birthday_occurrence: Mapped[date | None] = mapped_column(Date)
+    reward_origin_id: Mapped[UUID | None]
+    reward_floor: Mapped[int | None] = mapped_column(BigInteger)
+    reward_ceiling: Mapped[int | None] = mapped_column(BigInteger)
+    delivery_provider: Mapped[DeliveryProvider] = mapped_column(
+        String(6), server_default="GOOGLE"
+    )
     status: Mapped[CampaignStatus] = mapped_column(
         ENUM(CampaignStatus, name="marketing_campaign_status"), server_default="DRAFT"
     )
@@ -172,6 +201,12 @@ class CampaignRecipient(Base):
         ),
         Index("ix_marketing_recipient_customer", "merchant_id", "customer_id"),
         Index(
+            "ix_marketing_recipient_apple_pending",
+            "campaign_id",
+            "customer_id",
+            postgresql_where=text("apple_status = 'PENDING'"),
+        ),
+        Index(
             "uq_marketing_recipient_birthday",
             "merchant_id",
             "customer_id",
@@ -195,6 +230,12 @@ class CampaignRecipient(Base):
     google_status: Mapped[RecipientStatus | None] = mapped_column(
         ENUM(RecipientStatus, name="marketing_recipient_status")
     )
+    apple_status: Mapped[RecipientStatus | None] = mapped_column(
+        ENUM(RecipientStatus, name="marketing_recipient_status")
+    )
+    apple_pass_tag: Mapped[int | None] = mapped_column(BigInteger)
+    apple_skip_reason: Mapped[str | None] = mapped_column(String(64))
+    apple_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     attempt_count: Mapped[int] = mapped_column(server_default=text("0"))
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -215,6 +256,7 @@ class BirthdaySchedule(Base):
         CheckConstraint(
             "days_before BETWEEN 0 AND 366", name="ck_birthday_days_before"
         ),
+        CheckConstraint(DELIVERY_CHANNELS, name="ck_marketing_birthday_provider"),
         Index(
             "ix_birthday_schedule_due",
             "next_run_at",
@@ -232,4 +274,7 @@ class BirthdaySchedule(Base):
     local_time: Mapped[time] = mapped_column(Time)
     message_ar: Mapped[str] = mapped_column(Text)
     message_en: Mapped[str] = mapped_column(Text)
+    delivery_provider: Mapped[DeliveryProvider] = mapped_column(
+        String(6), server_default="GOOGLE"
+    )
     next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

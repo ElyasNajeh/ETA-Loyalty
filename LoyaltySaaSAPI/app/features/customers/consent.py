@@ -3,12 +3,13 @@ from uuid import UUID
 from fastapi import HTTPException
 from redis.asyncio import Redis
 from redis.exceptions import LockError, RedisError
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.features.customers.model import CustomerMarketingConsent
 from app.features.customers.proof import resolve_customer_proof, wallet_profile
+from app.features.marketing.model import CampaignRecipient, RecipientStatus
 
 
 def consent_key(merchant_id: UUID, customer_id: UUID) -> str:
@@ -50,6 +51,21 @@ async def withdraw(db: AsyncSession, redis: Redis, proof: str) -> None:
                 )
                 .values(withdrawn_at=func.clock_timestamp())
             )
+            previous = await db.scalar(
+                select(CampaignRecipient.apple_pass_tag)
+                .where(
+                    CampaignRecipient.merchant_id == merchant.id,
+                    CampaignRecipient.customer_id == customer.id,
+                    CampaignRecipient.apple_status.in_(
+                        (RecipientStatus.PROCESSING, RecipientStatus.ACCEPTED)
+                    ),
+                )
+                .limit(1)
+            )
+            if previous is not None:
+                await db.execute(
+                    select(func.wallet_queue_updates(merchant.id, customer.id, True))
+                )
     except (LockError, RedisError):
         raise HTTPException(
             503, "Service temporarily unavailable.", headers={"Retry-After": "3"}

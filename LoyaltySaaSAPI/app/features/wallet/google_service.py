@@ -211,7 +211,7 @@ async def _snapshot(
                     CardDesign,
                     BranchCardDesign,
                     LoyaltySettings,
-                    pass_locations(Merchant.id),
+                    pass_locations(Merchant.id, google=True),
                     _class_coverage(),
                 )
                 .join(Merchant, Merchant.id == GoogleClass.merchant_id)

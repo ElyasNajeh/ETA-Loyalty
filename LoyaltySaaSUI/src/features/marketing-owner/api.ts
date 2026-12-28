@@ -6,6 +6,46 @@ import { businessText } from '@/lib/format'
 
 export type Campaign = Schema['CampaignView']
 export type CampaignDetail = Schema['CampaignDetail']
+export const deliveryProviders = ['GOOGLE', 'APPLE', 'BOTH'] as const
+export type Provider = (typeof deliveryProviders)[number]
+
+export function deliveryAvailability(
+  provider: Provider,
+  policy: Schema['MarketingPolicy'] | undefined,
+  audience?: Schema['AudiencePreview'],
+) {
+  const canApple =
+    policy?.apple_marketing_supported &&
+    !policy.apple_delivery_blocker &&
+    !audience?.apple_delivery_blocker
+  const canGoogle = policy && !policy.google_delivery_blocker && !audience?.google_delivery_blocker
+  return (['GOOGLE', 'APPLE'] as const)
+    .filter((channel) => provider === 'BOTH' || channel === provider)
+    .map((channel) => {
+      const counts =
+        channel === 'APPLE'
+          ? [audience?.apple_registered_customers, audience?.apple_marketing_eligible_customers]
+          : [
+              audience?.google_reported_saved_customers,
+              audience?.google_marketing_eligible_customers,
+            ]
+      const available = channel === 'APPLE' ? canApple : canGoogle
+      const reason = !policy
+        ? 'checkingDelivery'
+        : !policy.marketing_enabled
+          ? 'marketingDisabled'
+          : !available
+            ? 'providerUnavailable'
+            : !audience
+              ? 'checkingDelivery'
+              : !counts[0]
+                ? 'noWalletCards'
+                : !counts[1]
+                  ? 'noEligible'
+                  : undefined
+      return { channel, reason }
+    })
+}
 export const campaignStatuses = [
   'DRAFT',
   'SCHEDULED',

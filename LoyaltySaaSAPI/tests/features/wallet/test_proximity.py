@@ -197,6 +197,27 @@ async def test_merchant_wide_location_cap_jobs_and_no_identity_change(
                 job.google_class_id is not None for job in jobs
             )
             assert len(list(await db.scalars(select(WalletPass)))) == 1
+
+        assert (
+            await staff.patch(first, json={"google_proximity_enabled": True})
+        ).status_code == 200
+        separate = (await staff.get(status_url)).json()
+        assert separate["omitted_branches"] == 0
+        assert len(separate["selected_branches"]) == 11
+        assert (
+            separate["apple"]["selected_locations"]
+            == separate["google"]["selected_locations"]
+            == 10
+        )
+        async with factory() as db:
+            google = await db.scalar(
+                select(pass_locations(Merchant.id, google=True))
+                .select_from(Merchant)
+                .where(Merchant.id == merchant.id)
+            )
+            assert google_locations(google)[0]["latitude"] == 31
+            assert all(row["latitude"] != 61 for row in google_locations(google))
+        assert metadata(await member.post(path))["locations"][-1]["latitude"] == 61
         await support.put(
             f"{API}/merchants/{merchant.id}/status", json={"is_active": False}
         )
