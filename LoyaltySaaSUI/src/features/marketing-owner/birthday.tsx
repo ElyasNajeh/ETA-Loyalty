@@ -1,20 +1,24 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
 import * as z from 'zod/mini'
 import { LoadingButton } from '@/components/shared/loading-button'
+import { Button } from '@/components/ui/button'
 import { TextField } from '@/components/shared/text-field'
 import { UnsavedChanges } from '@/components/shared/unsaved-changes'
 import { FormFailure } from '@/features/auth/form-controls'
 import {
   hasCoverage,
   useOwnerApi,
+  useOwnerBranch,
   useOwnerEntitlement,
   type Schema,
 } from '@/features/merchant-workspace/api'
 import { QuerySection } from '@/features/subscriptions/list-ui'
 import { normalizeApiError, type ApiError } from '@/lib/api/errors'
+import { formatDate, formatInteger } from '@/lib/format'
 import { mapFieldErrors, useSubmissionLock, useValidatedForm } from '@/lib/forms'
 import { deliveryProviders, useMarketingPolicy } from './api'
 import { DeliverySelect } from './delivery'
@@ -48,8 +52,11 @@ const schema = z.object({
     ),
   message_ar: message,
   message_en: message,
+  title_ar: z.string().check(z.trim(), z.maxLength(80, 'marketingOwner.titleLength')),
+  title_en: z.string().check(z.trim(), z.maxLength(80, 'marketingOwner.titleLength')),
 })
 type Settings = Schema['BirthdaySettings']
+type Schedule = Schema['BirthdayScheduleView']
 const draft = (data: Settings | null) => ({
   enabled: data?.enabled ?? false,
   delivery_provider: data?.delivery_provider ?? 'GOOGLE',
@@ -57,14 +64,81 @@ const draft = (data: Settings | null) => ({
   local_time: data?.local_time.slice(0, 5) ?? '09:00',
   message_ar: data?.message_ar ?? '',
   message_en: data?.message_en ?? '',
+  title_ar: data?.title_ar ?? '',
+  title_en: data?.title_en ?? '',
 })
 
-export function BirthdaySettings() {
+function useBirthdaySchedule() {
   const api = useOwnerApi()
-  const query = useQuery<Settings | null, ApiError>({
+  return useQuery<Schedule | null, ApiError>({
     queryKey: [...api.key, 'marketing', 'birthday'],
     queryFn: ({ signal }) => api.request(path, { signal }),
   })
+}
+
+export function BirthdayRecurring() {
+  const { t } = useTranslation()
+  const schedule = useBirthdaySchedule()
+  const branch = useOwnerBranch()
+  const { language } = useOwnerApi()
+  return (
+    <div className="grid gap-2 rounded-lg border border-border p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">{t('marketingOwner.birthdayTitle')}</h2>
+        <Button variant="outline" asChild>
+          <Link
+            to={{
+              pathname: '/merchant/marketing',
+              search: new URLSearchParams({
+                tab: 'birthday',
+                ...(branch.selected ? { branch: branch.selected } : {}),
+              }).toString(),
+            }}
+          >
+            {t('marketingOwner.birthdayManage')}
+          </Link>
+        </Button>
+      </div>
+      <QuerySection query={schedule}>
+        {(data) => (
+          <div className="grid gap-1 text-sm">
+            <p>
+              {t(data?.enabled ? 'marketingOwner.birthdayActive' : 'marketingOwner.birthdayPaused')}
+            </p>
+            {data?.next_run_at && (
+              <p>
+                {t('marketingOwner.birthdayNext', {
+                  time: formatDate(data.next_run_at, language, true),
+                })}
+              </p>
+            )}
+            {data?.last_execution && (
+              <p>
+                {t('marketingOwner.birthdayLast', {
+                  time: formatDate(
+                    data.last_execution.started_at ?? data.last_execution.created_at,
+                    language,
+                    true,
+                  ),
+                })}
+                {' · '}
+                {(['accepted', 'pending', 'skipped', 'failed'] as const)
+                  .map(
+                    (key) =>
+                      `${t(`marketingOwner.${key}`)} ${formatInteger((data.last_execution?.apple?.[key] ?? 0) + (data.last_execution?.google?.[key] ?? 0), language)}`,
+                  )
+                  .join(' · ')}
+              </p>
+            )}
+          </div>
+        )}
+      </QuerySection>
+    </div>
+  )
+}
+
+export function BirthdaySettings() {
+  const query = useBirthdaySchedule()
   return (
     <QuerySection query={query}>{(settings) => <BirthdayForm settings={settings} />}</QuerySection>
   )
@@ -109,8 +183,14 @@ function BirthdayForm({ settings }: { settings: Settings | null }) {
             setPending(true)
             setError(undefined)
             try {
-              const data: Settings = { ...values, days_before: Number(values.days_before) }
-              const saved = await api.request<Settings>(path, { method: 'PUT', data })
+              const { title_ar, title_en, ...configuration } = values
+              const data: Settings = {
+                ...configuration,
+                days_before: Number(values.days_before),
+                ...(title_ar && { title_ar }),
+                ...(title_en && { title_en }),
+              }
+              const saved = await api.request<Schedule>(path, { method: 'PUT', data })
               cache.setQueryData([...api.key, 'marketing', 'birthday'], saved)
               form.reset(draft(saved))
               toast.success(t('marketingOwner.birthdaySaved'))
@@ -120,7 +200,7 @@ function BirthdayForm({ settings }: { settings: Settings | null }) {
                 issue.kind !== 'cancelled' &&
                 !mapFieldErrors(
                   issue,
-                  ['days_before', 'local_time', 'message_ar', 'message_en'],
+                  ['days_before', 'local_time', 'message_ar', 'message_en', 'title_ar', 'title_en'],
                   form.setError,
                 )
               )
@@ -155,6 +235,17 @@ function BirthdayForm({ settings }: { settings: Settings | null }) {
               error={errors.local_time?.message}
               required
               type="time"
+            />
+            <TextField
+              label={t('marketingOwner.birthdayTitleAr')}
+              field={form.register('title_ar')}
+              error={errors.title_ar?.message}
+            />
+            <TextField
+              label={t('marketingOwner.birthdayTitleEn')}
+              field={form.register('title_en')}
+              error={errors.title_en?.message}
+              dir="ltr"
             />
             <TextField
               label={t('marketingOwner.birthdayMessageAr')}

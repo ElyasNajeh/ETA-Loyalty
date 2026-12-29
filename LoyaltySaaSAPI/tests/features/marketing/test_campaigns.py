@@ -338,13 +338,17 @@ async def test_worker_durable_quota_claims_and_guarded_results(
                 )
 
 
+@pytest.mark.parametrize("language", ["ar", "en"])
 async def test_approved_synthetic_recipient_and_abandoned_attempt_reconcile(
     factory,
     make_tenant,
     make_user,
     redis,
     monkeypatch,
+    language,
 ):
+    from app.features.marketing import observations
+
     tenant = await make_tenant()
     merchant, branches = tenant
     owner = await make_user(
@@ -374,7 +378,7 @@ async def test_approved_synthetic_recipient_and_abandoned_attempt_reconcile(
                 customer_id=person.id,
                 granted=True,
                 terms_version="promotional-v1",
-                language="en",
+                language=language,
             )
         )
         obj = GoogleObject(
@@ -383,7 +387,8 @@ async def test_approved_synthetic_recipient_and_abandoned_attempt_reconcile(
             customer_id=person.id,
             object_id="12.object-" + "b" * 32,
             synced_tag=1,
-            has_users=True,
+            has_users=False,
+            issued_at=datetime.now(timezone.utc),
         )
         campaign = Campaign(
             merchant_id=merchant.id,
@@ -410,6 +415,8 @@ async def test_approved_synthetic_recipient_and_abandoned_attempt_reconcile(
             CampaignRecipient, (before_send.campaign_id, before_send.customer_id)
         )
         row.next_attempt_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        consent = await db.get(CustomerMarketingConsent, (merchant.id, person.id))
+        consent.language = "en" if language == "ar" else "ar"
     async with factory.begin() as db:
         claims, _ = await worker.claim_recipients(db, True)
     [original] = claims
@@ -432,6 +439,24 @@ async def test_approved_synthetic_recipient_and_abandoned_attempt_reconcile(
             # The first reconciliation occurs while Google's object read is stale.
             return {**remote, "messages": []}
         return remote
+
+    if language == "en":
+        async with factory() as db:
+            async with db.begin():
+                candidates = await observations.review_targets(
+                    db, merchant.id, select(Customer.id).where(Customer.id == person.id)
+                )
+            assert len(candidates) == 1
+            assert await observations.refresh_saved(
+                db, redis, SimpleNamespace(request=request), merchant.id, candidates
+            )
+            assert not await observations.refresh_saved(
+                db, redis, SimpleNamespace(request=request), merchant.id, candidates
+            )
+            async with db.begin():
+                assert (await db.get(GoogleObject, obj.id)).has_users is True
+        assert [method for method, _ in calls] == ["GET"]
+        calls.clear()
 
     await worker.process(
         original, SimpleNamespace(request=request), redis, asyncio.Semaphore(1)
@@ -458,15 +483,17 @@ async def test_approved_synthetic_recipient_and_abandoned_attempt_reconcile(
         assert (await db.get(Campaign, campaign.id)).status == CampaignStatus.COMPLETED
     assert [method for method, _ in calls] == ["GET", "POST", "GET", "GET"]
     assert remote["messages"][0]["messageType"] == "TEXT_AND_NOTIFY"
+    [notification] = remote["messages"]
+    label = "عرض التفاصيل" if language == "ar" else "View offer"
     assert (
-        '<a href="https://pass.example.test/offer?a=1&amp;b=2">View offer</a>'
-        in remote["messages"][0]["body"]
+        f'<a href="https://pass.example.test/offer?a=1&amp;b=2">{label}</a>'
+        in notification["body"]
     )
-    assert remote["messages"][0]["localizedHeader"]["translatedValues"] == [
-        {"language": "ar", "value": "عرض"}
-    ]
-    [arabic] = remote["messages"][0]["localizedBody"]["translatedValues"]
-    assert arabic["language"] == "ar" and arabic["value"].startswith("عرض &lt;خاص&gt;")
+    assert notification["header"] == ("عرض" if language == "ar" else "Offer")
+    assert notification["body"].startswith(
+        "عرض &lt;خاص&gt;" if language == "ar" else "Synthetic message"
+    )
+    assert "localizedHeader" not in notification and "localizedBody" not in notification
 
 
 async def test_scheduled_campaign_checks_real_enrollment_consent_again_after_claim(
@@ -1046,6 +1073,8 @@ async def test_automatic_birthday_is_durable_consent_scoped_and_deduplicated(
         "enabled": True,
         "days_before": 1,
         "local_time": "00:00",
+        "title_ar": "هدية عيد الميلاد",
+        "title_en": "A birthday gift",
         "message_ar": "عيد ميلاد سعيد",
         "message_en": "Happy birthday from the club",
     }
@@ -1072,7 +1101,11 @@ async def test_automatic_birthday_is_durable_consent_scoped_and_deduplicated(
                     language="ar",
                 )
             )
-        assert (await staff.put(path, json=draft)).is_success
+        saved = await staff.put(path, json=draft)
+        assert saved.is_success
+        assert saved.json()["last_execution"] is None
+        initial_run = datetime.fromisoformat(saved.json()["next_run_at"])
+        assert initial_run.astimezone(BUSINESS_ZONE).strftime("%H:%M") == "00:00"
         assert (await staff.get(path)).json()["days_before"] == 1
         monkeypatch.setattr(settings, "GOOGLE_WALLET_ENABLED", True)
         monkeypatch.setattr(settings, "GOOGLE_PROMOTIONAL_DELIVERY_ENABLED", True)
@@ -1097,7 +1130,13 @@ async def test_automatic_birthday_is_durable_consent_scoped_and_deduplicated(
             ).one()
             assert recipient.customer_id == consented
             assert recipient.birthday_occurrence == due
+            assert greeting.title == draft["title_en"]
+            assert greeting.title_ar == draft["title_ar"]
             assert greeting.delivery_provider == "BOTH"
+        schedule = (await staff.get(path)).json()
+        next_run = datetime.fromisoformat(schedule["next_run_at"])
+        assert next_run.astimezone(BUSINESS_ZONE).date() == due
+        assert schedule["last_execution"]["id"] == str(greeting.id)
         assert (
             await staff.put(
                 path, json={**draft, "message_en": "Updated for future birthdays"}
@@ -1106,7 +1145,17 @@ async def test_automatic_birthday_is_durable_consent_scoped_and_deduplicated(
         assert await enqueue()
         async with factory.begin() as db:
             assert await db.scalar(select(func.count()).select_from(Campaign)) == 1
-        assert (await staff.put(path, json={**draft, "enabled": False})).is_success
+            async with db.begin_nested() as savepoint:
+                assert await worker.start_due(db)
+                snapshot = await db.scalar(
+                    select(CampaignRecipient.notification_language).where(
+                        CampaignRecipient.campaign_id == greeting.id
+                    )
+                )
+                assert snapshot == "ar"
+                await savepoint.rollback()
+        paused = await staff.put(path, json={**draft, "enabled": False})
+        assert paused.is_success and paused.json()["next_run_at"] is None
         async with factory.begin() as db:
             assert await worker.start_due(db)
             result = await db.get(Campaign, greeting.id)

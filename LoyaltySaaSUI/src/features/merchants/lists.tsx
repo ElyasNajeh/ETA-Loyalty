@@ -6,6 +6,7 @@ import { Link, useParams } from 'react-router'
 import { DataTable, type DataColumn } from '@/components/shared/data-table'
 import {
   ActiveFilters,
+  AdvancedFilters,
   FilterBar,
   ListSelect,
   SearchInput,
@@ -74,14 +75,6 @@ function ListFilters({
           label={t('manage.search')}
           onChange={(value) => list.setCriterion('search', value)}
         />
-        {businessType !== undefined && (
-          <SearchInput
-            value={businessType}
-            limit={120}
-            label={t('manage.businessType')}
-            onChange={(value) => list.setCriterion('business_type', value)}
-          />
-        )}
         <ListSelect
           value={list.active === undefined ? '' : String(list.active)}
           label={t('manage.statusLabel')}
@@ -107,6 +100,19 @@ function ListFilters({
           ]}
           onChange={(value) => list.setCriterion('sort_direction', value)}
         />
+        {businessType !== undefined && (
+          <AdvancedFilters
+            fields={[
+              {
+                name: 'business_type',
+                label: t('manage.businessType'),
+                value: businessType,
+                limit: 120,
+              },
+            ]}
+            apply={list.setCriteria}
+          />
+        )}
       </FilterBar>
       <ActiveFilters
         filters={filters}

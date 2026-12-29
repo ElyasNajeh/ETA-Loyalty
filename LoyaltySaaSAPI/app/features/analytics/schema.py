@@ -209,6 +209,8 @@ class MerchantDashboardTransaction(BaseModel):
     points_delta: ExactInteger
     program_type: ProgramType = ProgramType.POINTS
     created_at: datetime
+    purchase_amount: Decimal | None = None
+    currency: str | None = None
 
 
 class MerchantDashboardBranch(BaseModel):
@@ -234,6 +236,7 @@ class MerchantDashboard(BaseModel):
     charts: list[Series]
     recent_transactions: list[MerchantDashboardTransaction]
     alerts: list[MerchantDashboardBranch]
+    purchases: list[Purchases] = Field(default_factory=list)
 
 
 class DashboardFilters(DateFilters):

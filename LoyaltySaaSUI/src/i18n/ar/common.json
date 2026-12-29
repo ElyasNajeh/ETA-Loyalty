@@ -85,7 +85,9 @@
     "retry_two": "أعد المحاولة بعد ثانيتين.",
     "retry_few": "أعد المحاولة بعد {{count, number}} ثوانٍ.",
     "retry_many": "أعد المحاولة بعد {{count, number}} ثانية.",
-    "retry_other": "أعد المحاولة بعد {{count, number}} ثانية."
+    "retry_other": "أعد المحاولة بعد {{count, number}} ثانية.",
+    "advancedFilters": "فلاتر متقدمة",
+    "applyFilters": "تطبيق الفلاتر"
   },
   "validation": {
     "email": "أدخل عنوان بريد إلكتروني صالحًا.",
@@ -152,7 +154,12 @@
     "brandingUnavailable": "تفاصيل مساحة العمل غير متاحة",
     "settings": "الإعدادات",
     "wallet": "إدارة المحافظ",
-    "marketing": "إدارة التسويق"
+    "marketing": "إدارة التسويق",
+    "groupOverview": "نظرة عامة",
+    "groupManagement": "إدارة المتجر",
+    "groupLoyalty": "الولاء والعمليات",
+    "groupEngagement": "المحفظة والتسويق",
+    "groupAdministration": "الإدارة"
   },
   "monitor": {
     "stampProgress": "الأختام المجمّعة {{balance}} · المكافأة عند {{goal}}",
@@ -253,7 +260,6 @@
     "radius": "النطاق المطلوب (متر)",
     "hours": "ساعات عمل الفرع",
     "open": "مفتوح",
-    "closed": "مغلق",
     "dailyLimit": "الحملات المتبقية اليوم: {{remaining}} من {{limit}}",
     "promotionsDisabled": "إرسال العروض الترويجية عبر محفظة Google معطّل.",
     "messagingBlocked": "تتطلب الرسائل الترويجية إذنًا موثقًا. قبول مزود الخدمة لا يؤكد وصول الرسالة.",
@@ -286,7 +292,11 @@
     "fullName": "الاسم الكامل",
     "phone": "رقم الهاتف",
     "birthDateHelp": "أدخل اليوم والشهر والسنة. يمكنك ترك هذا الحقل فارغاً.",
-    "birthPart": { "day": "اليوم", "month": "الشهر", "year": "السنة" },
+    "birthPart": {
+      "day": "اليوم",
+      "month": "الشهر",
+      "year": "السنة"
+    },
     "birthDate": "تاريخ الميلاد (اختياري)",
     "birthDateInvalid": "أدخل تاريخ ميلاد صالحًا لا يتجاوز تاريخ اليوم.",
     "phoneFormat": "أدخل رقم هاتف فلسطينيًا أو أضف رمز الاتصال الدولي.",

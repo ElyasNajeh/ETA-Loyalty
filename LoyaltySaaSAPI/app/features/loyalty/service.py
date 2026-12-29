@@ -281,7 +281,7 @@ def _earning_preview(
         calculated_points=points,
         balance_after=balance_after,
         purchase_amount=data.purchase_amount,
-        purchase_quantity=quantity,
+        purchase_quantity=quantity or None,
         products=products,
         currency=settings.currency,
         settings_version=settings.version,
@@ -531,9 +531,10 @@ async def earn(
                 {branch_id: calculated.calculated_points},
                 balances,
             )
-            await reward_alerts.enqueue(
-                db, result, settings, balances.get(branch_id, 0)
-            )
+            if calculated.calculated_points:
+                await reward_alerts.enqueue(
+                    db, result, settings, balances.get(branch_id, 0)
+                )
             return result
     except IntegrityError as exc:
         translate_conflict(exc)

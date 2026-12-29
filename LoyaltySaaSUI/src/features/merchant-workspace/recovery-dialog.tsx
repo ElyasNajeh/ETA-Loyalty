@@ -8,7 +8,7 @@ import { useIdentity } from '@/features/auth/context'
 import { normalizeApiError, type ApiError } from '@/lib/api/errors'
 import { formatDate } from '@/lib/format'
 import { useSubmissionLock } from '@/lib/forms'
-import { WorkspaceDialog } from './workspace-dialog'
+import { WorkspaceDialog } from '@/components/shared/workspace-dialog'
 import { branchOperational, useBranchSubscription, useOwnerApi, type Schema } from './api'
 import { staffCan } from './staff-access'
 

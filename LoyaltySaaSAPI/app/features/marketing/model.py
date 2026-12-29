@@ -192,6 +192,10 @@ class CampaignRecipient(Base):
         ),
         CheckConstraint("attempt_count >= 0", name="ck_marketing_recipient_attempts"),
         CheckConstraint(
+            "notification_language IN ('ar', 'en')",
+            name="ck_marketing_recipient_language",
+        ),
+        CheckConstraint(
             "coalesce(google_status = 'ACCEPTED', false) = (accepted_at IS NOT NULL)",
             name="ck_marketing_recipient_acceptance",
         ),
@@ -235,6 +239,7 @@ class CampaignRecipient(Base):
     )
     apple_pass_tag: Mapped[int | None] = mapped_column(BigInteger)
     apple_skip_reason: Mapped[str | None] = mapped_column(String(64))
+    notification_language: Mapped[str | None] = mapped_column(String(2))
     apple_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     attempt_count: Mapped[int] = mapped_column(server_default=text("0"))
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -272,6 +277,8 @@ class BirthdaySchedule(Base):
     enabled: Mapped[bool]
     days_before: Mapped[int]
     local_time: Mapped[time] = mapped_column(Time)
+    title_ar: Mapped[str | None] = mapped_column(String(80))
+    title_en: Mapped[str | None] = mapped_column(String(80))
     message_ar: Mapped[str] = mapped_column(Text)
     message_en: Mapped[str] = mapped_column(Text)
     delivery_provider: Mapped[DeliveryProvider] = mapped_column(

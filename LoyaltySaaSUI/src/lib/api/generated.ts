@@ -3345,6 +3345,31 @@ export interface components {
             /** Total Customers */
             total_customers: number;
         };
+        /** BirthdayScheduleView */
+        BirthdayScheduleView: {
+            /** Days Before */
+            days_before: number;
+            /** @default GOOGLE */
+            delivery_provider: components["schemas"]["DeliveryProvider"];
+            /** Enabled */
+            enabled: boolean;
+            last_execution?: components["schemas"]["CampaignView"] | null;
+            /**
+             * Local Time
+             * Format: time
+             */
+            local_time: string;
+            /** Message Ar */
+            message_ar: string;
+            /** Message En */
+            message_en: string;
+            /** Next Run At */
+            next_run_at: string | null;
+            /** Title Ar */
+            title_ar?: string | null;
+            /** Title En */
+            title_en?: string | null;
+        };
         /** BirthdaySettings */
         BirthdaySettings: {
             /** Days Before */
@@ -3362,6 +3387,10 @@ export interface components {
             message_ar: string;
             /** Message En */
             message_en: string;
+            /** Title Ar */
+            title_ar?: string | null;
+            /** Title En */
+            title_en?: string | null;
         };
         /** Body_put_logo_api_v1_merchants__merchant_id__logo_put */
         Body_put_logo_api_v1_merchants__merchant_id__logo_put: {
@@ -5524,6 +5553,8 @@ export interface components {
             period: components["schemas"]["Period"];
             /** @default POINTS */
             program_type: components["schemas"]["ProgramType"];
+            /** Purchases */
+            purchases?: components["schemas"]["Purchases"][];
             /** Recent Transactions */
             recent_transactions: components["schemas"]["MerchantDashboardTransaction"][];
             /** Redeemed Points */
@@ -5567,6 +5598,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Currency */
+            currency?: string | null;
             /** Customer Name */
             customer_name: string;
             /**
@@ -5578,6 +5611,8 @@ export interface components {
             points_delta: number | string;
             /** @default POINTS */
             program_type: components["schemas"]["ProgramType"];
+            /** Purchase Amount */
+            purchase_amount?: string | null;
             transaction_type: components["schemas"]["TransactionType"];
         };
         /** MerchantGoogleJob */
@@ -5898,6 +5933,8 @@ export interface components {
              * @enum {string}
              */
             provider: "APPLE" | "GOOGLE";
+            /** Reason */
+            reason?: string | null;
             status: components["schemas"]["RecipientStatus"];
             /** Title */
             title: string;
@@ -7844,10 +7881,36 @@ export interface components {
         };
         /** StampStyle */
         StampStyle: {
+            /** Background Color */
+            background_color?: string | null;
+            /** Border Color */
+            border_color?: string | null;
             /** Earned Color */
             earned_color: string;
+            /**
+             * Icon Size Percent
+             * @default 65
+             */
+            icon_size_percent: number;
             /** Icons */
             icons: ("coffee" | "croissant" | "burger" | "pizza" | "iceCream" | "cake" | "shoppingBag" | "shirt" | "gift" | "scissors" | "car" | "star" | "heart" | "stamp")[];
+            /**
+             * Layout
+             * @default balanced
+             * @enum {string}
+             */
+            layout: "balanced" | "two_rows";
+            /**
+             * Shape
+             * @default circle
+             * @enum {string}
+             */
+            shape: "circle" | "rounded_square";
+            /**
+             * Spacing Percent
+             * @default 20
+             */
+            spacing_percent: number;
             /** Unearned Color */
             unearned_color: string;
             /**
@@ -16776,7 +16839,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BirthdaySettings"] | null;
+                    "application/json": components["schemas"]["BirthdayScheduleView"] | null;
                 };
             };
             /** @description Unauthorized */
@@ -16827,7 +16890,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BirthdaySettings"];
+                    "application/json": components["schemas"]["BirthdayScheduleView"];
                 };
             };
             /** @description Unauthorized */

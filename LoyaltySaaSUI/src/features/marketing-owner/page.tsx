@@ -26,8 +26,8 @@ import {
   useMarketingReport,
   type Campaign,
 } from './api'
-import { BirthdaySettings } from './birthday'
-import { MarketingMetrics, ProviderPolicy } from './summary'
+import { BirthdayRecurring, BirthdaySettings } from './birthday'
+import { MarketingMetrics, NotificationSettings, ProviderPolicy } from './summary'
 
 const tabs = ['overview', 'campaigns', 'notifications', 'birthday'] as const
 const sorts = ['created_at', 'scheduled_at', 'title'] as const
@@ -201,6 +201,7 @@ function Campaigns() {
   ]
   return (
     <section className="workspace-panel grid min-w-0 gap-3">
+      <BirthdayRecurring />
       <div className="flex flex-wrap items-end gap-3">
         <SearchInput
           value={controls.search}
@@ -334,7 +335,18 @@ export function Notifications({ campaignId }: { campaignId?: string }) {
     {
       accessorKey: 'status',
       header: t('marketingOwner.statusLabel'),
-      cell: ({ row }) => t(`marketingOwner.delivery.${row.original.status}`),
+      cell: ({ row }) => (
+        <div>
+          {t(`marketingOwner.delivery.${row.original.status}`)}
+          {row.original.reason && (
+            <p className="text-xs text-muted-foreground">
+              {t(`marketingOwner.reason.${row.original.reason}`, {
+                defaultValue: t('marketingOwner.reasonUnavailable'),
+              })}
+            </p>
+          )}
+        </div>
+      ),
     },
     {
       accessorKey: 'attempt_count',
@@ -352,7 +364,7 @@ export function Notifications({ campaignId }: { campaignId?: string }) {
       {!campaignId && (
         <>
           <QuerySection query={report}>{(data) => <MarketingMetrics data={data} />}</QuerySection>
-          <ProviderPolicy />
+          <NotificationSettings />
           <Button variant="outline" asChild className="justify-self-start">
             <Link to={branch.link('/merchant/card')}>{t('marketingOwner.viewWalletUpdates')}</Link>
           </Button>

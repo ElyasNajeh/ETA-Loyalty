@@ -168,6 +168,8 @@ async def dashboard(
                 ledger.c.transaction_type,
                 ledger.c.points_delta,
                 ledger.c.program_type,
+                ledger.c.purchase_amount,
+                ledger.c.currency,
                 ledger.c.created_at,
             )
             .select_from(ledger)
@@ -233,6 +235,7 @@ async def dashboard(
         earned_points=int(earned),
         redeemed_points=int(redeemed),
         total_transactions=transaction_count,
+        purchases=await m.purchase_totals(db, scope, period),
         active_branches=active_branches or 0,
         charts=[
             chart

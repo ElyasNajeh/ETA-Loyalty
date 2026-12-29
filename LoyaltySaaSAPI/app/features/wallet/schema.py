@@ -102,6 +102,12 @@ class StampStyle(BaseModel):
     earned_color: Color
     unearned_color: Color
     visible_positions: Annotated[int, Field(strict=True, ge=1, le=12)] = 10
+    shape: Literal["circle", "rounded_square"] = "circle"
+    layout: Literal["balanced", "two_rows"] = "balanced"
+    background_color: Color | None = None
+    border_color: Color | None = None
+    spacing_percent: Annotated[int, Field(strict=True, ge=10, le=30)] = 20
+    icon_size_percent: Annotated[int, Field(strict=True, ge=45, le=85)] = 65
 
 
 class NotificationTitle(BaseModel):

@@ -11,7 +11,7 @@ import { Panel, StatGrid } from '@/features/dashboard/sections'
 import { QuerySection } from '@/features/subscriptions/list-ui'
 import type { WorkspaceBranding } from '@/features/workspace/branding'
 import type { ApiError } from '@/lib/api/errors'
-import { formatDate, formatInteger } from '@/lib/format'
+import { formatCurrency, formatDate, formatInteger } from '@/lib/format'
 import { branchName, branchOperational, useOwnerApi, useOwnerBranch, type Schema } from './api'
 import { CoverageStatus, InvalidBranch } from './presentation'
 import { transactionLabel } from './loyalty-input'
@@ -125,6 +125,11 @@ function Overview({ data, branchId }: { data: Dashboard; branchId?: string }) {
               value: formatInteger(data.active_branches, language),
               icon: Store,
             },
+            ...(data.purchases ?? []).map(({ currency, total }) => ({
+              label: `${t('owner.transactionPurchase')} · ${currency}`,
+              value: formatCurrency(String(total.current), currency, language),
+              icon: ReceiptText,
+            })),
           ]}
         />
         <p className="text-xs text-muted-foreground">
@@ -185,14 +190,21 @@ function Overview({ data, branchId }: { data: Dashboard; branchId?: string }) {
                 className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
               >
                 <bdi className="wrap-anywhere font-semibold">{row.customer_name}</bdi>
-                <bdi className="text-end font-semibold tabular-nums sm:col-start-3">
-                  {formatInteger(row.points_delta, language)}{' '}
-                  {t(`owner.unit.${row.program_type ?? 'POINTS'}`)}
-                </bdi>
+                <div className="grid min-w-0 text-end font-semibold tabular-nums sm:col-start-3">
+                  <bdi>
+                    {formatInteger(row.points_delta, language)}{' '}
+                    {t(`owner.unit.${row.program_type ?? 'POINTS'}`)}
+                  </bdi>
+                  {row.purchase_amount != null && row.currency && (
+                    <bdi className="text-xs text-muted-foreground">
+                      {formatCurrency(row.purchase_amount, row.currency, language)}
+                    </bdi>
+                  )}
+                </div>
                 <bdi className="wrap-anywhere text-muted-foreground sm:row-start-1 sm:col-start-2">
                   {branchName(row, language)}
                 </bdi>
-                <span>{t(transactionLabel(row.transaction_type, row.program_type))}</span>
+                <span>{t(transactionLabel(row.transaction_type, row.program_type, row))}</span>
                 <time className="text-muted-foreground" dateTime={row.created_at}>
                   {formatDate(row.created_at, language, true)}
                 </time>

@@ -126,25 +126,19 @@ function Editor({
   const [logo, setLogo] = useState<Selection>(unchanged)
   const [strip, setStrip] = useState<Selection>(unchanged)
   const [stamp, setStamp] = useState<Selection>(unchanged)
-  const [stampStyle, setStampStyle] = useState<Schema['StampStyle']>(
-    design.stamp_style ?? {
-      icons: ['stamp'],
-      earned_color: '#1E3A5F',
-      unearned_color: '#64748B',
-      visible_positions: 10,
-    },
-  )
-  const initialStyle = design.stamp_style ?? {
+  const initialStyle: Schema['StampStyle'] = design.stamp_style ?? {
     icons: ['stamp'],
     earned_color: '#1E3A5F',
     unearned_color: '#64748B',
+    visible_positions: 10,
+    shape: 'circle',
+    layout: 'balanced',
+    spacing_percent: 20,
+    icon_size_percent: 65,
   }
+  const [stampStyle, setStampStyle] = useState(initialStyle)
   const stampPositions = stampStyle.visible_positions ?? 10
-  const stampDirty =
-    stampStyle.icons.join() !== initialStyle.icons.join() ||
-    stampStyle.earned_color !== initialStyle.earned_color ||
-    stampStyle.unearned_color !== initialStyle.unearned_color ||
-    stampPositions !== (design.stamp_style?.visible_positions ?? 10)
+  const stampDirty = JSON.stringify(stampStyle) !== JSON.stringify(initialStyle)
   const branding = useOutletContext<WorkspaceBranding>()
   const inherited = useQuery<Schema['DesignResponse'], ApiError>({
     queryKey: [...api.key, 'card-design', 'merchant-default'],
@@ -367,6 +361,99 @@ function Editor({
                 value={stampStyle.unearned_color}
                 onChange={(value) => setStampStyle({ ...stampStyle, unearned_color: value })}
               />
+              <details className="rounded-md border border-border p-3">
+                <summary className="cursor-pointer font-medium">{t('owner.stampAdvanced')}</summary>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <label className="grid gap-1 text-sm">
+                    {t('owner.stampShape')}
+                    <select
+                      className="auth-input"
+                      value={stampStyle.shape ?? 'circle'}
+                      onChange={({ currentTarget }) =>
+                        setStampStyle({
+                          ...stampStyle,
+                          shape:
+                            currentTarget.value === 'rounded_square' ? 'rounded_square' : 'circle',
+                        })
+                      }
+                    >
+                      <option value="circle">{t('owner.stampCircle')}</option>
+                      <option value="rounded_square">{t('owner.stampRoundedSquare')}</option>
+                    </select>
+                  </label>
+                  <label className="grid gap-1 text-sm">
+                    {t('owner.stampLayout')}
+                    <select
+                      className="auth-input"
+                      value={stampStyle.layout ?? 'balanced'}
+                      onChange={({ currentTarget }) =>
+                        setStampStyle({
+                          ...stampStyle,
+                          layout: currentTarget.value === 'two_rows' ? 'two_rows' : 'balanced',
+                        })
+                      }
+                    >
+                      <option value="balanced">{t('owner.stampBalanced')}</option>
+                      <option value="two_rows">{t('owner.stampTwoRows')}</option>
+                    </select>
+                  </label>
+                  {(['background_color', 'border_color'] as const).map((field) => (
+                    <div key={field} className="grid gap-2">
+                      <ColorPicker
+                        label={t(
+                          field === 'background_color'
+                            ? 'owner.stampBackground'
+                            : 'owner.stampBorder',
+                        )}
+                        value={
+                          stampStyle[field] ??
+                          (field === 'background_color' ? background : stampStyle.earned_color)
+                        }
+                        onChange={(value) => setStampStyle({ ...stampStyle, [field]: value })}
+                      />
+                      {stampStyle[field] && (
+                        <Button
+                          variant="ghost"
+                          onClick={() => setStampStyle({ ...stampStyle, [field]: null })}
+                        >
+                          {t('owner.stampResetColor')}
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                  {(
+                    [
+                      {
+                        field: 'spacing_percent',
+                        min: 10,
+                        max: 30,
+                        initial: 20,
+                        label: 'owner.stampSpacing',
+                      },
+                      {
+                        field: 'icon_size_percent',
+                        min: 45,
+                        max: 85,
+                        initial: 65,
+                        label: 'owner.stampIconSize',
+                      },
+                    ] as const
+                  ).map(({ field, min, max, initial, label }) => (
+                    <label key={field} className="grid gap-1 text-sm">
+                      {t(label)} · {formatInteger(stampStyle[field] ?? initial, api.language)}%
+                      <input
+                        type="range"
+                        min={min}
+                        max={max}
+                        value={stampStyle[field] ?? initial}
+                        onChange={({ currentTarget }) =>
+                          setStampStyle({ ...stampStyle, [field]: currentTarget.valueAsNumber })
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+              </details>
               <CardAsset
                 kind="stamp"
                 selection={stamp}

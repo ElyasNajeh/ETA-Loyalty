@@ -7,27 +7,19 @@ export function MessagePreview({
   merchant,
   title,
   message,
-  appleBalance = false,
   delivery = 'GOOGLE',
 }: {
   merchant: string
   title: string
   message: string
-  appleBalance?: boolean
   delivery?: Schema['DeliveryProvider']
 }) {
   const { t } = useTranslation()
-  const apple = !appleBalance && delivery !== 'GOOGLE'
+  const apple = delivery !== 'GOOGLE'
   return (
     <figure className="grid min-w-0 gap-3 rounded-xl border border-border bg-muted/40 p-4">
       <figcaption className="text-sm font-semibold">
-        {t(
-          appleBalance
-            ? 'marketingOwner.applePreview'
-            : apple
-              ? 'marketingOwner.offerPreview'
-              : 'marketingOwner.preview',
-        )}
+        {t(apple ? 'marketingOwner.offerPreview' : 'marketingOwner.preview')}
       </figcaption>
       <div className="grid min-w-0 gap-2 rounded-lg border border-border bg-surface p-3">
         <p className="flex items-center gap-2 text-sm font-semibold">
@@ -35,12 +27,12 @@ export function MessagePreview({
           <bdi>{merchant}</bdi>
         </p>
         {title && (
-          <strong dir="auto" className="wrap-anywhere">
+          <strong dir="auto" className="text-start wrap-anywhere">
             {title}
           </strong>
         )}
         {message && (
-          <p dir="auto" className="text-sm whitespace-pre-wrap wrap-anywhere">
+          <p dir="auto" className="text-start text-sm whitespace-pre-wrap wrap-anywhere">
             {message}
           </p>
         )}

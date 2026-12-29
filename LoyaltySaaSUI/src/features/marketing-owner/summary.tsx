@@ -1,9 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useOutletContext } from 'react-router'
-import type { WorkspaceBranding } from '@/features/workspace/branding'
-import { MessagePreview } from './preview'
 import { useOwnerApi, type Schema } from '@/features/merchant-workspace/api'
 import { LoadingButton } from '@/components/shared/loading-button'
 import { UnsavedChanges } from '@/components/shared/unsaved-changes'
@@ -35,43 +32,35 @@ export function MarketingMetrics({ data }: { data: Schema['MarketingOverview'] }
 export function ProviderPolicy() {
   const { t } = useTranslation()
   const policy = useMarketingPolicy()
-  const branding = useOutletContext<WorkspaceBranding>()
   return (
     <QuerySection query={policy}>
-      {(data) => (
-        <section className="workspace-panel grid gap-2 text-sm">
-          <h2 className="font-semibold">{t('marketingOwner.capabilities')}</h2>
-          <p>
+      {(data) =>
+        !data.marketing_enabled || (data.apple_delivery_blocker && data.google_delivery_blocker) ? (
+          <p role="status" className="text-sm text-muted-foreground">
             {t(
-              data.google_delivery_blocker || !data.marketing_enabled
+              data.marketing_enabled
                 ? 'marketingOwner.deliveryBlocked'
-                : 'marketingOwner.googleDelivery',
+                : 'marketingOwner.marketingDisabled',
             )}
           </p>
-          <p>{t('marketingOwner.appleUpdate')}</p>
-          <p>
-            {t('marketingOwner.balanceSettings', {
-              apple: t(data.apple_balance_notifications ? 'owner.enabled' : 'owner.disabled'),
-              google: t(data.google_balance_notifications ? 'owner.enabled' : 'owner.disabled'),
-            })}
-          </p>
-          {data.apple_balance_notifications && (
-            <MessagePreview
-              appleBalance
-              merchant={branding.merchantName ?? t('workspace.merchant')}
-              title=""
-              message={t(
-                branding.programType === 'STAMPS'
-                  ? 'marketingOwner.appleStampPreviewMessage'
-                  : 'marketingOwner.applePreviewMessage',
-              )}
-            />
-          )}
-          <p className="text-muted-foreground">{t('marketingOwner.deviceLimitations')}</p>
-          <RewardAlerts enabled={data.reward_alerts_enabled ?? false} />
-        </section>
-      )}
+        ) : null
+      }
     </QuerySection>
+  )
+}
+
+export function NotificationSettings() {
+  const { t } = useTranslation()
+  const policy = useMarketingPolicy()
+  return (
+    <details className="workspace-panel">
+      <summary className="cursor-pointer font-semibold">
+        {t('marketingOwner.notificationSettings')}
+      </summary>
+      <QuerySection query={policy}>
+        {(data) => <RewardAlerts enabled={data.reward_alerts_enabled ?? false} />}
+      </QuerySection>
+    </details>
   )
 }
 

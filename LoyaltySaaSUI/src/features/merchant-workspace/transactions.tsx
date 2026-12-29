@@ -4,9 +4,15 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import type { DataColumn } from '@/components/shared/data-table'
-import { ListSelect, SearchInput } from '@/components/shared/list-controls'
+import {
+  ActiveFilters,
+  AdvancedFilters,
+  FilterBar,
+  ListSelect,
+  SearchInput,
+} from '@/components/shared/list-controls'
 import { Button } from '@/components/ui/button'
-import { WorkspaceDialog } from './workspace-dialog'
+import { WorkspaceDialog } from '@/components/shared/workspace-dialog'
 import { StatGrid } from '@/features/dashboard/sections'
 import { BillingTable, DateFilter } from '@/features/subscriptions/list-ui'
 import { choice, queryPage, readDates } from '@/features/subscriptions/list-state'
@@ -46,6 +52,21 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
   const unit = choice(state.params, 'unit', units)
   const customer = (state.params.get('customer') ?? '').trim().slice(0, 255)
   const actor = (state.params.get('actor') ?? '').trim().slice(0, 255)
+  const advanced = [
+    ...(!api.employee && !customerId
+      ? [{ name: 'customer', label: t('owner.customerNameSearch'), value: customer }]
+      : []),
+    ...(!api.employee ? [{ name: 'actor', label: t('owner.actorSearch'), value: actor }] : []),
+    {
+      name: 'unit',
+      label: t('owner.filterUnit'),
+      value: unit ?? '',
+      options: [
+        ['', t('owner.allTypes')],
+        ...units.map((item): [string, string] => [item, t(`owner.unit.${item}`)]),
+      ] as [string, string][],
+    },
+  ]
   const invalidReference = !!state.search && !/^[a-f0-9-]{1,36}$/i.test(state.search)
   const params = {
     ...queryPage(state),
@@ -94,7 +115,7 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
       accessorKey: 'transaction_type',
       header: t('owner.transactionType'),
       cell: ({ row }) =>
-        t(transactionLabel(row.original.transaction_type, row.original.program_type)),
+        t(transactionLabel(row.original.transaction_type, row.original.program_type, row.original)),
     },
     {
       accessorKey: 'points_delta',
@@ -201,26 +222,12 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
           {t('owner.summaryUnit', { unit: t(`owner.unit.${summary.program_type ?? 'POINTS'}`) })}
         </p>
       )}
-      <div className="grid min-w-0 items-end gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <FilterBar>
         <SearchInput
           label={t('owner.referenceSearch')}
           value={state.search}
           onChange={(value) => state.setCriterion('search', value, true)}
         />
-        {!api.employee && !customerId && (
-          <SearchInput
-            label={t('owner.customerNameSearch')}
-            value={customer}
-            onChange={(value) => state.setCriterion('customer', value, true)}
-          />
-        )}
-        {!api.employee && (
-          <SearchInput
-            label={t('owner.actorSearch')}
-            value={actor}
-            onChange={(value) => state.setCriterion('actor', value, true)}
-          />
-        )}
         <ListSelect
           label={t('owner.transactionType')}
           value={kind ?? ''}
@@ -232,15 +239,6 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
             ]),
           ]}
           onChange={(value) => state.setCriterion('type', value)}
-        />
-        <ListSelect
-          label={t('owner.filterUnit')}
-          value={unit ?? ''}
-          options={[
-            ['', t('owner.allTypes')],
-            ...units.map((item): [string, string] => [item, t(`owner.unit.${item}`)]),
-          ]}
-          onChange={(value) => state.setCriterion('unit', value)}
         />
         <ListSelect
           label={t('manage.sortBy')}
@@ -260,32 +258,53 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
           ]}
           onChange={(value) => state.setCriterion('sort_direction', value)}
         />
-      </div>
-      <div className="flex min-w-0 flex-wrap items-end gap-3">
         <DateFilter controls={state} />
-        <Button
-          variant="ghost"
-          onClick={() =>
-            state.setCriteria(
-              Object.fromEntries(
-                [
-                  'search',
-                  'actor',
-                  'customer',
-                  'type',
-                  'unit',
-                  'sort_by',
-                  'sort_direction',
-                  'date_from',
-                  'date_to',
-                ].map((name) => [name, '']),
-              ),
-            )
-          }
-        >
-          {t('owner.clearFilters')}
-        </Button>
-      </div>
+        <AdvancedFilters fields={advanced} apply={state.setCriteria} />
+      </FilterBar>
+      <ActiveFilters
+        filters={[
+          ...advanced
+            .filter(({ value }) => value)
+            .map(({ name, label, value }) => ({
+              id: name,
+              label: `${label} · ${name === 'unit' ? t(`owner.unit.${value}`) : value}`,
+              clear: () => state.setCriterion(name, ''),
+            })),
+          ...(kind
+            ? [
+                {
+                  id: 'type',
+                  label: t(transactionLabel(kind, unit ?? api.programType)),
+                  clear: () => state.setCriterion('type', ''),
+                },
+              ]
+            : []),
+          ...(state.search
+            ? [{ id: 'search', label: state.search, clear: () => state.setCriterion('search', '') }]
+            : []),
+        ]}
+        canReset={['date_from', 'date_to', 'sort_by', 'sort_direction', 'page_size'].some((key) =>
+          state.params.has(key),
+        )}
+        reset={() =>
+          state.setCriteria(
+            Object.fromEntries(
+              [
+                'search',
+                'actor',
+                'customer',
+                'type',
+                'unit',
+                'sort_by',
+                'sort_direction',
+                'date_from',
+                'date_to',
+                'page_size',
+              ].map((key) => [key, '']),
+            ),
+          )
+        }
+      />
       {invalidReference ? (
         <p role="alert">{t('owner.invalidReference')}</p>
       ) : (
@@ -311,7 +330,7 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
       {selected && (
         <WorkspaceDialog close={() => setSelected(undefined)} title={t('owner.details')}>
           <p className="mb-3">
-            {t(transactionLabel(selected.transaction_type, selected.program_type))}
+            {t(transactionLabel(selected.transaction_type, selected.program_type, selected))}
           </p>
           <dl className="grid gap-2 text-sm">
             <div>

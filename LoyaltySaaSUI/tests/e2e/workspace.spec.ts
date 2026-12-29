@@ -62,6 +62,12 @@ test('desktop navigation keeps its shell and branding query while settings route
     'page',
   )
   await expect(page.getByRole('main').getByText('Cedar Market')).toBeVisible()
+  const operations = nav.getByRole('button', { name: 'Loyalty and operations' })
+  await operations.click()
+  await expect(operations).toHaveAttribute('aria-expanded', 'false')
+  await expect(nav.getByRole('link', { name: 'Loyalty Program' })).toHaveCount(0)
+  await operations.click()
+  await expect(operations).toHaveAttribute('aria-expanded', 'true')
   await expect(page.locator('.workspace-mark img')).toHaveCount(0)
   await page
     .getByRole('banner')

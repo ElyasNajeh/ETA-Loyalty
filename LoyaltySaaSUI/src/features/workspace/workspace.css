@@ -90,6 +90,26 @@
   min-inline-size: 0;
   gap: 0.25rem;
 }
+.workspace-nav-group + .workspace-nav-group {
+  margin-block-start: 0.5rem;
+}
+.workspace-nav-group-toggle {
+  display: flex;
+  min-block-size: 2.25rem;
+  inline-size: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-inline: 0.7rem;
+  text-align: start;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+.workspace-nav-group-toggle:hover,
+.workspace-nav-group-toggle:focus-visible {
+  color: var(--foreground);
+}
 .workspace-nav-list .workspace-nav-list {
   margin-block: 0.25rem;
   margin-inline-start: 0.75rem;

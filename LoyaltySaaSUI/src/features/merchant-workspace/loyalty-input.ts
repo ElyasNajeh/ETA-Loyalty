@@ -7,7 +7,18 @@ export function amountUnits(value: string) {
   const [whole, fraction = ''] = value.split('.')
   return BigInt(`${whole}${fraction.padEnd(4, '0')}`)
 }
-export function transactionLabel(kind: string, unit?: 'POINTS' | 'STAMPS' | null) {
+export function transactionLabel(
+  kind: string,
+  unit?: 'POINTS' | 'STAMPS' | null,
+  purchase?: { points_delta: string | number; purchase_amount?: string | null },
+) {
+  if (
+    kind === 'EARN' &&
+    purchase?.purchase_amount &&
+    String(purchase.points_delta) === '0' &&
+    amountUnits(purchase.purchase_amount) > 0n
+  )
+    return 'owner.purchaseRecorded'
   if (unit === 'STAMPS' && kind === 'EARN') return 'owner.earnedStamps'
   if (unit === 'STAMPS' && kind === 'REDEEM') return 'owner.redeemedStamps'
   return `owner.transaction.${kind}`

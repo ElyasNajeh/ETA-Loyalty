@@ -782,6 +782,100 @@
         "title": "Behavior",
         "type": "object"
       },
+      "BirthdayScheduleView": {
+        "additionalProperties": false,
+        "properties": {
+          "days_before": {
+            "maximum": 366.0,
+            "minimum": 0.0,
+            "title": "Days Before",
+            "type": "integer"
+          },
+          "delivery_provider": {
+            "$ref": "#/components/schemas/DeliveryProvider",
+            "default": "GOOGLE"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "last_execution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "local_time": {
+            "format": "time",
+            "title": "Local Time",
+            "type": "string"
+          },
+          "message_ar": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Message Ar",
+            "type": "string"
+          },
+          "message_en": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Message En",
+            "type": "string"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "title_ar": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Ar"
+          },
+          "title_en": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title En"
+          }
+        },
+        "required": [
+          "enabled",
+          "days_before",
+          "local_time",
+          "message_ar",
+          "message_en",
+          "next_run_at"
+        ],
+        "title": "BirthdayScheduleView",
+        "type": "object"
+      },
       "BirthdaySettings": {
         "additionalProperties": false,
         "properties": {
@@ -815,6 +909,32 @@
             "minLength": 1,
             "title": "Message En",
             "type": "string"
+          },
+          "title_ar": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Ar"
+          },
+          "title_en": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title En"
           }
         },
         "required": [
@@ -7758,6 +7878,13 @@
             "$ref": "#/components/schemas/ProgramType",
             "default": "POINTS"
           },
+          "purchases": {
+            "items": {
+              "$ref": "#/components/schemas/Purchases"
+            },
+            "title": "Purchases",
+            "type": "array"
+          },
           "recent_transactions": {
             "items": {
               "$ref": "#/components/schemas/MerchantDashboardTransaction"
@@ -7910,6 +8037,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
           "customer_name": {
             "title": "Customer Name",
             "type": "string"
@@ -7933,6 +8071,17 @@
           "program_type": {
             "$ref": "#/components/schemas/ProgramType",
             "default": "POINTS"
+          },
+          "purchase_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchase Amount"
           },
           "transaction_type": {
             "$ref": "#/components/schemas/TransactionType"
@@ -8997,6 +9146,17 @@
             ],
             "title": "Provider",
             "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           },
           "status": {
             "$ref": "#/components/schemas/RecipientStatus"
@@ -14730,10 +14890,41 @@
       "StampStyle": {
         "additionalProperties": false,
         "properties": {
+          "background_color": {
+            "anyOf": [
+              {
+                "pattern": "^#[a-fA-F0-9]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background Color"
+          },
+          "border_color": {
+            "anyOf": [
+              {
+                "pattern": "^#[a-fA-F0-9]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Border Color"
+          },
           "earned_color": {
             "pattern": "^#[a-fA-F0-9]{6}$",
             "title": "Earned Color",
             "type": "string"
+          },
+          "icon_size_percent": {
+            "default": 65,
+            "maximum": 85.0,
+            "minimum": 45.0,
+            "title": "Icon Size Percent",
+            "type": "integer"
           },
           "icons": {
             "items": {
@@ -14759,6 +14950,31 @@
             "minItems": 1,
             "title": "Icons",
             "type": "array"
+          },
+          "layout": {
+            "default": "balanced",
+            "enum": [
+              "balanced",
+              "two_rows"
+            ],
+            "title": "Layout",
+            "type": "string"
+          },
+          "shape": {
+            "default": "circle",
+            "enum": [
+              "circle",
+              "rounded_square"
+            ],
+            "title": "Shape",
+            "type": "string"
+          },
+          "spacing_percent": {
+            "default": 20,
+            "maximum": 30.0,
+            "minimum": 10.0,
+            "title": "Spacing Percent",
+            "type": "integer"
           },
           "unearned_color": {
             "pattern": "^#[a-fA-F0-9]{6}$",
@@ -31669,7 +31885,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/BirthdaySettings"
+                      "$ref": "#/components/schemas/BirthdayScheduleView"
                     },
                     {
                       "type": "null"
@@ -31739,7 +31955,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BirthdaySettings"
+                  "$ref": "#/components/schemas/BirthdayScheduleView"
                 }
               }
             },

@@ -16,7 +16,7 @@ import { accountFields } from '@/features/auth/profile-schema'
 import { dateValue } from '@/features/dashboard/period'
 import { QuerySection } from '@/features/subscriptions/list-ui'
 import { ApiError, normalizeApiError } from '@/lib/api/errors'
-import { businessText, businessTimeZone, formatInteger } from '@/lib/format'
+import { businessText, businessTimeZone, formatCurrency, formatInteger } from '@/lib/format'
 import { mapFieldErrors, useSubmissionLock, useValidatedForm } from '@/lib/forms'
 import { useOwnerApi, type Schema } from './api'
 import {
@@ -404,6 +404,7 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
     settings.data !== undefined &&
     (settings.data.earning_mode === 'PURCHASE_BASED' ||
       amountUnits(settings.data.minimum_purchase_amount) > 0n)
+  const purchaseOnly = itemized && products.length === 0
   const validation = z.object({
     purchase_quantity: z
       .string()
@@ -414,20 +415,19 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
       .record(z.string(), z.string())
       .check(
         z.refine(
-          (value) =>
-            !itemized ||
-            (products.length > 0 && products.every(({ id }) => validRulePoints(value[id] ?? ''))),
+          (value) => !itemized || products.every(({ id }) => validRulePoints(value[id] ?? '')),
           'owner.validProductQuantities',
         ),
       ),
     manual_points: z
       .string()
       .check(z.refine((value) => !manual || validRulePoints(value), 'owner.validPoints')),
-    purchase_amount: z
-      .string()
-      .check(
-        z.refine((value) => !needsPurchase || validPurchaseAmount(value), 'owner.validAmount'),
-      ),
+    purchase_amount: z.string().check(
+      z.refine((value) => {
+        if (!value) return !needsPurchase && !purchaseOnly
+        return validPurchaseAmount(value) && (!purchaseOnly || amountUnits(value) > 0n)
+      }, 'owner.validAmount'),
+    ),
   })
   const form = useValidatedForm(validation, {
     manual_points: '',
@@ -440,6 +440,18 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
   if (preview)
     return (
       <div className="grid gap-2">
+        {preview.result.purchase_amount != null && (
+          <p>
+            {t('owner.transactionPurchase')}{' '}
+            <bdi>
+              {formatCurrency(
+                preview.result.purchase_amount,
+                preview.result.currency,
+                api.language,
+              )}
+            </bdi>
+          </p>
+        )}
         <p>
           {t(
             preview.result.program_type === 'STAMPS' ? 'owner.stampsToEarn' : 'owner.pointsToEarn',
@@ -510,7 +522,7 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
                     quantity: Number(values.items[id]),
                   })),
                 }),
-                ...(needsPurchase && { purchase_amount: values.purchase_amount }),
+                ...(values.purchase_amount && { purchase_amount: values.purchase_amount }),
               }
               try {
                 const result = await api.request<Schema['PreviewResponse']>(
@@ -555,6 +567,9 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
           )}
           {itemized && (
             <div className="grid gap-3">
+              <p className="text-sm text-muted-foreground">
+                {t('owner.purchaseWithoutStampsHelp')}
+              </p>
               <EntityPicker<Schema['ProductResponse']>
                 title={t('owner.searchProducts')}
                 scope={[...api.key, 'loyalty-products', 'earning', branchId]}
@@ -605,16 +620,14 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
               dir="ltr"
             />
           )}
-          {needsPurchase && (
-            <TextField
-              label={t('owner.purchaseAmount', { currency })}
-              field={form.register('purchase_amount')}
-              error={errors.purchase_amount?.message}
-              required
-              inputMode="decimal"
-              dir="ltr"
-            />
-          )}
+          <TextField
+            label={t('owner.purchaseAmount', { currency })}
+            field={form.register('purchase_amount')}
+            error={errors.purchase_amount?.message}
+            required={needsPurchase || purchaseOnly}
+            inputMode="decimal"
+            dir="ltr"
+          />
           <LoadingButton type="submit" pending={pending}>
             {t('owner.preview')}
           </LoadingButton>

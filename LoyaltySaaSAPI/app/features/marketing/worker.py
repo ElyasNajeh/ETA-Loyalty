@@ -205,10 +205,7 @@ def _reason(provider_enabled: bool, *, apple: bool = False):
             "GOOGLE_PROMOTIONS_DISABLED",
         ),
         (GoogleObject.id.is_(None), "GOOGLE_OBJECT_MISSING"),
-        (
-            or_(GoogleObject.has_users.is_not(True), GoogleObject.synced_tag.is_(None)),
-            "GOOGLE_PASS_NOT_REPORTED_SAVED",
-        ),
+        (GoogleObject.synced_tag.is_(None), "GOOGLE_OBJECT_SYNC_PENDING"),
         (
             GoogleClass.review_status.is_distinct_from("APPROVED"),
             "GOOGLE_CLASS_NOT_APPROVED",
@@ -360,6 +357,7 @@ async def _preflight(db: AsyncSession, claim: Claim):
                 Campaign.title_ar,
                 Campaign.message_ar,
                 Campaign.link,
+                CampaignRecipient.notification_language,
                 GoogleObject.id.label("target"),
                 GoogleObject.object_id,
                 GoogleClass.class_id,
@@ -412,11 +410,25 @@ async def _attempt(claim: Claim, client: GoogleWallet, redis: Redis) -> Outcome 
         raise LockError("Google resource is busy.")
     try:
 
-        async def allow_send() -> bool:
+        async def allow_send() -> bool | str:
             async with SessionLocal.begin() as db:
                 checked = await _preflight(db, claim)
                 if checked is None or checked.reason:
-                    return False
+                    return (
+                        checked.reason
+                        if checked is not None and checked.reason
+                        else False
+                    )
+                # The provider has just confirmed this exact active object is saved.
+                await db.execute(
+                    update(GoogleObject)
+                    .where(
+                        GoogleObject.id == row.target,
+                        GoogleObject.merchant_id == claim.merchant_id,
+                        GoogleObject.has_users.is_not(True),
+                    )
+                    .values(has_users=True)
+                )
                 since = func.statement_timestamp() - timedelta(hours=24)
                 previous = await db.scalar(
                     select(func.count())
@@ -436,7 +448,7 @@ async def _attempt(claim: Claim, client: GoogleWallet, redis: Redis) -> Outcome 
                     )
                 )
                 if previous >= 3:
-                    return False
+                    return "GOOGLE_NOTIFICATION_QUOTA"
                 marked = await db.scalar(
                     update(CampaignRecipient)
                     .where(*_owned(claim))
@@ -456,6 +468,7 @@ async def _attempt(claim: Claim, client: GoogleWallet, redis: Redis) -> Outcome 
             body=row.message,
             title_ar=row.title_ar,
             body_ar=row.message_ar,
+            language=row.notification_language,
             link=row.link,
             reconcile_only=claim.reconcile_only,
             allow_send=allow_send,

@@ -666,7 +666,7 @@ test('transaction reference, type and actor use server filtering and read-only d
   await user.click(dialog.getByRole('button', { name: 'Close' }))
   await user.type(screen.getByRole('searchbox', { name: 'Search transaction reference' }), '3a9e')
   await waitFor(() => expect(requests.at(-1)?.get('search')).toBe('3a9e'))
-  await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+  await user.click(screen.getByRole('button', { name: 'Reset filters' }))
   await waitFor(() => expect(requests.at(-1)?.has('actor_search')).toBe(false))
 })
 
@@ -844,7 +844,7 @@ test('a pasted invalid transaction reference cannot fetch unfiltered results', a
   const { user } = open('/merchant/transactions?search=https%3A%2F%2Fexample.test')
   expect(await screen.findByRole('alert')).toHaveTextContent(/Enter a complete reference/)
   expect(requests).toBe(0)
-  await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+  await user.click(screen.getByRole('button', { name: 'Reset filters' }))
   await waitFor(() => expect(requests).toBe(1))
   expect(await screen.findByText(/No records/)).toBeVisible()
 })
@@ -999,6 +999,41 @@ test('card design previews unsaved text, blocks a tab change, and writes only th
     expect.objectContaining({ card_title_en: 'East Card', background_color: '#1E3A5F' }),
   ])
   expect(title).toHaveValue('East Card')
+})
+
+test('stamp design saves the chosen icon and advanced artwork for the selected branch', async () => {
+  const { user } = open(`/merchant/card?branch=${east}`)
+  const endpoint = `${base}/my/branches/${east}/card-design`
+  const design = { ...phaseThreeDesign, program_type: 'STAMPS', stamp_threshold: 8 }
+  server.use(
+    http.get(endpoint, () => HttpResponse.json(design)),
+    http.put(endpoint, async ({ request }) => {
+      const data = JSON.parse(String((await request.formData()).get('data')))
+      expect(data.stamp_style).toMatchObject({
+        icons: ['coffee'],
+        visible_positions: 8,
+        layout: 'two_rows',
+        shape: 'rounded_square',
+        icon_size_percent: 75,
+      })
+      return HttpResponse.json({ ...design, ...data, customized: true })
+    }),
+  )
+  const positions = await screen.findByLabelText('Visible stamp positions')
+  await user.selectOptions(positions, '8')
+  const coffee = screen.getByRole('button', { name: 'Coffee' })
+  await user.click(coffee)
+  await user.click(screen.getByRole('button', { name: 'Stamp' }))
+  expect(coffee).toHaveAttribute('aria-pressed', 'true')
+  await user.click(screen.getByText('Advanced appearance'))
+  await user.selectOptions(screen.getByLabelText('Layout'), 'two_rows')
+  await user.selectOptions(screen.getByLabelText('Shape'), 'rounded_square')
+  fireEvent.change(screen.getByRole('slider', { name: /Icon size/ }), {
+    target: { value: '75' },
+  })
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByText(/Branch card design saved/)).toBeVisible()
+  expect(positions).toHaveValue('8')
 })
 
 test('Google retry confirmation uses the job branch and refreshes the authoritative status', async () => {
@@ -1532,7 +1567,7 @@ test('Loyalty Card proximity saves independent provider settings for the selecte
   ])
 })
 
-test('notification history distinguishes provider acceptance and shows the Apple balance preview', async () => {
+test('notification history shows the Google skip reason and exposes reward alert settings', async () => {
   const { user } = open('/merchant/marketing?tab=notifications')
   const row = {
     campaign_id: '8c493bfb-a553-4e15-bc58-d0225664b011',
@@ -1542,9 +1577,11 @@ test('notification history distinguishes provider acceptance and shows the Apple
     title: 'Offer',
     title_ar: null,
     title_en: null,
-    status: 'ACCEPTED',
-    attempt_count: 2,
-    accepted_at: '2026-12-27T09:00:00Z',
+    provider: 'GOOGLE',
+    status: 'SKIPPED',
+    reason: 'GOOGLE_PASS_NOT_SAVED_OR_ACTIVE',
+    attempt_count: 0,
+    accepted_at: null,
     updated_at: '2026-12-27T09:00:00Z',
   }
   const states: Array<string | null> = []
@@ -1562,7 +1599,7 @@ test('notification history distinguishes provider acceptance and shows the Apple
         total_campaigns: 1,
         distinct_targeted_customers: 1,
         statuses: { COMPLETED: 1 },
-        google: { accepted: 1, failed: 0, skipped: 0, pending: 0 },
+        google: { accepted: 0, failed: 0, skipped: 1, pending: 0 },
         apple: { accepted: 0, failed: 0, skipped: 0, pending: 0 },
       }),
     ),
@@ -1572,13 +1609,50 @@ test('notification history distinguishes provider acceptance and shows the Apple
       return HttpResponse.json(fixturePage(state === 'FAILED' ? [] : [row]))
     }),
   )
-  await waitFor(() => expect(screen.getByText('Apple Wallet balance alert preview')).toBeVisible())
-  expect(screen.getByText('Your loyalty balance is now [current balance] points.')).toBeVisible()
-  expect(screen.getByText(/Google promotional delivery is unavailable/)).toBeVisible()
+  await waitFor(() =>
+    expect(screen.getByText('The Google card is not saved or is no longer active.')).toBeVisible(),
+  )
+  await user.click(screen.getByText('Notification settings'))
+  expect(
+    screen.getByRole('checkbox', { name: 'Automatic reward eligibility alerts' }),
+  ).toBeVisible()
   expect(await screen.findByText('Loyalty offer')).toBeVisible()
   await user.selectOptions(screen.getByLabelText('Status'), 'FAILED')
   await waitFor(() => expect(states).toEqual([null, 'FAILED']))
   await waitFor(() => expect(screen.queryByText('Loyalty offer')).toBeNull())
+})
+
+test('the recurring birthday campaign shows its latest outcomes and opens its shared settings', async () => {
+  server.use(
+    http.get(`${base}/my/marketing/campaigns`, () => HttpResponse.json(fixturePage([]))),
+    http.get(`${base}/my/marketing/birthday`, () =>
+      HttpResponse.json({
+        enabled: true,
+        delivery_provider: 'BOTH',
+        local_time: '09:00:00',
+        days_before: 0,
+        title_ar: 'هدية عيد الميلاد',
+        title_en: 'A birthday gift',
+        message_ar: 'عيد ميلاد سعيد',
+        message_en: 'Happy birthday',
+        next_run_at: '2026-12-30T07:00:00Z',
+        last_execution: {
+          created_at: '2026-12-29T07:00:00Z',
+          apple: { accepted: 2, pending: 1, skipped: 0, failed: 0 },
+          google: { accepted: 1, pending: 0, skipped: 1, failed: 0 },
+        },
+      }),
+    ),
+    http.get(`${base}/my/marketing/policy`, () => HttpResponse.json({ marketing_enabled: true })),
+  )
+  const { user, router } = open(`/merchant/marketing?tab=campaigns&branch=${east}`)
+  expect(await screen.findByText(/Provider accepted 3 · Queued or processing 1/)).toBeVisible()
+  expect(screen.getByText(/Next check/)).toBeVisible()
+  await user.click(screen.getByRole('link', { name: 'Manage automatic birthdays' }))
+  const params = new URLSearchParams(router.state.location.search)
+  expect(params.get('branch')).toBe(east)
+  expect(params.get('tab')).toBe('birthday')
+  expect(await screen.findByDisplayValue('A birthday gift')).toBeVisible()
 })
 
 test('program changes require confirmation and use the last server version', async () => {
@@ -1665,74 +1739,90 @@ test('eligible product writes retain the selected branch and preserve input afte
   expect(eligible).not.toBeChecked()
 })
 
-test('the shared staff action resolves an exact phone and previews branch-eligible stamp quantities', async () => {
-  const customer = { id: employeeId, full_name: 'Stamp customer' }
-  const phone = '+1 (202) 555-0143'
-  const { user } = open(`/merchant?branch=${east}`)
-  const item = {
-    id: west,
-    name: 'Coffee',
-    name_en: 'Coffee',
-    name_ar: 'قهوة',
-    branch_id: east,
-    is_active: true,
-  }
-  const attempts: unknown[] = []
-  server.use(
-    http.get(`${base}/my/merchant`, () => HttpResponse.json({ ...shop, program_type: 'STAMPS' })),
-    http.get(`${base}/analytics/merchant/dashboard`, () =>
-      HttpResponse.json({ ...ownerDashboard, program_type: 'STAMPS', alerts: [ownerBranches[0]] }),
-    ),
-    http.get(`${base}/my/loyalty/settings`, () =>
-      HttpResponse.json({
-        ...phaseTwoLoyalty,
-        program_type: 'STAMPS',
-        earning_mode: 'QUANTITY_BASED',
-      }),
-    ),
-    http.post(`${base}/my/loyalty/customer-lookup`, async ({ request }) => {
-      expect(await request.json()).toEqual({ phone })
-      return HttpResponse.json(customer)
-    }),
-    http.get(`${base}/my/loyalty/products`, ({ request }) => {
-      const params = new URL(request.url).searchParams
-      expect(params.get('branch_id')).toBe(east)
-      expect(params.get('for_earning')).toBe('true')
-      return HttpResponse.json(fixturePage([item]))
-    }),
-    http.post(`${base}/my/loyalty/earn/preview`, async ({ request }) => {
-      attempts.push(await request.json())
-      return HttpResponse.json({
-        customer,
-        branch_id: east,
-        program_type: 'STAMPS',
-        balance_before: 0,
-        calculated_points: 13,
-        balance_after: 13,
-        settings_version: 3,
-      })
-    }),
-  )
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Earn stamps' })).toBeEnabled())
-  await user.click(screen.getByRole('button', { name: 'Earn stamps' }))
-  const modal = within(await screen.findByRole('dialog', { name: 'Earn stamps' }))
-  await user.type(modal.getByLabelText(/Customer card code or phone number/), phone)
-  await user.click(modal.getByRole('button', { name: 'Find customer' }))
-  await user.click(await modal.findByRole('button', { name: 'Coffee' }))
-  const quantity = modal.getByRole('textbox', { name: 'Quantity for Coffee' })
-  await user.clear(quantity)
-  await user.type(quantity, '13')
-  await user.click(modal.getByRole('button', { name: 'Preview' }))
-  expect(await modal.findByText('Stamps to earn: 13')).toBeVisible()
-  expect(modal.getByText('Balance after confirmation: 13 stamps')).toBeVisible()
-  expect(attempts).toEqual([
-    {
-      customer_id: customer.id,
+test.each([
+  { amount: '65.00', quantity: 13 },
+  { amount: '35.00', quantity: 0 },
+])(
+  'the shared stamp workflow records the full purchase with $quantity eligible units',
+  async ({ amount, quantity: earned }) => {
+    const customer = { id: employeeId, full_name: 'Stamp customer' }
+    const phone = '+1 (202) 555-0143'
+    const { user } = open(`/merchant?branch=${east}`)
+    const item = {
+      id: west,
+      name: 'Coffee',
+      name_en: 'Coffee',
+      name_ar: 'قهوة',
       branch_id: east,
-      products: [{ product_id: item.id, quantity: 13 }],
-    },
-  ])
-})
+      is_active: true,
+    }
+    const attempts: unknown[] = []
+    server.use(
+      http.get(`${base}/my/merchant`, () => HttpResponse.json({ ...shop, program_type: 'STAMPS' })),
+      http.get(`${base}/analytics/merchant/dashboard`, () =>
+        HttpResponse.json({
+          ...ownerDashboard,
+          program_type: 'STAMPS',
+          alerts: [ownerBranches[0]],
+        }),
+      ),
+      http.get(`${base}/my/loyalty/settings`, () =>
+        HttpResponse.json({
+          ...phaseTwoLoyalty,
+          program_type: 'STAMPS',
+          earning_mode: 'QUANTITY_BASED',
+        }),
+      ),
+      http.post(`${base}/my/loyalty/customer-lookup`, async ({ request }) => {
+        expect(await request.json()).toEqual({ phone })
+        return HttpResponse.json(customer)
+      }),
+      http.get(`${base}/my/loyalty/products`, ({ request }) => {
+        const params = new URL(request.url).searchParams
+        expect(params.get('branch_id')).toBe(east)
+        expect(params.get('for_earning')).toBe('true')
+        return HttpResponse.json(fixturePage([item]))
+      }),
+      http.post(`${base}/my/loyalty/earn/preview`, async ({ request }) => {
+        attempts.push(await request.json())
+        return HttpResponse.json({
+          customer,
+          branch_id: east,
+          program_type: 'STAMPS',
+          balance_before: 0,
+          calculated_points: earned,
+          balance_after: earned,
+          purchase_amount: amount,
+          currency: 'ILS',
+          settings_version: 3,
+        })
+      }),
+    )
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Earn stamps' })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: 'Earn stamps' }))
+    const modal = within(await screen.findByRole('dialog', { name: 'Earn stamps' }))
+    await user.type(modal.getByLabelText(/Customer card code or phone number/), phone)
+    await user.click(modal.getByRole('button', { name: 'Find customer' }))
+    if (earned) {
+      await user.click(await modal.findByRole('button', { name: 'Coffee' }))
+      const quantity = modal.getByRole('textbox', { name: 'Quantity for Coffee' })
+      await user.clear(quantity)
+      await user.type(quantity, String(earned))
+    }
+    await user.type(await modal.findByLabelText(/Purchase amount/), amount)
+    await user.click(modal.getByRole('button', { name: 'Preview' }))
+    expect(await modal.findByText(`Stamps to earn: ${earned}`)).toBeVisible()
+    expect(modal.getByText(`Balance after confirmation: ${earned} stamps`)).toBeVisible()
+    expect(attempts).toEqual([
+      {
+        customer_id: customer.id,
+        branch_id: east,
+        purchase_amount: amount,
+        products: earned ? [{ product_id: item.id, quantity: earned }] : [],
+      },
+    ])
+  },
+)
 
 test('birthday settings validate the local schedule and save both language messages', async () => {
   const { user } = open('/merchant/marketing?tab=birthday')

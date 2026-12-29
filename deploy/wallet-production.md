@@ -200,13 +200,111 @@ When switching back to Points, the API explicitly clears the old localized stamp
 
 ## Accept Wallet campaigns and proximity on devices
 
+### Task 06.01.3 notification diagnosis and acceptance
+
+The reported production test verified installation on iPhone and Samsung, Apple promotional screen wake and Apple lock-screen proximity. The test did not establish audible Apple delivery or Google promotional and proximity delivery. A subsequent read-only Google check found one valid location on Vanilla's approved class and zero provider-reported saved cards among three sampled objects. Use the stored campaign recipient reasons to diagnose the earlier skips. If the local saved flag is stale, audience review can recheck a bounded set of eligible cards. Delivery always rechecks Google on the existing object before Add Message.
+
+The historical campaign check below prints only grouped Google outcomes and stored reason codes. Set the exact merchant slug and campaign name before running it.
+
+```bash
+docker exec -i loyaltysaas-prod-api-1 python - <<'PY'
+import asyncio
+import json
+import re
+
+from sqlalchemy import text
+
+from app.db.database import SessionLocal
+
+async def main():
+    async with SessionLocal.begin() as db:
+        await db.execute(text("SET TRANSACTION READ ONLY"))
+        result = await db.execute(text("""
+            WITH selected AS (
+                SELECT c.id, c.merchant_id
+                FROM marketing_campaigns c JOIN merchants m ON m.id = c.merchant_id
+                WHERE m.slug = :slug AND :campaign IN (c.name, c.title, c.title_en)
+                ORDER BY c.created_at DESC, c.id DESC LIMIT 1
+            )
+            SELECT r.google_status AS status, r.last_error AS reason,
+                   r.attempt_count AS attempts, count(*) AS recipients
+            FROM selected s JOIN marketing_campaign_recipients r
+              ON r.campaign_id = s.id AND r.merchant_id = s.merchant_id
+            WHERE r.google_status IS NOT NULL
+            GROUP BY r.google_status, r.last_error, r.attempt_count
+            ORDER BY 1, 2, 3
+        """), {"slug": "vanilla", "campaign": "Miss you"})
+        print(json.dumps([
+            {**row, "reason": row["reason"] if re.fullmatch(
+                r"[A-Z][A-Z_]{0,62}", row["reason"] or ""
+            ) else None}
+            for row in result.mappings()
+        ]))
+
+try:
+    asyncio.run(main())
+except Exception as exc:
+    print(json.dumps({"diagnostic_error": type(exc).__name__}))
+PY
+```
+
+To confirm the Apple pass distance actually configured for a merchant, run this read-only query with the merchant slug in the production API container. It exposes counts and distances without branch or customer identifiers.
+
+```bash
+docker exec -i loyaltysaas-prod-api-1 python - <<'PY'
+import asyncio
+import json
+from sqlalchemy import text
+from app.db.database import SessionLocal
+from app.features.merchants.model import Merchant
+from app.features.wallet.proximity import apple_relevance, pass_locations
+from sqlalchemy import select
+
+async def main():
+    async with SessionLocal.begin() as db:
+        await db.execute(text("SET TRANSACTION READ ONLY"))
+        row = (await db.execute(select(
+            pass_locations(Merchant.id).label("apple"),
+            pass_locations(Merchant.id, google=True).label("google"),
+        ).where(Merchant.slug == "vanilla"))).one_or_none()
+        if row is None:
+            print(json.dumps({"merchant_found": False}))
+            return
+        print(json.dumps({
+            "apple_locations": len(row.apple or ()),
+            "apple_configured_limits_m": sorted({item["radius"] or 100 for item in row.apple or ()}),
+            "apple_pass_maximum_m": apple_relevance(row.apple, "Merchant").get("maxDistance"),
+            "google_locations": len(row.google or ()),
+        }))
+
+try:
+    asyncio.run(main())
+except Exception as exc:
+    print(json.dumps({"diagnostic_error": type(exc).__name__}))
+PY
+```
+
+| Notification | Apple Wallet | Google Wallet |
+|---|---|---|
+| Promotions, manual birthday, automatic birthday, reward eligibility | APNs prompts the registered device to fetch the signed pass. A changed offer field carries the eligible campaign message. | `TEXT_AND_NOTIFY` adds a message to the existing saved pass and asks Wallet to present a notification, subject to permissions and per-pass limits. |
+| Balance change | Uses the supported pass-field change message after a real balance change when enabled. | Uses the supported loyalty balance update field with `notifyOnUpdate` when enabled. |
+| Proximity | The signed pass provides up to 10 locations and localized relevance text. The pass maximum uses the lowest included branch radius and the platform applies its own smaller limit if applicable. The application default is 100 m. A merchant owner can request a 200–300 m maximum for a controlled test through the authorized branch API. Measure actual presentation on the device. | `merchantLocations` is supported on the class or object. Google selects the distance, dwell time, duration and wording. Nearby notifications require precise Always Allow location access and Wallet notifications. Google describes a dismissible notification that goes away after leaving the location. |
+
+Apple's pass-update push payload is an empty JSON object. Neither Wallet integration exposes issuer controls for audible sound, haptics, visibility priority, screen wake, or Notification Center history. Exercise the same authorized campaign with the screen locked and Silent Mode and Focus disabled, then repeat with normal device preferences. Record sound, vibration, lock-screen visibility, wake and history separately from provider acceptance. Repeat approach, departure and reapproach on each physical device. [Apple pass updates](https://developer.apple.com/documentation/walletpasses/adding-a-web-service-to-update-passes) · [Apple Wallet settings](https://support.apple.com/guide/iphone/change-wallet-apple-pay-settings-iphf8b1fc01e/ios) · [Google Wallet notifications](https://developers.google.com/wallet/retail/loyalty-cards/use-cases/trigger-push-notifications)
+
+New campaign recipients use the language recorded with their marketing consent at campaign start. The stored snapshot is shared by Apple and Google across retries. Older recipient rows keep their existing localization behavior. Balance labels and proximity continue to use supported Wallet/device localization. For acceptance, enroll a consenting Arabic and English customer, send the same approved test content from each merchant interface language, and verify each customer receives consistent content.
+
+Apply migration `0025_wallet_experience` before switching the API and Wallet worker to this release. It adds the optional birthday titles and campaign language snapshot and queues existing stamp artwork refreshes through the current deduplicated queues. A downgrade is blocked once new values have been recorded.
+
+Check an eight-position stamp design with a selected product icon and a custom upload on the saved iPhone and Samsung cards. Confirm four positions per row, product artwork on the actual provider image, and an unchanged pass/object identity after earning, redemption and a design edit. Then record an ineligible-product purchase with a positive amount, verify zero stamps and no balance or reward notification, reverse the purchase, and verify the per-currency totals. Test a mixed basket separately. In Campaigns, confirm the recurring birthday card shows Enabled or Paused, the next daily check and the prior campaign outcome. Use authorized fixture birthdays and verify a second worker run does not duplicate the same occasion.
+
 Apply migration `0023_wallet_promotion_channels` and runtime grants through the established deployment procedure. Keep `APPLE_PROMOTIONAL_DELIVERY_ENABLED` and `GOOGLE_PROMOTIONAL_DELIVERY_ENABLED` disabled until you have authorized a controlled test. Apple campaign delivery also needs the existing signing certificate, registered device, and APNs worker. Google needs an approved class, publishing access or a permitted test account, and a provider-reported saved card. [Apple loyalty offers](https://developer.apple.com/wallet/loyalty-passes/) · [Google Publishing Access](https://developers.google.com/wallet/retail/loyalty-cards/getting-started/request-publishing-access)
 
 Apply `0024_wallet_notification_title` before starting a release that reads branch notification titles. The title defaults to the merchant name. A configured title supplies the English organization name and the bilingual balance-change copy in Apple passes. The operating system chooses the rendered notification header. Campaigns retain their own localized subject and content. [Apple pass fields](https://developer.apple.com/documentation/walletpasses/pass)
 
 For an explicitly authorized campaign test, enable the intended provider's promotional flag through the existing production environment for both API and worker. Compare both effective settings with the read-only checks above. Confirm that merchant marketing is enabled and the preview counts at least one consenting, covered recipient with the required installed or saved card. Send to the selected test customer, inspect provider-specific history, and record visible presentation on the device separately. Recheck consent withdrawal and restore the gates to their agreed production values after the controlled test.
 
-Use separate points and stamp customers, or a merchant with zero balances across all branches to verify a unit switch. On the same saved card, verify owner and employee earning, redemption, branding changes, and a switch after the balance returns to zero. In stamps mode check the signed Apple strip and the Google object hero. Browser previews can show the chosen preset icons. Wallet artwork uses checkmarks or the uploaded image within the provider image slot and keeps the actual balance in the native balance field. Test an original merchant class and, where approved, a branch class for a new card. [Apple pass updates](https://developer.apple.com/documentation/walletpasses/adding-a-web-service-to-update-passes) · [Google loyalty object fields](https://developers.google.com/wallet/reference/rest/v1/loyaltyobject)
+Use separate points and stamp customers, or a merchant with zero balances across all branches to verify a unit switch. On the same saved card, verify owner and employee earning, redemption, branding changes, and a switch after the balance returns to zero. In stamps mode check the signed Apple strip and the Google object hero. Both use the configured preset icons or uploaded image and keep the actual balance in the native balance field. Test an original merchant class and, where approved, a branch class for a new card. [Apple pass updates](https://developer.apple.com/documentation/walletpasses/adding-a-web-service-to-update-passes) · [Google loyalty object fields](https://developers.google.com/wallet/reference/rest/v1/loyaltyobject)
 
 For each provider, verify a manual birthday campaign, a scheduled annual birthday and a reward eligibility transition before and after repeating the same operation. Approach a configured branch, leave the area, and approach again with Wallet and location permissions granted. Apple can display localized relevance text within the smaller of its system range and the pass maximum. Google uses `merchantLocations` and its own nearby notification rules. Check lock-screen, sound, and screen wake observations separately. Verify iPhone Safari's optional registration birthday, camera scanning, card code, balance, and public program link on the physical device. [Apple pass relevance](https://developer.apple.com/documentation/walletpasses/showing-a-pass-on-the-lock-screen) · [Google Wallet notifications](https://developers.google.com/wallet/retail/loyalty-cards/use-cases/trigger-push-notifications)
 

@@ -85,6 +85,8 @@ class BirthdaySettings(StrictInput):
     enabled: StrictBool
     days_before: Annotated[int, Field(strict=True, ge=0, le=366)]
     local_time: time
+    title_ar: Title | None = None
+    title_en: Title | None = None
     message_ar: Message
     message_en: Message
 
@@ -216,6 +218,7 @@ class NotificationRow(BaseModel):
     attempt_count: int
     accepted_at: datetime | None
     updated_at: datetime
+    reason: str | None = None
 
 
 class CampaignEvent(BaseModel):
@@ -264,6 +267,11 @@ class CampaignView(BaseModel):
 
 class CampaignDetail(CampaignView):
     selected_customer_ids: list[UUID] = Field(default_factory=list)
+
+
+class BirthdayScheduleView(BirthdaySettings):
+    next_run_at: datetime | None
+    last_execution: CampaignView | None = None
 
 
 class RecipientView(BaseModel):

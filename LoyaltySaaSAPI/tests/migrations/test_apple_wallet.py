@@ -5,7 +5,7 @@ from sqlalchemy import text
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 OLD = "0006_rewards_redemption"
-HEAD = "0024_wallet_notification_title"
+HEAD = "0025_wallet_experience"
 
 
 async def test_wallet_migration_backfill_upgrade_and_safe_downgrade(

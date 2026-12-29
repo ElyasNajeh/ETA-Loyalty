@@ -24,6 +24,7 @@ from app.features.loyalty.model import (
     ProgramType,
     RoundingMode,
 )
+from app.features.wallet.stamp_artwork import stamp_artwork
 
 
 @dataclass(frozen=True)
@@ -148,6 +149,7 @@ class PassContent:
     notification_title: dict[str, str] | None = None
     stamp_style: dict | None = None
     stamp_image: bytes | None = field(default=None, repr=False)
+    earning_rules_ar: str | None = None
 
 
 def earning_rules(program: LoyaltySettings) -> str:
@@ -177,6 +179,30 @@ def earning_rules(program: LoyaltySettings) -> str:
         text += (
             f" Up to {program.maximum_points_per_transaction} {units} per transaction."
         )
+    return text
+
+
+def earning_rules_ar(program: LoyaltySettings) -> str:
+    units = "أختام" if program.program_type == ProgramType.STAMPS else "نقاط"
+    rate = program.points_per_rule
+    if program.earning_mode == EarningMode.PURCHASE_BASED:
+        amount = program.purchase_amount_per_rule.normalize()
+        rounding = {
+            RoundingMode.FLOOR: "إلى الأسفل",
+            RoundingMode.ROUND: "إلى أقرب عدد صحيح",
+            RoundingMode.CEIL: "إلى الأعلى",
+        }[program.rounding_mode]
+        text = f"الكسب: {rate} {units} لكل {amount:f} {program.currency} من الشراء. يُقرّب الرصيد {rounding}."
+    elif program.earning_mode == EarningMode.VISIT_BASED:
+        text = f"الكسب: {rate} {units} لكل زيارة مؤهلة."
+    elif program.earning_mode == EarningMode.QUANTITY_BASED:
+        text = f"الكسب: {rate} {units} لكل وحدة مؤهلة يسجلها الموظف."
+    else:
+        text = f"يمنح الموظف {units} يدويًا."
+    if program.minimum_purchase_amount > 0:
+        text += f" الحد الأدنى للشراء {program.minimum_purchase_amount.normalize():f} {program.currency}."
+    if program.maximum_points_per_transaction is not None:
+        text += f" الحد الأقصى لكل معاملة {program.maximum_points_per_transaction}."
     return text
 
 
@@ -215,7 +241,9 @@ def _metadata(
     }
     points = {
         "key": "points",
-        "label": localized("stamps", "Stamps", "الأختام") if stamps else "Points",
+        "label": localized("stamps", "Stamps", "الأختام")
+        if stamps
+        else localized("points", "Points", "النقاط"),
         "value": content.points,
     }
     if content.active and settings.APPLE_WALLET_BALANCE_NOTIFICATIONS:
@@ -230,38 +258,63 @@ def _metadata(
         if stamps and content.active
         else [{"key": "title", "value": title}],
         "secondaryFields": [
-            {"key": "customer", "label": "Member", "value": content.customer_name}
+            {
+                "key": "customer",
+                "label": localized("member", "Member", "العضو"),
+                "value": content.customer_name,
+            }
         ],
         "auxiliaryFields": []
         if content.active
-        else [{"key": "status", "label": "Status", "value": "Inactive"}],
-        "backFields": [{"key": "merchant", "label": "Merchant", "value": merchant}],
+        else [
+            {
+                "key": "status",
+                "label": localized("status", "Status", "الحالة"),
+                "value": localized("inactive", "Inactive", "غير نشطة"),
+            }
+        ],
+        "backFields": [
+            {
+                "key": "merchant",
+                "label": localized("merchant_label", "Merchant", "التاجر"),
+                "value": merchant,
+            }
+        ],
     }
     if stamps and content.active:
         fields["secondaryFields"].insert(0, {"key": "title", "value": title})
     rewards_url = (
         f"{settings.PUBLIC_BASE_URL.rstrip('/')}/rewards/{content.merchant_slug}"
     )
-    for key, label, value in (
-        ("phone", "Phone", content.merchant_phone),
-        ("description", "About", content.merchant_description),
+    for key, label, label_ar, value in (
+        ("phone", "Phone", "الهاتف", content.merchant_phone),
+        ("description", "About", "نبذة", content.merchant_description),
         (
             "rules",
             "Earning stamps" if stamps else "Earning points",
+            "كسب الأختام" if stamps else "كسب النقاط",
             content.earning_rules,
         ),
-        ("rewards", "Rewards", rewards_url),
+        ("rewards", "Rewards", "المكافآت", rewards_url),
     ):
         if value:
             if key == "description":
                 value = localized(
                     "merchant_description", value, content.merchant_description_ar
                 )
-            field = {"key": key, "label": label, "value": value}
+            elif key == "rules":
+                value = localized("earning_rules", value, content.earning_rules_ar)
+            field = {
+                "key": key,
+                "label": localized(f"{key}_label", label, label_ar),
+                "value": value,
+            }
             if key == "rewards":
-                field["attributedValue"] = (
-                    f'<a href="{escape(value, quote=True)}">View rewards</a>'
-                )
+                url = escape(value, quote=True)
+                link = f'<a href="{url}">View rewards</a>'
+                field["attributedValue"] = link
+                translations["en"][link] = link
+                translations["ar"][link] = f'<a href="{url}">عرض المكافآت</a>'
             fields["backFields"].append(field)
     if content.active and content.offer:
         offer = content.offer
@@ -271,7 +324,9 @@ def _metadata(
             if offer["title_ar"] and offer["message_ar"]
             else None
         )
-        if arabic:
+        if offer.get("language") == "ar" and arabic:
+            message = arabic
+        elif offer.get("language") is None and arabic:
             translations["ar"][message] = arabic
         fields["backFields"].append(
             {
@@ -346,57 +401,6 @@ def _decode_asset(raw: bytes | None) -> Image.Image | None:
             return clean if clean.getbbox() else None
     except (OSError, ValueError, Image.DecompressionBombError):
         return None
-
-
-def stamp_artwork(
-    size: tuple[int, int],
-    background: str,
-    style: dict | None,
-    balance: int,
-    stamp: Image.Image | None = None,
-) -> Image.Image:
-    style = style or {}
-    positions = style.get("visible_positions", 10)
-    width, height = size
-    columns = min(positions, 6)
-    spacing = min(width // (columns + 1), height // 2)
-    radius = spacing * 3 // 8
-    image = Image.new("RGBA", size, background)
-    draw = ImageDraw.Draw(image)
-    red, green, blue, _ = image.getpixel((0, 0))
-    dark = 299 * red + 587 * green + 114 * blue < 128_000
-    colors = (
-        style.get("unearned_color", "#94A3B8" if dark else "#64748B"),
-        style.get("earned_color", "#F8FAFC" if dark else "#1E3A5F"),
-    )
-    for index in range(positions):
-        row, column = divmod(index, columns)
-        row_size = min(columns, positions - row * columns)
-        x = (width + (2 * column - row_size + 1) * spacing) // 2
-        y = height // 2 + ((2 * row - 1) * spacing // 2 if positions > columns else 0)
-        earned = index < balance
-        color = colors[earned]
-        draw.ellipse(
-            (x - radius, y - radius, x + radius, y + radius),
-            outline=color,
-            width=max(2, radius // 8),
-        )
-        if earned and stamp is not None:
-            symbol = ImageOps.contain(stamp, (radius, radius), Image.Resampling.LANCZOS)
-            image.alpha_composite(
-                symbol, (x - symbol.width // 2, y - symbol.height // 2)
-            )
-        elif earned:
-            draw.line(
-                (
-                    (x - radius // 2, y),
-                    (x - radius // 8, y + radius // 3),
-                    (x + radius // 2, y - radius // 3),
-                ),
-                fill=color,
-                width=max(2, radius // 6),
-            )
-    return image
 
 
 def _assets(content: PassContent) -> dict[str, bytes]:

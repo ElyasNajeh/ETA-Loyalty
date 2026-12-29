@@ -55,10 +55,11 @@ async def send_message(
     title: str,
     body: str,
     link: str | None,
-    allow_send: Callable[[], Awaitable[bool]],
+    allow_send: Callable[[], Awaitable[bool | str]],
     reconcile_only: bool = False,
     title_ar: str | None = None,
     body_ar: str | None = None,
+    language: str | None = None,
 ) -> Outcome:
     message_id = f"campaign-{campaign_id.hex}"
     path = f"loyaltyObject/{object_id}"
@@ -96,9 +97,16 @@ async def send_message(
         return Outcome(RecipientStatus.SKIPPED, "GOOGLE_LINK_NOT_PASS_RELATED")
     if isinstance(current.get("messages"), list) and len(current["messages"]) >= 10:
         return Outcome(RecipientStatus.SKIPPED, "GOOGLE_MESSAGE_CAPACITY")
-    if not await allow_send():
+    allowed = await allow_send()
+    if isinstance(allowed, str):
+        return Outcome(RecipientStatus.SKIPPED, allowed)
+    if not allowed:
         return Outcome(RecipientStatus.SKIPPED, "GOOGLE_MARKETING_INELIGIBLE")
-    offer = f'\n\n<a href="{escape(link)}">View offer</a>' if link else ""
+    arabic = language == "ar" and title_ar is not None and body_ar is not None
+    if arabic:
+        title, body = title_ar, body_ar
+    link_label = "عرض التفاصيل" if arabic else "View offer"
+    offer = f'\n\n<a href="{escape(link)}">{link_label}</a>' if link else ""
     body = escape(body, quote=False) + offer
     message = {
         "id": message_id,
@@ -106,9 +114,9 @@ async def send_message(
         "body": body,
         "messageType": "TEXT_AND_NOTIFY",
     }
-    if title_ar is not None:
+    if language is None and title_ar is not None:
         message["localizedHeader"] = localized_string(title, title_ar)
-    if body_ar is not None:
+    if language is None and body_ar is not None:
         message["localizedBody"] = localized_string(
             body, escape(body_ar, quote=False) + offer
         )

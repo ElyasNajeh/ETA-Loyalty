@@ -1264,6 +1264,28 @@ async def test_stamp_switch_preserves_history_and_redeems_whole_units(shop):
     assert (
         await owner.post(path, json={**purchase, "branch_id": shop.branch})
     ).status_code == 422
+    desserts = {**purchase, "products": [], "purchase_amount": "35.25"}
+    no_stamps = await shop.second.post(path, json=desserts)
+    assert no_stamps.status_code == 200, no_stamps.text
+    assert (
+        no_stamps.json()["calculated_points"] == no_stamps.json()["balance_after"] == 0
+    )
+    zero_input = {
+        **desserts,
+        "settings_version": no_stamps.json()["settings_version"],
+        "expected_balance_before": "0",
+        "idempotency_key": str(uuid4()),
+    }
+    recorded = await shop.second.post(TRANSACTIONS, json=zero_input)
+    assert recorded.status_code == 201, recorded.text
+    assert recorded.json()["purchase_amount"] == "35.2500"
+    assert recorded.json()["points_delta"] == 0
+    replay = await shop.second.post(TRANSACTIONS, json=zero_input)
+    assert replay.json()["id"] == recorded.json()["id"]
+    assert (
+        await shop.second.post(path, json={**desserts, "purchase_amount": "0"})
+    ).status_code == 422
+    assert (await shop.clerk.post(path, json=desserts)).status_code == 403
     preview = await shop.second.post(path, json=purchase)
     assert preview.is_success, preview.text
     assert preview.json()["calculated_points"] == 13
@@ -1303,12 +1325,28 @@ async def test_stamp_switch_preserves_history_and_redeems_whole_units(shop):
         "redeemed_points": 10,
         "net_points": 3,
         "recorded_purchases": [
-            {"currency": before["currency"], "total_amount": "70.0000"}
+            {"currency": before["currency"], "total_amount": "105.2500"}
         ],
     }
     original = await owner.get(TRANSACTIONS, params={"program_type": "POINTS"})
     assert {row["program_type"] for row in original.json()["items"]} == {"POINTS"}
     assert before["id"] in {row["id"] for row in original.json()["items"]}
+    reversal = await owner.post(
+        reverse_path(recorded.json()),
+        json={
+            "branch_id": shop.other,
+            "reason": "Returned non-qualifying purchase",
+            "idempotency_key": str(uuid4()),
+        },
+    )
+    assert reversal.status_code == 201, reversal.text
+    assert (
+        reversal.json()["points_delta"] == 0 and reversal.json()["balance_after"] == 3
+    )
+    after_return = await owner.get(TRANSACTIONS, params={"include_summary": True})
+    assert after_return.json()["summary"]["recorded_purchases"] == [
+        {"currency": before["currency"], "total_amount": "70.0000"}
+    ]
 
 
 async def test_editing_eligible_products_invalidates_pending_stamp_previews_and_restores_points_rules(

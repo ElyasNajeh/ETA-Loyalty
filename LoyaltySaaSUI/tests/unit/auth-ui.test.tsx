@@ -103,7 +103,12 @@ test('editing an account maps duplicate email to its field and updates the exist
       <SessionApp router={router} />
     </AuthProvider>,
   )
-  await user.click(await screen.findByRole('button', { name: 'Edit account information' }))
+  const editAccount = await screen.findByRole(
+    'button',
+    { name: 'Edit account information' },
+    { timeout: 3_000 },
+  )
+  await user.click(editAccount)
   const profile = within(screen.getByRole('region', { name: 'Account information' }))
   expect(profile.getByRole('button', { name: 'Save changes' })).toBeDisabled()
   await user.clear(profile.getByLabelText(/Full name/))

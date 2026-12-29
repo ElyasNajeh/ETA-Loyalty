@@ -25,6 +25,8 @@ def latest_offer(merchant_id, customer_id):
                 Campaign.message,
                 "message_ar",
                 Campaign.message_ar,
+                "language",
+                recipient.notification_language,
                 "link",
                 Campaign.link,
             )

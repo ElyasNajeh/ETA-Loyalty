@@ -32,6 +32,7 @@ from app.features.wallet.passkit import (
     Credentials,
     PassContent,
     earning_rules,
+    earning_rules_ar,
     sign_pass,
 )
 from app.features.wallet.proximity import apple_relevance, pass_locations
@@ -159,6 +160,7 @@ async def _content(db: AsyncSession, pass_id: UUID) -> tuple[PassContent, dateti
         foreground=design.foreground_color,
         label=design.label_color,
         earning_rules=earning_rules(program),
+        earning_rules_ar=earning_rules_ar(program),
         program_type=program.program_type,
         logo=logo,
         strip=strip,

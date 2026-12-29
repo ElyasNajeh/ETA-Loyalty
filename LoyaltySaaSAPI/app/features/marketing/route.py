@@ -1,7 +1,8 @@
+from datetime import datetime, timezone
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from redis.asyncio import Redis
 
 from app.core.redis import get_redis, limit_request
@@ -23,12 +24,13 @@ from app.features.auth.dependency import UserSession
 from app.features.authorization.registry import RoleName
 from app.features.authorization.staff import lock_owner_merchant, lock_role_session
 from app.features.authorization.tenant import lock_merchant
-from app.features.marketing import birthday, service
+from app.features.marketing import birthday, observations, service
 from app.features.marketing.model import Campaign, CampaignRecipient
 from app.features.merchants.model import Merchant
 from app.features.marketing.schema import (
     AudienceInput,
     AudiencePreview,
+    BirthdayScheduleView,
     BirthdaySettings,
     CampaignDetail,
     CampaignEdit,
@@ -55,7 +57,9 @@ Filters = Annotated[CampaignFilters, Query()]
 
 
 @owner_router.get("/birthday")
-async def birthday_settings(owner: MerchantOwner, db: DB) -> BirthdaySettings | None:
+async def birthday_settings(
+    owner: MerchantOwner, db: DB
+) -> BirthdayScheduleView | None:
     async with db.begin():
         merchant = await lock_owner_merchant(
             db, merchant_scope(owner), owner.claims, operational=False
@@ -69,7 +73,7 @@ async def update_birthday_settings(
     owner: MerchantOwner,
     db: DB,
     redis: Annotated[Redis, Depends(get_redis)],
-) -> BirthdaySettings:
+) -> BirthdayScheduleView:
     await limit_request(redis, "marketing-birthday-settings", str(owner.profile.id), 15)
     async with db.begin():
         merchant = await lock_owner_merchant(
@@ -86,7 +90,10 @@ async def update_birthday_settings(
             entity_id=merchant.id,
             details={"enabled": data.enabled, "days_before": data.days_before},
         )
-    return data
+        await db.flush()
+        saved = await birthday.read(db, merchant.id)
+    assert saved is not None
+    return saved
 
 
 @owner_router.get("/policy")
@@ -143,12 +150,27 @@ async def audience_preview(
     data: AudienceInput,
     owner: MerchantOwner,
     db: DB,
+    request: Request,
     redis: Annotated[Redis, Depends(get_redis)],
 ) -> AudiencePreview:
     await limit_request(redis, "marketing-audience-preview", str(owner.profile.id), 30)
+    client = getattr(request.app.state, "google_wallet", None)
+    tenant = merchant_scope(owner)
     async with db.begin():
-        merchant = await lock_owner_merchant(db, merchant_scope(owner), owner.claims)
-        return await service.preview_filters(db, data, merchant)
+        merchant = await lock_owner_merchant(db, tenant, owner.claims)
+        preview = await service.preview_filters(db, data, merchant)
+        targets = (
+            await observations.review_targets(
+                db, tenant, service.audience(tenant, data, datetime.now(timezone.utc))
+            )
+            if client is not None and preview.google_delivery_blocker is None
+            else []
+        )
+    if targets and await observations.refresh_saved(db, redis, client, tenant, targets):
+        async with db.begin():
+            merchant = await lock_owner_merchant(db, tenant, owner.claims)
+            return await service.preview_filters(db, data, merchant)
+    return preview
 
 
 @owner_router.get("/notifications")
@@ -208,12 +230,14 @@ async def notification_history(
             recipient.google_status.label("status"),
             recipient.attempt_count,
             recipient.accepted_at,
+            recipient.last_error.label("reason"),
         ).where(recipient.google_status.is_not(None))
         apple = fields.add_columns(
             literal("APPLE").label("provider"),
             recipient.apple_status.label("status"),
             literal(0).label("attempt_count"),
             recipient.apple_accepted_at.label("accepted_at"),
+            recipient.apple_skip_reason.label("reason"),
         ).where(
             recipient.apple_status.is_not(None),
             recipient.apple_skip_reason.is_distinct_from("APPLE_MARKETING_UNSUPPORTED"),

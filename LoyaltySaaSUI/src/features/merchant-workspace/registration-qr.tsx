@@ -9,7 +9,7 @@ import { QuerySection } from '@/features/subscriptions/list-ui'
 import type { WorkspaceBranding } from '@/features/workspace/branding'
 import { ApiError } from '@/lib/api/errors'
 import { branchName, useBranchSubscription, useOwnerApi, type Schema } from './api'
-import { WorkspaceDialog } from './workspace-dialog'
+import { WorkspaceDialog } from '@/components/shared/workspace-dialog'
 import './registration-qr.css'
 
 export default function RegistrationQr({

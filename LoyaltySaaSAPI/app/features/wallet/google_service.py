@@ -188,12 +188,10 @@ def object_content(
 def _stamp_version(design: CardDesign | BranchCardDesign) -> str:
     style = design.stamp_style if isinstance(design, BranchCardDesign) else None
     image = design.stamp_image_path if isinstance(design, BranchCardDesign) else None
-    colors = [
-        design.background_color,
-        (style or {}).get("earned_color"),
-        (style or {}).get("unearned_color"),
-    ]
-    visual = json.dumps([colors, _stamp_positions(design), image])
+    visual = json.dumps(
+        [2, design.background_color, style, _stamp_positions(design), image],
+        sort_keys=True,
+    )
     return sha256(visual.encode()).hexdigest()[:16]
 
 

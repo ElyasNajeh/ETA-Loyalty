@@ -13,7 +13,7 @@ from app.features.branches.model import Branch
 from app.features.marketing.audience import criteria
 from app.features.rewards.model import Reward
 from app.features.subscriptions.access import covered
-from app.features.customers.model import Customer
+from app.features.customers.model import Customer, CustomerMarketingConsent
 from app.features.customers.proof import has_promotional_consent
 from app.features.marketing.model import (
     Campaign,
@@ -60,6 +60,19 @@ def google_authorized(
     merchant_id: ColumnElement, customer_id: ColumnElement
 ) -> ColumnElement[bool]:
     return has_promotional_consent(merchant_id, customer_id)
+
+
+def _notification_language(tenant: UUID, customer_id):
+    return (
+        select(CustomerMarketingConsent.language)
+        .where(
+            CustomerMarketingConsent.merchant_id == tenant,
+            CustomerMarketingConsent.customer_id == customer_id,
+            CustomerMarketingConsent.granted,
+            CustomerMarketingConsent.withdrawn_at.is_(None),
+        )
+        .scalar_subquery()
+    )
 
 
 def google_blocker() -> str | None:
@@ -556,10 +569,20 @@ async def materialize(db: AsyncSession, campaign: Campaign, instant: datetime) -
                 CampaignRecipient.campaign_id == campaign.id,
                 CampaignRecipient.customer_id.in_(selected),
             )
-            .values(**states(eligible))
+            .values(
+                **states(eligible),
+                notification_language=_notification_language(
+                    campaign.merchant_id, CampaignRecipient.customer_id
+                ),
+            )
         )
         return
-    fields = states(authorized)
+    fields = {
+        **states(authorized),
+        "notification_language": _notification_language(
+            campaign.merchant_id, Customer.id
+        ),
+    }
     targets = selected.with_only_columns(
         literal(campaign.id),
         literal(campaign.merchant_id),

@@ -81,7 +81,9 @@
     "noMatches": "No matching results",
     "noMatchesDescription": "Try a different search or change your filters.",
     "retry_one": "Try again in {{count, number}} second.",
-    "retry_other": "Try again in {{count, number}} seconds."
+    "retry_other": "Try again in {{count, number}} seconds.",
+    "advancedFilters": "Advanced filters",
+    "applyFilters": "Apply filters"
   },
   "validation": {
     "email": "Enter a valid email address.",
@@ -148,7 +150,12 @@
     "brandingUnavailable": "Workspace details are unavailable",
     "settings": "Settings",
     "wallet": "Wallet Management",
-    "marketing": "Marketing Management"
+    "marketing": "Marketing Management",
+    "groupOverview": "Overview",
+    "groupManagement": "Store management",
+    "groupLoyalty": "Loyalty and operations",
+    "groupEngagement": "Wallet and marketing",
+    "groupAdministration": "Administration"
   },
   "monitor": {
     "stampProgress": "{{balance}} stamps collected · reward at {{goal}}",
@@ -249,7 +256,6 @@
     "radius": "Requested radius (m)",
     "hours": "Branch hours",
     "open": "Open",
-    "closed": "Closed",
     "dailyLimit": "Campaigns remaining today: {{remaining}} of {{limit}}",
     "promotionsDisabled": "Google promotional delivery is disabled.",
     "messagingBlocked": "Live promotional messaging requires verified permission. Provider acceptance does not confirm delivery.",
@@ -282,7 +288,11 @@
     "fullName": "Full name",
     "phone": "Phone number",
     "birthDateHelp": "Enter the day, month and year. You can leave this field blank.",
-    "birthPart": { "day": "Day", "month": "Month", "year": "Year" },
+    "birthPart": {
+      "day": "Day",
+      "month": "Month",
+      "year": "Year"
+    },
     "birthDate": "Date of birth (optional)",
     "birthDateInvalid": "Enter a valid date of birth on or before today.",
     "phoneFormat": "Enter a Palestinian phone number or include the international calling code.",

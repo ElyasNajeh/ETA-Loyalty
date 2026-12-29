@@ -98,8 +98,9 @@ async def recovery_link(client, customer_id):
     return result.json()["recovery_url"].split("#token=", 1)[1]
 
 
+@pytest.mark.parametrize("language", ["ar", "en"])
 async def test_registered_apple_pass_receives_a_real_offer_and_preserves_its_identity(
-    wallet_browser, factory, make_tenant, make_user, login, monkeypatch
+    wallet_browser, factory, make_tenant, make_user, login, monkeypatch, language
 ):
     monkeypatch.setattr(settings, "APPLE_APNS_ENABLED", True)
     monkeypatch.setattr(settings, "APPLE_PROMOTIONAL_DELIVERY_ENABLED", True)
@@ -118,7 +119,7 @@ async def test_registered_apple_pass_receives_a_real_offer_and_preserves_its_ide
                 "full_name": "Fixture Member",
                 "phone": "+12025550143",
                 "promotional_consent": True,
-                "consent_language": "en",
+                "consent_language": language,
                 "consent_version": "promotional-v1",
             },
         )
@@ -186,10 +187,13 @@ async def test_registered_apple_pass_receives_a_real_offer_and_preserves_its_ide
             if field["key"] == "loyalty-offer"
         )
         assert offer["changeMessage"] == "%@"
-        assert "A bonus offer is available this weekend." in offer["value"]
-        assert "A bonus offer is available this weekend." in files[
-            "ar.lproj/pass.strings"
-        ].decode("utf-16")
+        arabic = "عرض متاح في نهاية الأسبوع."
+        english = "A bonus offer is available this weekend."
+        expected, other = (arabic, english) if language == "ar" else (english, arabic)
+        assert expected in offer["value"]
+        assert other not in offer["value"]
+        for locale in ("ar", "en"):
+            assert other not in files[f"{locale}.lproj/pass.strings"].decode("utf-16")
         assert (
             refreshed["storeCard"]["headerFields"]
             == initial["storeCard"]["headerFields"]
@@ -352,7 +356,23 @@ async def test_issuance_package_permanent_identity_and_privacy(
         f"https://frontend.example.test/rewards/{merchant.slug}"
         in files["pass.json"].decode()
     )
-    assert "10 ILS" in files["pass.json"].decode()
+    rules = next(
+        field
+        for field in metadata["storeCard"]["backFields"]
+        if field["key"] == "rules"
+    )
+    assert rules["value"] == "wallet.earning_rules"
+    assert "10 ILS" in files["en.lproj/pass.strings"].decode("utf-16")
+    rewards = next(
+        field
+        for field in metadata["storeCard"]["backFields"]
+        if field["key"] == "rewards"
+    )
+    assert (
+        rewards["attributedValue"] == f'<a href="{rewards["value"]}">View rewards</a>'
+    )
+    arabic = files["ar.lproj/pass.strings"].decode("utf-16")
+    assert f'<a href=\\"{rewards["value"]}\\">عرض المكافآت</a>' in arabic
     assert set(files) == {
         "pass.json",
         "manifest.json",
@@ -360,6 +380,8 @@ async def test_issuance_package_permanent_identity_and_privacy(
         "icon.png",
         "icon@2x.png",
         "icon@3x.png",
+        "en.lproj/pass.strings",
+        "ar.lproj/pass.strings",
     }
     for scale, suffix in enumerate(("", "@2x", "@3x"), 1):
         with Image.open(BytesIO(files[f"icon{suffix}.png"])) as icon:
@@ -420,7 +442,15 @@ async def test_apple_wallet_localization_preserves_identity_and_queues_arabic_on
         assert (await login(owner, "localized-owner")).status_code == 200
         await enroll(customer, branches[0])
         original, original_files = package(await issue(customer, merchant))
-        assert not any("pass.strings" in path for path in original_files)
+        member_field = original["storeCard"]["secondaryFields"][0]
+        assert member_field["label"] == "wallet.member"
+        assert '"wallet.member" = "Member";' in original_files[
+            "en.lproj/pass.strings"
+        ].decode("utf-16")
+        assert '"wallet.member" = "العضو";' in original_files[
+            "ar.lproj/pass.strings"
+        ].decode("utf-16")
+        assert original["storeCard"]["primaryFields"][0]["value"] != "wallet.card_title"
         assert (
             await owner.patch(DESIGN, json={"card_title_ar": "بطاقة"})
         ).status_code == 422
@@ -1131,6 +1161,12 @@ async def test_stamp_branch_art_and_public_program_preserve_wallet_identity(
             "earned_color": "#1E3A5F",
             "unearned_color": "#64748B",
             "visible_positions": 12,
+            "background_color": "#F8FAFC",
+            "border_color": "#94A3B8",
+            "icon_size_percent": 72,
+            "layout": "two_rows",
+            "shape": "rounded_square",
+            "spacing_percent": 25,
         }
         title = {"en": "Bakery rewards", "ar": "مكافآت المخبز"}
         original = image_file()

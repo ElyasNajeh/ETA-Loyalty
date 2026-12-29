@@ -18,18 +18,37 @@ from app.features.marketing.model import (
     DeliveryProvider,
     TargetType,
 )
-from app.features.marketing.schema import AudienceFilters, BirthdaySettings
+from app.features.marketing.schema import (
+    AudienceFilters,
+    BirthdayScheduleView,
+    BirthdaySettings,
+    CampaignView,
+)
 from app.features.merchants.model import Merchant
 from app.features.subscriptions.access import covered
 from app.features.users.model import OWNER_ROLE, User
 
 
-async def read(db: AsyncSession, merchant_id: UUID) -> BirthdaySettings | None:
+async def read(db: AsyncSession, merchant_id: UUID) -> BirthdayScheduleView | None:
     schedule = await db.get(BirthdaySchedule, merchant_id)
-    return (
-        BirthdaySettings.model_validate(schedule, from_attributes=True)
-        if schedule
-        else None
+    if schedule is None:
+        return None
+    campaign = await db.scalar(
+        select(Campaign)
+        .where(
+            Campaign.merchant_id == merchant_id,
+            Campaign.birthday_occurrence.is_not(None),
+        )
+        .order_by(Campaign.created_at.desc(), Campaign.id.desc())
+        .limit(1)
+    )
+    executions = await service.with_counts(
+        db, [CampaignView.model_validate(campaign)] if campaign else [], merchant_id
+    )
+    return BirthdayScheduleView(
+        **BirthdaySettings.model_validate(schedule, from_attributes=True).model_dump(),
+        next_run_at=schedule.next_run_at if schedule.enabled else None,
+        last_execution=executions[0] if executions else None,
     )
 
 
@@ -145,9 +164,9 @@ async def enqueue_due(db: AsyncSession) -> bool:
         id=uuid4(),
         merchant_id=tenant,
         created_by_user_id=schedule.owner_id,
-        title="Happy birthday",
-        title_en="Happy birthday",
-        title_ar="عيد ميلاد سعيد",
+        title=schedule.title_en or "Happy birthday",
+        title_en=schedule.title_en or "Happy birthday",
+        title_ar=schedule.title_ar or "عيد ميلاد سعيد",
         message=schedule.message_en,
         message_en=schedule.message_en,
         message_ar=schedule.message_ar,

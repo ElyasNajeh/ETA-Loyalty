@@ -9,7 +9,7 @@ from app.features.authorization.registry import ROLE_IDS, RoleName
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 PREVIOUS = "0003_merchant_tenancy"
-HEAD = "0024_wallet_notification_title"
+HEAD = "0025_wallet_experience"
 
 
 async def test_registration_codes_backfill_without_altering_branch_or_employee_identity(

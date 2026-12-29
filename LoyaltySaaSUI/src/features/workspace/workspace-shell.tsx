@@ -125,7 +125,7 @@ export function Component() {
         {t('navigation.skip')}
       </a>
       {desktop ? (
-        <Sidebar items={items} branding={branding} />
+        <Sidebar items={items} branding={branding} collapsed={collapsed} />
       ) : (
         <dialog
           ref={drawer}

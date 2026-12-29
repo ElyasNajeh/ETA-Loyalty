@@ -80,6 +80,14 @@ async def resolve_purchase(
                 422, "Products apply only to quantity-based stamp earning."
             )
         return data.purchase_quantity, []
+    if (
+        not data.products
+        and data.purchase_quantity is None
+        and data.purchase_amount is not None
+        and data.purchase_amount > 0
+    ):
+        # A purchase containing no eligible products earns zero stamps.
+        return 0, []
     if not data.products or data.purchase_quantity is not None:
         raise HTTPException(
             422, "Select eligible products and enter their purchased quantities."
