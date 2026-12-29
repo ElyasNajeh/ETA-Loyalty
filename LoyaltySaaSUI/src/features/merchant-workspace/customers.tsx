@@ -69,7 +69,7 @@ function Customers() {
     },
     {
       accessorKey: 'points_balance',
-      header: t('owner.totalBalance'),
+      header: t(api.programType === 'STAMPS' ? 'owner.totalStampBalance' : 'owner.totalBalance'),
       cell: ({ row }) =>
         row.original.points_balance == null
           ? '—'
@@ -141,7 +141,14 @@ function Customers() {
           <ListSelect
             label={t('manage.sortBy')}
             value={state.sort}
-            options={availableSorts.map((sort) => [sort, t(`owner.sort.${sort}`)])}
+            options={availableSorts.map((sort) => [
+              sort,
+              t(
+                sort === 'points_balance' && api.programType === 'STAMPS'
+                  ? 'owner.availableStampBalance'
+                  : `owner.sort.${sort}`,
+              ),
+            ])}
             onChange={(value) => state.setCriterion('sort_by', value)}
           />
           <ListSelect

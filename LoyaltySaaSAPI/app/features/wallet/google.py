@@ -291,6 +291,14 @@ class GoogleWallet:
             current_points = current.get("loyaltyPoints")
             updated_points = changes.get("loyaltyPoints")
             if (
+                isinstance(current_points, dict)
+                and isinstance(updated_points, dict)
+                and current_points.get("localizedLabel") is not None
+                and "localizedLabel" not in updated_points
+            ):
+                # PATCH preserves omitted nested fields, including a previous stamp label.
+                changes["loyaltyPoints"] = {**updated_points, "localizedLabel": None}
+            if (
                 notify_balance
                 and collection == "loyaltyObject"
                 and desired.get("state") == "ACTIVE"
@@ -375,15 +383,19 @@ _LOCALIZED_CLASS_NAMES = {
 _HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 
 
+def _localized_default_value(localized: object) -> object:
+    if isinstance(localized, dict):
+        default = localized.get("defaultValue")
+        if isinstance(default, dict):
+            return default.get("value")
+    return None
+
+
 def _class_field_matches(current: dict, key: str, desired: object) -> bool:
     value = current.get(key)
     if key not in current and key in _LOCALIZED_CLASS_NAMES:
         # Google can return only the localized representation for bilingual names.
-        localized = current.get(_LOCALIZED_CLASS_NAMES[key])
-        if isinstance(localized, dict):
-            default = localized.get("defaultValue")
-            if isinstance(default, dict):
-                value = default.get("value")
+        value = _localized_default_value(current.get(_LOCALIZED_CLASS_NAMES[key]))
     if (
         key == "hexBackgroundColor"
         and isinstance(value, str)
@@ -403,7 +415,38 @@ def _barcode_type(value: object) -> object:
 def _object_field_matches(current: object, key: str, desired: object) -> bool:
     if key == "barcode" and isinstance(current, dict):
         current = {**current, "type": _barcode_type(current.get("type"))}
+    if (
+        key == "loyaltyPoints"
+        and isinstance(current, dict)
+        and isinstance(desired, dict)
+    ):
+        # Google can omit the duplicate plain label when it returns the localized label.
+        has_localized_label = "localizedLabel" in desired
+        if "label" not in current and has_localized_label:
+            current = {
+                **current,
+                "label": _localized_default_value(current.get("localizedLabel")),
+            }
+        if not has_localized_label and current.get("localizedLabel") is not None:
+            return False
+        if not _loyalty_balance_matches(current.get("balance"), desired.get("balance")):
+            return False
     return _matches(current, desired)
+
+
+def _loyalty_balance_matches(current: object, desired: object) -> bool:
+    if not isinstance(current, dict) or not isinstance(desired, dict):
+        return False
+    variants = [
+        key
+        for key in ("string", "int", "double", "money")
+        if current.get(key) is not None
+    ]
+    if len(variants) != 1:
+        return False
+    key = variants[0]
+    value, expected = current[key], desired.get(key)
+    return type(value) is type(expected) and value == expected
 
 
 def _matches(current, desired) -> bool:

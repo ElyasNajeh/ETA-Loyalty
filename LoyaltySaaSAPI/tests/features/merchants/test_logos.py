@@ -7,6 +7,7 @@ from app.core.config import settings
 from app.core.request_limits import MAX_IMAGE_BYTES
 from app.features.authorization.registry import RoleName
 from app.features.branches.model import Branch
+from app.features.loyalty.model import LoyaltySettings, ProgramType
 from app.features.merchants import logos
 from app.features.merchants.model import Merchant
 from app.shared.images import image_path
@@ -34,6 +35,8 @@ async def test_employee_logo_uses_live_own_scope(
         merchant.name_ar, merchant.name_en = "المتجر", "Test Merchant"
         branch = await db.get(Branch, own[1][0].id)
         branch.name_ar, branch.name_en = "الفرع", "Branch 1"
+        loyalty = await db.get(LoyaltySettings, own[0].id)
+        loyalty.program_type = ProgramType.STAMPS
     await make_user("branding-owner", role=RoleName.MERCHANT_OWNER, tenant=own)
     await make_user("branding-employee", tenant=own)
     await make_user("other-employee", tenant=other)
@@ -69,6 +72,7 @@ async def test_employee_logo_uses_live_own_scope(
         assert names.status_code == 200
         assert "no-store" in names.headers["cache-control"]
         assert names.json() == {
+            "program_type": "STAMPS",
             "merchant": {
                 "name": "Test Merchant",
                 "name_ar": "المتجر",

@@ -914,12 +914,15 @@ async def test_independent_permissions_and_cross_tenant_access(
     assert (await shop.clerk.get(f"{CUSTOMERS}/{shop.customer}")).status_code == 403
     lookup = await shop.clerk.post(LOOKUP, json={"loyalty_code": code})
     assert lookup.json()["items"] == [
-        {"id": shop.customer, "full_name": "Redemption Customer"}
+        {"id": shop.customer, "full_name": "Redemption Customer", "loyalty_code": code}
     ]
     phone = await shop.clerk.post(LOOKUP, json={"search": "+1 (202) 555-0143"})
-    assert phone.json() == lookup.json()
     name = await shop.clerk.post(LOOKUP, json={"search": "redemption"})
-    assert name.json() == lookup.json()
+    search_page = {
+        **lookup.json(),
+        "items": [{"id": shop.customer, "full_name": "Redemption Customer"}],
+    }
+    assert phone.json() == name.json() == search_page
     _, valid = await prepare(shop.clerk, shop.customer, local_reward)
     assert (await shop.admin.post(CONFIRM, json=valid)).status_code == 403
     assert (
@@ -1207,6 +1210,7 @@ async def test_employee_service_respects_live_settings_and_cross_branch_redempti
 async def test_stamp_switch_preserves_history_and_redeems_whole_units(shop):
     owner = shop.owner
     initial = (await owner.get(SETTINGS)).json()
+    assert (await owner.get("/api/v1/my/merchant")).json()["program_type"] == "POINTS"
     old = await make_reward(owner, points=7)
     before = await earn(shop.second, shop.customer, 7)
     switch = f"{SETTINGS}/program"
@@ -1220,6 +1224,7 @@ async def test_stamp_switch_preserves_history_and_redeems_whole_units(shop):
     switched = await owner.post(switch, json=request)
     assert switched.is_success, switched.text
     assert switched.json()["program_type"] == "STAMPS"
+    assert (await owner.get("/api/v1/my/merchant")).json()["program_type"] == "STAMPS"
     assert (
         await owner.post(switch, json={**request, "program_type": "POINTS"})
     ).status_code == 409
@@ -1297,6 +1302,9 @@ async def test_stamp_switch_preserves_history_and_redeems_whole_units(shop):
         "earned_points": 13,
         "redeemed_points": 10,
         "net_points": 3,
+        "recorded_purchases": [
+            {"currency": before["currency"], "total_amount": "70.0000"}
+        ],
     }
     original = await owner.get(TRANSACTIONS, params={"program_type": "POINTS"})
     assert {row["program_type"] for row in original.json()["items"]} == {"POINTS"}

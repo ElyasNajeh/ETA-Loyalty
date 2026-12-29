@@ -27,6 +27,7 @@ import {
   type Schema,
 } from './api'
 import { InvalidBranch } from './presentation'
+import { loyaltyActionLabel } from './loyalty-input'
 import { RewardCard } from './reward-catalog'
 import { rewardImage, rewardName, rewardTypes } from './reward-model'
 
@@ -112,7 +113,7 @@ function Rewards() {
         )}
         {row.is_active && canRedeem && (
           <Button variant="ghost" disabled={!redeemable} onClick={() => setReward(row.id)}>
-            {t('owner.action.redeem')}
+            {t(loyaltyActionLabel('redeem', row.program_type ?? api.programType))}
           </Button>
         )}
       </div>
@@ -126,7 +127,7 @@ function Rewards() {
     },
     {
       accessorKey: 'points_required',
-      header: t('owner.rewardCost'),
+      header: t(api.programType === 'STAMPS' ? 'owner.rewardStampCost' : 'owner.rewardCost'),
       cell: ({ row }) =>
         row.original.program_type === 'STAMPS'
           ? t('owner.stampsValue', { points: count(row.original.points_required) })
@@ -163,7 +164,14 @@ function Rewards() {
                 [t('owner.rewardTotal'), count(data.reward_count)],
                 [t('owner.rewardActive'), count(data.active_reward_count)],
                 [t('owner.rewardRedemptions'), count(data.activity.redemptions.current)],
-                [t('owner.redeemed'), count(data.activity.redeemed_points.current)],
+                [
+                  t(
+                    data.activity.program_type === 'STAMPS'
+                      ? 'owner.redeemedStamps'
+                      : 'owner.redeemed',
+                  ),
+                  count(data.activity.redeemed_points.current),
+                ],
               ]}
             />
           )}
@@ -212,7 +220,14 @@ function Rewards() {
           <ListSelect
             label={t('manage.sortBy')}
             value={state.sort}
-            options={sorts.map((value) => [value, t(`owner.rewardSort.${value}`)])}
+            options={sorts.map((value) => [
+              value,
+              t(
+                value === 'points_required' && api.programType === 'STAMPS'
+                  ? 'owner.rewardStampCost'
+                  : `owner.rewardSort.${value}`,
+              ),
+            ])}
             onChange={(value) => state.setCriterion('sort_by', value)}
           />
           <ListSelect

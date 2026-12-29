@@ -1,6 +1,8 @@
 import asyncio
+import json
 import re
 from dataclasses import dataclass
+from hashlib import sha256
 from io import BytesIO
 from secrets import token_hex
 from uuid import UUID
@@ -32,6 +34,7 @@ from app.features.wallet.identities import ensure_google_class
 from app.features.wallet.model import (
     ACTIVE_JOBS,
     BRANCH_LOGOS,
+    BRANCH_STAMPS,
     BRANCH_STRIPS,
     BranchCardDesign,
     CardDesign,
@@ -39,7 +42,12 @@ from app.features.wallet.model import (
     GoogleObject,
     WalletJob,
 )
-from app.features.wallet.passkit import _decode_asset, _default_icon, earning_rules
+from app.features.wallet.passkit import (
+    _decode_asset,
+    _default_icon,
+    earning_rules,
+    stamp_artwork,
+)
 from app.features.wallet.proximity import google_locations, pass_locations
 from app.features.subscriptions.access import covered, require_coverage
 from app.features.wallet.service import STRIPS, _read_asset
@@ -154,6 +162,7 @@ def object_content(
     customer: Customer,
     active: bool,
     unit: ProgramType = ProgramType.POINTS,
+    stamp_image_url: str | None = None,
 ) -> dict:
     return {
         "id": identity.object_id,
@@ -161,6 +170,9 @@ def object_content(
         "state": "ACTIVE" if active else "INACTIVE",
         "accountName": customer.full_name,
         "barcode": {"type": "QR_CODE", "value": customer.loyalty_code},
+        "heroImage": _image(stamp_image_url, "Stamp card progress")
+        if stamp_image_url
+        else None,
         "loyaltyPoints": {
             "label": "Stamps" if unit == ProgramType.STAMPS else "Points",
             **(
@@ -171,6 +183,23 @@ def object_content(
             "balance": {"string": str(customer.points_balance)},
         },
     }
+
+
+def _stamp_version(design: CardDesign | BranchCardDesign) -> str:
+    style = design.stamp_style if isinstance(design, BranchCardDesign) else None
+    image = design.stamp_image_path if isinstance(design, BranchCardDesign) else None
+    colors = [
+        design.background_color,
+        (style or {}).get("earned_color"),
+        (style or {}).get("unearned_color"),
+    ]
+    visual = json.dumps([colors, _stamp_positions(design), image])
+    return sha256(visual.encode()).hexdigest()[:16]
+
+
+def _stamp_positions(design: CardDesign | BranchCardDesign) -> int:
+    style = design.stamp_style if isinstance(design, BranchCardDesign) else None
+    return (style or {}).get("visible_positions", 10)
 
 
 async def _enqueue(
@@ -232,15 +261,17 @@ async def _snapshot(
             subscribed,
             subscribed and merchant.is_active,
         )
-    identity, program, customer, merchant_active, subscribed, unit = (
+    identity, program, customer, merchant, subscribed, unit, default, custom = (
         await db.execute(
             select(
                 GoogleObject,
                 GoogleClass,
                 Customer,
-                Merchant.is_active,
+                Merchant,
                 _customer_coverage(),
                 LoyaltySettings.program_type,
+                CardDesign,
+                BranchCardDesign,
             )
             .join(GoogleClass, GoogleClass.id == GoogleObject.class_ref)
             .join(
@@ -249,20 +280,35 @@ async def _snapshot(
                 & (Customer.merchant_id == GoogleObject.merchant_id),
             )
             .join(Merchant, Merchant.id == GoogleObject.merchant_id)
+            .join(CardDesign, CardDesign.merchant_id == GoogleObject.merchant_id)
+            .outerjoin(
+                BranchCardDesign,
+                (BranchCardDesign.merchant_id == Customer.merchant_id)
+                & (BranchCardDesign.branch_id == Customer.registration_branch_id),
+            )
             .join(
                 LoyaltySettings, LoyaltySettings.merchant_id == GoogleObject.merchant_id
             )
             .where(GoogleObject.id == target)
         )
     ).one()
+    active = merchant.is_active and customer.is_active
+    artwork = None
+    if active and subscribed and unit == ProgramType.STAMPS:
+        appearance = custom or default
+        earned = min(customer.points_balance, _stamp_positions(appearance))
+        revision = _stamp_version(appearance)
+        artwork = _asset_url(
+            merchant,
+            "stamp-art",
+            f"{customer.registration_branch_id.hex}-{revision}-{earned}",
+        )
     return (
         identity,
-        object_content(
-            identity, program, customer, merchant_active and customer.is_active, unit
-        ),
+        object_content(identity, program, customer, active, unit, artwork),
         program.id,
         subscribed,
-        merchant_active and customer.is_active and subscribed,
+        active and subscribed,
     )
 
 
@@ -527,6 +573,8 @@ def _render_asset(kind: str, raw: bytes | None) -> bytes:
 
 
 async def asset(db: AsyncSession, slug: str, kind: str, version: str) -> bytes:
+    if kind == "stamp-art":
+        return await _stamp_asset(db, slug, version)
     async with db.begin():
         if kind in {"branch-logo", "branch-strip"}:
             column = (
@@ -562,6 +610,57 @@ async def asset(db: AsyncSession, slug: str, kind: str, version: str) -> bytes:
         else:
             key, raw = kind, await _merchant_asset(db, slug, kind, version)
     return await to_thread.run_sync(_render_asset, key, raw, limiter=_asset_slots)
+
+
+async def _stamp_asset(db: AsyncSession, slug: str, version: str) -> bytes:
+    branch, revision, earned = version.split("-")
+    async with db.begin():
+        row = (
+            await db.execute(
+                select(Merchant.id, CardDesign, BranchCardDesign)
+                .join(Branch, Branch.merchant_id == Merchant.id)
+                .join(CardDesign, CardDesign.merchant_id == Merchant.id)
+                .outerjoin(
+                    BranchCardDesign,
+                    (BranchCardDesign.branch_id == Branch.id)
+                    & (BranchCardDesign.merchant_id == Merchant.id),
+                )
+                .where(
+                    Merchant.slug == slug,
+                    Merchant.is_active,
+                    Branch.id == UUID(hex=branch),
+                    select(GoogleClass.id)
+                    .where(GoogleClass.merchant_id == Merchant.id)
+                    .exists(),
+                )
+                .with_for_update(read=True, of=Merchant)
+            )
+        ).one_or_none()
+        if row is None:
+            raise HTTPException(404, "Card image not found.")
+        merchant, design, custom = row
+        appearance = custom or design
+        if revision != _stamp_version(appearance) or int(earned) > _stamp_positions(
+            appearance
+        ):
+            raise HTTPException(404, "Card image not found.")
+        raw = await _read_asset(
+            BRANCH_STAMPS, merchant, custom.stamp_image_path if custom else None
+        )
+
+    def render() -> bytes:
+        image = stamp_artwork(
+            (1032, 336),
+            appearance.background_color,
+            custom.stamp_style if custom else None,
+            int(earned),
+            _decode_asset(raw),
+        )
+        output = BytesIO()
+        image.save(output, "PNG")
+        return output.getvalue()
+
+    return await to_thread.run_sync(render, limiter=_asset_slots)
 
 
 async def _merchant_asset(

@@ -15,11 +15,12 @@ from app.core.logging import log_event
 from app.core.config import settings
 from app.features.customers.model import Customer
 from app.features.customers.proof import resolve_customer_proof
-from app.features.loyalty.model import LoyaltySettings
+from app.features.loyalty.model import LoyaltySettings, ProgramType
 from app.features.marketing.apple import latest_offer
 from app.features.merchants.model import Merchant
 from app.features.wallet.model import (
     BRANCH_LOGOS,
+    BRANCH_STAMPS,
     BRANCH_STRIPS,
     BranchCardDesign,
     CardDesign,
@@ -134,6 +135,13 @@ async def _content(db: AsyncSession, pass_id: UUID) -> tuple[PassContent, dateti
         if custom and custom.strip_image_path
         else await _read_asset(STRIPS, merchant.id, design.strip_image_path)
     )
+    stamp_image = (
+        await _read_asset(BRANCH_STAMPS, merchant.id, custom.stamp_image_path)
+        if custom
+        and program.program_type == ProgramType.STAMPS
+        and custom.stamp_image_path
+        else None
+    )
     design = custom or design
     content = PassContent(
         serial=wallet_pass.serial_number,
@@ -158,6 +166,9 @@ async def _content(db: AsyncSession, pass_id: UUID) -> tuple[PassContent, dateti
         title_ar=design.card_title_ar,
         merchant_name_ar=merchant.name_ar,
         merchant_description_ar=merchant.description_ar,
+        stamp_style=custom.stamp_style if custom else None,
+        stamp_image=stamp_image,
+        notification_title=custom.notification_title if custom else None,
         offer=offer
         if (
             customer.is_active

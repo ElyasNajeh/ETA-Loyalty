@@ -1,4 +1,5 @@
 import asyncio
+import sys
 
 import httpx
 import pytest
@@ -7,6 +8,17 @@ from sqlalchemy.exc import OperationalError
 from app.features.wallet import worker
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
+
+
+async def test_standalone_worker_import_registers_orm_relationships():
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        "import app.features.wallet.worker; from sqlalchemy.orm import configure_mappers; configure_mappers()",
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await asyncio.wait_for(process.communicate(), timeout=15)
+    assert process.returncode == 0, stderr.decode()
 
 
 async def test_worker_recovers_from_claim_database_failure(factory, monkeypatch):

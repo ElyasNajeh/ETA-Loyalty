@@ -14,10 +14,12 @@ from sqlalchemy import Interval, bindparam, delete, func, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import app.features.authorization.model  # noqa: F401 - registers Role and UserPermission
 from app.core.config import settings
 from app.core.logging import configure_logging, log_event
 from app.core.redis import create_redis
 from app.db.database import SessionLocal, engine, verify_runtime_role
+from app.features.auth.model import AuthSession
 from app.features.customers.proof import has_promotional_consent
 from app.features.marketing.model import CampaignRecipient, RecipientStatus
 from app.features.marketing.worker import run_campaigns
@@ -452,9 +454,18 @@ async def run_worker(
         try:
             async with SessionLocal.begin() as db:
                 claims = await _claim_jobs(db, google=google_redis is not None)
-                if loop.time() >= cleanup_at:
-                    await _cleanup(db)
-                    cleanup_at = loop.time() + 300
+            if loop.time() >= cleanup_at:
+                cleanup_at = loop.time() + 300
+                try:
+                    async with SessionLocal.begin() as db:
+                        await _cleanup(db)
+                except SQLAlchemyError as exc:
+                    # Retention failures must never roll back a valid claim or starve delivery.
+                    log_event(
+                        logging.WARNING,
+                        "wallet_worker_cleanup_error",
+                        error=type(exc).__name__,
+                    )
             if claims:
                 tasks = (
                     (
@@ -478,6 +489,8 @@ async def run_worker(
                 logging.WARNING,
                 "wallet_worker_database_error",
                 error=type(exc).__name__,
+                sqlstate=getattr(getattr(exc, "orig", None), "sqlstate", None),
+                provider="GOOGLE" if google_redis is not None else "APPLE",
             )
         try:
             await asyncio.wait_for(stop.wait(), timeout=2)
@@ -487,6 +500,9 @@ async def run_worker(
 
 async def main() -> None:
     configure_logging()
+    # The standalone process does not import FastAPI routes that register this relationship.
+    # Configure the complete imported model graph before advertising worker readiness.
+    AuthSession.registry.configure()
     apple = settings.APPLE_WALLET_ENABLED and settings.APPLE_APNS_ENABLED
     google = settings.GOOGLE_WALLET_ENABLED
     stop = asyncio.Event()

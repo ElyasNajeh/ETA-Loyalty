@@ -1,11 +1,13 @@
 import { useCallback, useLayoutEffect, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Outlet } from 'react-router'
+import { Outlet, useOutletContext } from 'react-router'
+import type { WorkspaceBranding } from '@/features/workspace/branding'
 import ar from './ar.json'
 import en from './en.json'
 import './management.css'
 
 export function Component() {
+  const branding = useOutletContext<WorkspaceBranding>()
   const { i18n } = useTranslation()
   const subscribe = useCallback(
     (notify: () => void) => {
@@ -25,5 +27,5 @@ export function Component() {
       i18n.addResourceBundle('en', 'translation', { manage: en }, true)
     }
   }, [i18n, ready])
-  return ready ? <Outlet /> : null
+  return ready ? <Outlet context={branding} /> : null
 }

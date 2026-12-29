@@ -61,6 +61,21 @@ DO UPDATE SET updated_at = clock_timestamp(),
                                      THEN clock_timestamp() ELSE wallet_update_jobs.next_attempt_at END
 """)
 
+_QUEUE_GOOGLE_OBJECTS = text("""
+WITH changed AS (
+    UPDATE google_wallet_objects AS object
+       SET update_tag = object.update_tag + 1, updated_at = clock_timestamp()
+      FROM customers
+     WHERE object.merchant_id = :merchant AND customers.merchant_id = object.merchant_id
+       AND customers.id = object.customer_id AND customers.registration_branch_id = :branch
+    RETURNING object.id, object.merchant_id
+)
+INSERT INTO wallet_update_jobs (id, merchant_id, google_object_id)
+SELECT gen_random_uuid(), merchant_id, id FROM changed
+ON CONFLICT (google_object_id) WHERE status IN ('PENDING', 'PROCESSING') AND google_object_id IS NOT NULL
+DO UPDATE SET updated_at = clock_timestamp()
+""")
+
 
 async def _snapshot(
     db: AsyncSession,
@@ -114,6 +129,7 @@ def _response(
         has_custom_strip=bool(custom and custom.strip_image_path),
         has_stamp_image=bool(custom and custom.stamp_image_path),
         stamp_style=custom.stamp_style if custom else None,
+        notification_title=custom.notification_title if custom else None,
         program_type=progress[0],
         stamp_threshold=progress[1],
     )
@@ -295,6 +311,10 @@ async def save(
                 await db.flush()
                 await db.refresh(custom, ["updated_at"])
                 await db.execute(_QUEUE_APPLE, {"merchant": merchant, "branch": branch})
+                if (await stamp_progress(db, merchant))[0] == ProgramType.STAMPS:
+                    await db.execute(
+                        _QUEUE_GOOGLE_OBJECTS, {"merchant": merchant, "branch": branch}
+                    )
                 if settings.GOOGLE_WALLET_ENABLED or await db.scalar(
                     select(GoogleClass.id).where(
                         GoogleClass.merchant_id == merchant,

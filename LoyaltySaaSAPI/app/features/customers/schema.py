@@ -155,6 +155,7 @@ class CustomerWalletSession(StrictInput):
     merchant_name_en: str | None
     points: str
     qr_code_data_uri: str
+    loyalty_code: str | None = None
     promotional_consent: bool
     appearance: CustomerCardAppearance | None = None
 

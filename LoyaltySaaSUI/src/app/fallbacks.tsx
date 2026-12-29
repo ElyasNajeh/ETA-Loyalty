@@ -1,8 +1,16 @@
 import { CircleAlert, FileQuestion } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
+import { Link, Navigate, useLocation } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { AsyncContent } from '@/components/shared/async-content'
+
+export function AdminSettingsRedirect() {
+  const { pathname, search, hash } = useLocation()
+  const params = new URLSearchParams(search)
+  const section = pathname.split('/').at(-1)
+  params.set('tab', section === 'pricing' || section === 'appearance' ? section : 'account')
+  return <Navigate replace to={{ pathname: '/admin/settings', search: params.toString(), hash }} />
+}
 
 export function InitialRouteLoading() {
   return (

@@ -40,11 +40,15 @@ export function CustomerMetrics({ period }: { period: ReportPeriod }) {
         )}
       </QuerySection>
       <QuerySection query={loyalty}>
-        {({ outstanding_points }) => (
+        {({ outstanding_points, activity }) => (
           <StatGrid
             stats={[
               {
-                label: t('owner.outstandingPoints'),
+                label: t(
+                  activity.program_type === 'STAMPS'
+                    ? 'owner.outstandingStamps'
+                    : 'owner.outstandingPoints',
+                ),
                 value: formatInteger(outstanding_points, language),
                 icon: Coins,
               },

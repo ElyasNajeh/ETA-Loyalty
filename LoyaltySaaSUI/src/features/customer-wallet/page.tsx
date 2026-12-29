@@ -1,5 +1,6 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Controller } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useSearchParams } from 'react-router'
 import * as z from 'zod/mini'
@@ -20,6 +21,8 @@ import type { components } from '@/lib/api/generated'
 import { businessTimeZone, formatInteger } from '@/lib/format'
 import { mapFieldErrors, useSubmissionLock, useValidatedForm } from '@/lib/forms'
 import { StampProgress } from './stamp-progress'
+import { CardCode } from './card-code'
+import { BirthdayField } from './birthday-field'
 import { ProgramInfo } from './program-info'
 import appleAr from './badges/apple-ar.svg'
 import appleEn from './badges/apple-en.svg'
@@ -179,12 +182,22 @@ function WalletAccess({ enrolled = false }: { enrolled?: boolean }) {
   const {
     preferences: { language },
   } = usePreferences()
-  // The cookie supplies the wallet identity. Keep the result local to this page visit.
-  const [card, setCard] = useState<CustomerCard>()
+  const view = useId()
+  const cache = useQueryClient()
+  const [opened, setOpened] = useState(false)
   const [withdrawn, setWithdrawn] = useState(false)
-  const [error, setError] = useState<ApiError>()
-  const [pending, setPending] = useState(false)
-  const lock = useSubmissionLock()
+  // Proof cookies supply identity. Use a per-visit query and discard it when the view unmounts.
+  const query = useQuery<CustomerCard, ApiError>({
+    queryKey: ['private-wallet-card', view],
+    queryFn: ({ signal }) => apiRequest(`${customerApi}/wallet-session`, { signal }),
+    enabled: opened,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: true,
+  })
+  const error = query.error ?? undefined
+  const card = error?.info.status === 401 || error?.info.status === 403 ? undefined : query.data
   return (
     <>
       {card ? (
@@ -225,14 +238,24 @@ function WalletAccess({ enrolled = false }: { enrolled?: boolean }) {
                     language,
                   )}
             </h2>
-            <p>
-              {t(card.program_type === 'STAMPS' ? 'monitor.stampBalance' : 'monitor.cardBalance', {
-                points: formatInteger(card.points, language),
-              })}
-            </p>
+            {card.program_type === 'STAMPS' ? (
+              <StampProgress
+                balance={BigInt(card.points)}
+                language={language}
+                style={card.appearance?.stamp_style}
+                image={
+                  card.appearance?.has_stamp_image
+                    ? apiResourceUrl(`${customerApi}/wallet-session/design/stamp`)
+                    : undefined
+                }
+              />
+            ) : (
+              <p>{t('monitor.cardBalance', { points: formatInteger(card.points, language) })}</p>
+            )}
             {/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(card.qr_code_data_uri) && (
               <img src={card.qr_code_data_uri} alt={t('monitor.cardQr')} width={180} height={180} />
             )}
+            <CardCode code={card.loyalty_code} />
           </div>
           <WalletButtons merchant={card.merchant_slug} />
           {card.merchant_slug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(card.merchant_slug) && (
@@ -240,14 +263,17 @@ function WalletAccess({ enrolled = false }: { enrolled?: boolean }) {
               to={`/rewards/${card.merchant_slug}`}
               className="text-sm font-semibold underline underline-offset-4"
             >
-              {t('monitor.loyaltyProgram')}
+              {t('monitor.programAndRewards')}
             </Link>
           )}
           <PrivateRewards appearance={card.appearance} />
           {card.promotional_consent && (
             <ConsentWithdrawal
               onWithdrawn={() => {
-                setCard({ ...card, promotional_consent: false })
+                cache.setQueryData(['private-wallet-card', view], {
+                  ...card,
+                  promotional_consent: false,
+                })
                 setWithdrawn(true)
               }}
             />
@@ -268,20 +294,11 @@ function WalletAccess({ enrolled = false }: { enrolled?: boolean }) {
             <FormFailure error={error} />
           )}
           <LoadingButton
-            pending={pending}
-            onClick={() =>
-              void lock(async () => {
-                setError(undefined)
-                setPending(true)
-                try {
-                  setCard(await apiRequest<CustomerCard>(`${customerApi}/wallet-session`))
-                } catch (failure) {
-                  setError(normalizeApiError(failure))
-                } finally {
-                  setPending(false)
-                }
-              })
-            }
+            pending={query.isFetching}
+            onClick={() => {
+              if (opened) void query.refetch({ cancelRefetch: false })
+              else setOpened(true)
+            }}
           >
             {t('monitor.recoverAction')}
           </LoadingButton>
@@ -680,16 +697,12 @@ function EnrollmentForm({ info, code }: { info: EnrollmentPage; code: string }) 
             autoComplete="tel"
             dir="ltr"
           />
-          <TextField
-            label={t('monitor.birthDate')}
-            field={form.register('date_of_birth')}
-            error={form.formState.errors.date_of_birth?.message}
-            type="date"
-            min="0001-01-01"
-            max={today}
-            description={t('monitor.birthDateHelp')}
-            autoComplete="bday"
-            dir="ltr"
+          <Controller
+            name="date_of_birth"
+            control={form.control}
+            render={({ field, fieldState }) => (
+              <BirthdayField field={field} error={fieldState.error?.message} />
+            )}
           />
           <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg bg-muted/50 p-3 text-sm">
             <input

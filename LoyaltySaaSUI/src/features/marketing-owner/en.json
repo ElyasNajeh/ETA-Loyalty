@@ -10,7 +10,11 @@
   },
   "checkingDelivery": "Checking Wallet eligibility…",
   "checkingCoverage": "Current subscription coverage could not yet be verified.",
-  "providerUnavailable": "Delivery is disabled for this provider. Contact support or choose an available provider.",
+  "providerUnavailable": "Delivery is unavailable. Select an available Wallet provider or save a draft.",
+  "applePassUpdatesDisabled": "Apple pass updates are disabled. The platform administrator must enable Apple Wallet and APNs before Apple delivery is available.",
+  "googleWalletDisabled": "Google Wallet is disabled. The platform administrator must configure and enable Google Wallet before Google delivery is available.",
+  "applePromotionsDisabled": "Apple promotional delivery is turned off by the platform administrator. Save a draft or select an enabled provider.",
+  "googlePromotionsDisabled": "Google promotional delivery is turned off by the platform administrator. Save a draft or select an enabled provider.",
   "marketingDisabled": "Marketing is disabled for this merchant.",
   "noWalletCards": "There are no saved or registered cards for this provider in the audience.",
   "noEligible": "No customers meet the consent and active coverage requirements for this provider.",
@@ -143,7 +147,9 @@
     "inactive_since": "Inactive since",
     "minimum_visits": "Minimum completed visits",
     "minimum_points": "Minimum points",
-    "upcoming_days": "Number of days including today"
+    "upcoming_days": "Number of days including today",
+    "minimum_stamps": "Minimum stamps",
+    "minimum_balance": "Minimum loyalty balance"
   },
   "segment": {
     "all": "All eligible customers",
@@ -182,5 +188,6 @@
     "campaign_blocked": "Campaign blocked",
     "campaign_started": "Processing started",
     "generic": "Campaign activity"
-  }
+  },
+  "appleStampPreviewMessage": "Your loyalty balance is now [current balance] stamps."
 }

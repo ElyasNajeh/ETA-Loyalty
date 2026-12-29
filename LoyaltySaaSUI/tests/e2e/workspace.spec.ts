@@ -132,7 +132,7 @@ test('the account menu reaches the existing password form and reuses the all-dev
   await menu.focus()
   await menu.press('Enter')
   await page.getByRole('link', { name: 'Change password' }).click()
-  await expect(page).toHaveURL(/\/admin\/account#change-password$/)
+  await expect(page).toHaveURL(/\/admin\/settings\?tab=account#change-password$/)
   await expect(page.locator('#change-password')).toBeFocused()
   await expect(page.locator('input[name="current_password"]')).toHaveCount(1)
   await menu.click()

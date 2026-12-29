@@ -231,7 +231,11 @@ function Audience({ campaign }: { campaign: CampaignDetail }) {
         const value = filters?.[field]
         return value == null ? null : (
           <p key={field}>
-            {t(`marketingOwner.field.${field}`)}{' '}
+            {t(
+              field === 'minimum_points'
+                ? 'marketingOwner.field.minimum_balance'
+                : `marketingOwner.field.${field}`,
+            )}{' '}
             <bdi>{field.startsWith('minimum') ? formatInteger(value, api.language) : value}</bdi>
           </p>
         )

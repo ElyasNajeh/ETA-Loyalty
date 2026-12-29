@@ -104,21 +104,25 @@ test('the registration date control fits in both directions on touch viewports',
   )
   await page.setViewportSize({ width: 320, height: 760 })
   await page.goto(`/enroll/${code}`)
-  const date = page.locator('input[type="date"]')
+  const date = page.getByRole('group', { name: /تاريخ الميلاد|Date of birth/ })
   await expect(date).toHaveAccessibleName(/تاريخ الميلاد.*اختياري/)
-  await date.fill('2000-02-29')
+  await date.getByRole('textbox', { name: 'اليوم' }).fill('٢٩')
+  await date.getByRole('textbox', { name: 'الشهر' }).fill('2')
+  await date.getByRole('textbox', { name: 'السنة' }).fill('2000')
   for (const direction of ['rtl', 'ltr']) {
     await expect(page.locator('html')).toHaveAttribute('dir', direction)
     for (const width of [320, 375, 390, 414, 768, 1024, 1440, 1920]) {
       await page.setViewportSize({ width, height: 760 })
-      const metrics = await date.evaluate((input) => {
-        const box = input.getBoundingClientRect()
-        const field = input.parentElement?.getBoundingClientRect()
+      const metrics = await date.evaluate((group) => {
+        const field = group.getBoundingClientRect()
+        const inputs = Array.from(group.querySelectorAll('input'), (input) =>
+          input.getBoundingClientRect(),
+        )
         return {
-          right: box.right,
-          left: box.left,
-          fieldRight: field?.right ?? 0,
-          fieldLeft: field?.left ?? 0,
+          right: Math.max(...inputs.map((box) => box.right)),
+          left: Math.min(...inputs.map((box) => box.left)),
+          fieldRight: field.right,
+          fieldLeft: field.left,
           viewport: document.documentElement.scrollWidth,
         }
       })
@@ -129,5 +133,7 @@ test('the registration date control fits in both directions on touch viewports',
     if (direction === 'rtl') await page.getByRole('button', { name: /English/ }).click()
   }
   await expect(date).toHaveAccessibleName('Date of birth (optional)')
-  await expect(date).toHaveValue('2000-02-29')
+  await expect(date.getByRole('textbox', { name: 'Day' })).toHaveValue('29')
+  await expect(date.getByRole('textbox', { name: 'Month' })).toHaveValue('02')
+  await expect(date.getByRole('textbox', { name: 'Year' })).toHaveValue('2000')
 })

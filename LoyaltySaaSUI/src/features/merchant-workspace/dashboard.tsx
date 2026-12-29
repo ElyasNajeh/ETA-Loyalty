@@ -14,6 +14,7 @@ import type { ApiError } from '@/lib/api/errors'
 import { formatDate, formatInteger } from '@/lib/format'
 import { branchName, branchOperational, useOwnerApi, useOwnerBranch, type Schema } from './api'
 import { CoverageStatus, InvalidBranch } from './presentation'
+import { transactionLabel } from './loyalty-input'
 
 const Trend = lazy(() => import('@/features/dashboard/charts'))
 import { OperationActions } from './operation-actions'
@@ -132,7 +133,11 @@ function Overview({ data, branchId }: { data: Dashboard; branchId?: string }) {
         </p>
       </Panel>
       <Panel title={t('owner.quickActions')}>
-        <OperationActions branchId={branchId} operational={Boolean(operational)} />
+        <OperationActions
+          branchId={branchId}
+          operational={Boolean(operational)}
+          programType={data.program_type}
+        />
       </Panel>
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Panel title={t('owner.activity')}>
@@ -187,7 +192,7 @@ function Overview({ data, branchId }: { data: Dashboard; branchId?: string }) {
                 <bdi className="wrap-anywhere text-muted-foreground sm:row-start-1 sm:col-start-2">
                   {branchName(row, language)}
                 </bdi>
-                <span>{t(`owner.transaction.${row.transaction_type}`)}</span>
+                <span>{t(transactionLabel(row.transaction_type, row.program_type))}</span>
                 <time className="text-muted-foreground" dateTime={row.created_at}>
                   {formatDate(row.created_at, language, true)}
                 </time>

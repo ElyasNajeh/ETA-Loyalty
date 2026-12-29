@@ -12,6 +12,7 @@ from pydantic import (
 )
 
 from app.features.branches.schema import BranchCreate, BranchResponse
+from app.features.loyalty.model import ProgramType
 from app.features.subscriptions.schema import (
     InitialSubscription,
     PaymentView,
@@ -138,6 +139,11 @@ class WorkspaceDisplayName(BaseModel):
 class EmployeeWorkspaceNames(BaseModel):
     merchant: WorkspaceDisplayName
     branch: WorkspaceDisplayName
+    program_type: ProgramType
+
+
+class OwnerWorkspaceMerchant(MerchantResponse):
+    program_type: ProgramType
 
 
 class MerchantCreated(MerchantResponse):

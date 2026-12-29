@@ -155,7 +155,7 @@ test('shared account screen verifies identity and confirms password change', asy
   expect(
     await screen.findByRole('heading', { name: 'إعدادات الحساب' }, { timeout: 4000 }),
   ).toBeVisible()
-  expect(within(screen.getByRole('main')).getByText(identity.full_name)).toBeVisible()
+  expect(await within(screen.getByRole('main')).findByText(identity.full_name)).toBeVisible()
   await user.click(screen.getByText('English', { exact: true }))
   const current = container.querySelector<HTMLInputElement>('input[name="current_password"]')
   const next = container.querySelector<HTMLInputElement>('input[name="new_password"]')

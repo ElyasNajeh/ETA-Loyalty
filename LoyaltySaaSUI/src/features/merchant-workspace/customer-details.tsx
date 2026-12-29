@@ -3,6 +3,7 @@ import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useParams } from 'react-router'
 import { AsyncContent } from '@/components/shared/async-content'
+import { CardCode } from '@/features/customer-wallet/card-code'
 import { Button } from '@/components/ui/button'
 import { useIdentity } from '@/features/auth/context'
 import { staffCan } from './staff-access'
@@ -10,7 +11,7 @@ import { validEntityId } from '@/features/auth/contracts'
 import { QuerySection } from '@/features/subscriptions/list-ui'
 import type { ApiError } from '@/lib/api/errors'
 import { businessText, formatDate, formatInteger } from '@/lib/format'
-import { useOwnerApi, useOwnerBranch, type Schema } from './api'
+import { useCustomerDetail, useOwnerApi, useOwnerBranch, type Schema } from './api'
 import { ContextActions } from './operation-actions'
 import { InvalidBranch } from './presentation'
 import { WorkspaceTabs } from './workspace-tabs'
@@ -53,11 +54,7 @@ function CustomerDetails({ customerId }: { customerId: string }) {
   if (returnParams.get('branch') !== (branch.branchId ?? null)) returnParams.delete('page')
   if (branch.branchId) returnParams.set('branch', branch.branchId)
   else returnParams.delete('branch')
-  const detail = useQuery<Customer, ApiError>({
-    queryKey: [...api.key, 'customers', 'detail', customerId],
-    queryFn: ({ signal }) =>
-      api.request(`/my/customers/${customerId}`, { signal, params: { include_history: false } }),
-  })
+  const detail = useCustomerDetail(customerId)
   const [recovery, setRecovery] = useState(false)
   return (
     <div className="grid min-w-0 gap-4">
@@ -86,7 +83,13 @@ function CustomerDetails({ customerId }: { customerId: string }) {
               )}
               initial="overview"
               label="owner.viewCustomer"
-              tabLabel={(tab) => t(`owner.customerTab.${tab}`)}
+              tabLabel={(tab) =>
+                t(
+                  tab === 'balances' && api.programType === 'STAMPS'
+                    ? 'owner.stampBalancesTab'
+                    : `owner.customerTab.${tab}`,
+                )
+              }
             >
               {(tab) =>
                 tab === 'transactions' ? (
@@ -114,7 +117,11 @@ function CustomerDetails({ customerId }: { customerId: string }) {
                           {data.loyalty && (
                             <>
                               <Detail
-                                label={t('owner.totalBalance')}
+                                label={t(
+                                  api.programType === 'STAMPS'
+                                    ? 'owner.totalStampBalance'
+                                    : 'owner.totalBalance',
+                                )}
                                 value={formatInteger(data.loyalty.points_balance, api.language)}
                               />
                               <Detail
@@ -148,7 +155,11 @@ function CustomerDetails({ customerId }: { customerId: string }) {
                       <>
                         <dl>
                           <Detail
-                            label={t('owner.totalBalance')}
+                            label={t(
+                              api.programType === 'STAMPS'
+                                ? 'owner.totalStampBalance'
+                                : 'owner.totalBalance',
+                            )}
                             value={formatInteger(data.loyalty.points_balance, api.language)}
                           />
                         </dl>
@@ -172,6 +183,7 @@ function CustomerDetails({ customerId }: { customerId: string }) {
                     {tab === 'card' && (
                       <>
                         <p>{t(data.is_active ? 'owner.cardActive' : 'owner.cardInactive')}</p>
+                        <CardCode code={data.loyalty_code} />
                         <CustomerWalletStatus customerId={data.id} />
                         {data.is_active && canRecover && (
                           <Button

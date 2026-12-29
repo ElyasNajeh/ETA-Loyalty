@@ -3490,6 +3490,7 @@ export interface components {
             foreground_color?: string | null;
             /** Label Color */
             label_color?: string | null;
+            notification_title?: components["schemas"]["NotificationTitle"] | null;
             /**
              * Remove Logo
              * @default false
@@ -3536,6 +3537,7 @@ export interface components {
             has_strip_image: boolean;
             /** Label Color */
             label_color: string;
+            notification_title?: components["schemas"]["NotificationTitle"] | null;
             /** @default POINTS */
             program_type: components["schemas"]["ProgramType"];
             stamp_style?: components["schemas"]["StampStyle"] | null;
@@ -4400,6 +4402,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Loyalty Code */
+            loyalty_code?: string | null;
         };
         /** CustomerListRow */
         CustomerListRow: {
@@ -4601,6 +4605,8 @@ export interface components {
         /** CustomerWalletSession */
         CustomerWalletSession: {
             appearance?: components["schemas"]["CustomerCardAppearance"] | null;
+            /** Loyalty Code */
+            loyalty_code?: string | null;
             /** Merchant Name */
             merchant_name: string;
             /** Merchant Name Ar */
@@ -4921,6 +4927,7 @@ export interface components {
             /** Merchant Id */
             merchant_id?: string | null;
             period: components["schemas"]["Period"];
+            program_type?: components["schemas"]["ProgramType"] | null;
             /** Recent */
             recent: components["schemas"]["RecentActivity"][];
             /** Redeemed Points */
@@ -4977,6 +4984,7 @@ export interface components {
         EmployeeWorkspaceNames: {
             branch: components["schemas"]["WorkspaceDisplayName"];
             merchant: components["schemas"]["WorkspaceDisplayName"];
+            program_type: components["schemas"]["ProgramType"];
         };
         /** EnrollmentAccepted */
         EnrollmentAccepted: {
@@ -5903,6 +5911,13 @@ export interface components {
              */
             updated_at: string;
         };
+        /** NotificationTitle */
+        NotificationTitle: {
+            /** Ar */
+            ar: string;
+            /** En */
+            en: string;
+        };
         /** OpeningInterval */
         OpeningInterval: {
             /** Closes */
@@ -5945,6 +5960,53 @@ export interface components {
             starts_at: string | null;
             status: components["schemas"]["SubscriptionStatus"];
             subscription_type: components["schemas"]["Plan"] | null;
+        };
+        /** OwnerWorkspaceMerchant */
+        OwnerWorkspaceMerchant: {
+            /** Business Type */
+            business_type: string;
+            /** Business Type Ar */
+            business_type_ar: string | null;
+            /** Business Type En */
+            business_type_en: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Description */
+            description: string | null;
+            /** Description Ar */
+            description_ar: string | null;
+            /** Description En */
+            description_en: string | null;
+            /** Email */
+            email: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Logo */
+            logo: string | null;
+            /** Name */
+            name: string;
+            /** Name Ar */
+            name_ar: string | null;
+            /** Name En */
+            name_en: string | null;
+            /** Phone */
+            phone: string | null;
+            program_type: components["schemas"]["ProgramType"];
+            /** Slug */
+            slug: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** PaginatedResponse[BranchResponse] */
         PaginatedResponse_BranchResponse_: {
@@ -7273,6 +7335,13 @@ export interface components {
             /** Last Error */
             last_error: string | null;
         };
+        /** RecordedPurchases */
+        RecordedPurchases: {
+            /** Currency */
+            currency: string;
+            /** Total Amount */
+            total_amount: string;
+        };
         /** RecoveryConsume */
         RecoveryConsume: {
             /**
@@ -7781,6 +7850,11 @@ export interface components {
             icons: ("coffee" | "croissant" | "burger" | "pizza" | "iceCream" | "cake" | "shoppingBag" | "shirt" | "gift" | "scissors" | "car" | "star" | "heart" | "stamp")[];
             /** Unearned Color */
             unearned_color: string;
+            /**
+             * Visible Positions
+             * @default 10
+             */
+            visible_positions: number;
         };
         /** StartEmailChange */
         StartEmailChange: {
@@ -8049,6 +8123,8 @@ export interface components {
             net_points: number | string;
             /** @default POINTS */
             program_type: components["schemas"]["ProgramType"];
+            /** Recorded Purchases */
+            recorded_purchases?: components["schemas"]["RecordedPurchases"][];
             /** Redeemed Points */
             redeemed_points: number | string;
         };
@@ -17576,7 +17652,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MerchantResponse"];
+                    "application/json": components["schemas"]["OwnerWorkspaceMerchant"];
                 };
             };
             /** @description Unauthorized */
@@ -20251,7 +20327,7 @@ export interface operations {
             header?: never;
             path: {
                 slug: string;
-                kind: "logo" | "strip" | "branch-logo" | "branch-strip";
+                kind: "logo" | "strip" | "branch-logo" | "branch-strip" | "stamp-art";
                 version: string;
             };
             cookie?: never;

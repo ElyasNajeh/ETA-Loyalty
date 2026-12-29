@@ -100,6 +100,7 @@ class BranchCardDesign(Base):
     foreground_color: Mapped[str] = mapped_column(String(7))
     label_color: Mapped[str] = mapped_column(String(7))
     stamp_style: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    notification_title: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     stamp_image_path: Mapped[str | None] = mapped_column(String(36))
     logo_path: Mapped[str | None] = mapped_column(String(36))
     strip_image_path: Mapped[str | None] = mapped_column(String(36))

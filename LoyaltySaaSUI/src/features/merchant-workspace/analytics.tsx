@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Coins, Gift, ReceiptText, UserRoundPlus, Users } from 'lucide-react'
+import { Coins, Gift, ReceiptText, UserRoundPlus, Users, Wallet } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
@@ -12,7 +12,7 @@ import { Panel, StatGrid } from '@/features/dashboard/sections'
 import { BillingTable, QuerySection } from '@/features/subscriptions/list-ui'
 import { useListControls } from '@/hooks/use-list-controls'
 import type { ApiError } from '@/lib/api/errors'
-import { businessText, formatInteger } from '@/lib/format'
+import { businessText, formatCurrency, formatInteger } from '@/lib/format'
 import {
   useCustomerReport,
   useLoyaltyReport,
@@ -116,6 +116,14 @@ function AnalyticsReports({ period }: { period: ReportPeriod }) {
                     value: count(data.behavior.repeat_customers),
                     icon: Users,
                   },
+                  ...(data.purchases ?? []).map(({ currency, total }) => ({
+                    label: t('owner.recordedPurchases', { currency }),
+                    value:
+                      total.current == null
+                        ? '—'
+                        : formatCurrency(String(total.current), currency, language),
+                    icon: Wallet,
+                  })),
                 ]}
               />
               <p className="text-sm text-muted-foreground">{t('owner.repeatCustomerDefinition')}</p>
@@ -132,23 +140,24 @@ function AnalyticsReports({ period }: { period: ReportPeriod }) {
           const earn = totals?.EARN ?? 0
           const redeem = totals?.REDEEM ?? 0
           const reversed = totals?.REVERSAL ?? 0
+          const stamps = data.activity.program_type === 'STAMPS'
           return (
             <>
-              <Panel title={t('owner.analyticsPoints')}>
+              <Panel title={t(stamps ? 'owner.analyticsStamps' : 'owner.analyticsPoints')}>
                 <StatGrid
                   stats={[
                     {
-                      label: t('owner.earned'),
+                      label: t(stamps ? 'owner.earnedStamps' : 'owner.earned'),
                       value: count(data.activity.earned_points.current),
                       icon: Coins,
                     },
                     {
-                      label: t('owner.redeemed'),
+                      label: t(stamps ? 'owner.redeemedStamps' : 'owner.redeemed'),
                       value: count(data.activity.redeemed_points.current),
                       icon: Gift,
                     },
                     {
-                      label: t('owner.outstandingPoints'),
+                      label: t(stamps ? 'owner.outstandingStamps' : 'owner.outstandingPoints'),
                       value: count(data.outstanding_points),
                       icon: Coins,
                     },
@@ -156,6 +165,7 @@ function AnalyticsReports({ period }: { period: ReportPeriod }) {
                 />
                 <Suspense fallback={<AsyncContent state="loading" />}>
                   <Trend
+                    unit={data.activity.program_type}
                     series={data.charts.filter(
                       ({ metric }) => metric === 'earned_points' || metric === 'redeemed_points',
                     )}
@@ -207,6 +217,13 @@ function BranchReport({ period }: { period: ReportPeriod }) {
   const api = useOwnerApi()
   const branch = useOwnerBranch()
   const state = useListControls(branchSorts, 'registrations')
+  const branchMetric = (sort: (typeof branchSorts)[number]) => {
+    if (api.programType === 'STAMPS') {
+      if (sort === 'earned_points') return t('owner.earnedStamps')
+      if (sort === 'redeemed_points') return t('owner.redeemedStamps')
+    }
+    return t(`owner.branchMetric.${sort}`)
+  }
   const params = {
     ...period,
     page: state.pagination.pageIndex + 1,
@@ -245,7 +262,7 @@ function BranchReport({ period }: { period: ReportPeriod }) {
     },
     ...branchSorts.map((sort): DataColumn<Schema['PerformanceRow']> => ({
       id: sort,
-      header: t(`owner.branchMetric.${sort}`),
+      header: branchMetric(sort),
       cell: ({ row }) =>
         formatInteger(
           (sort === 'registrations' ? row.original.registrations : row.original.activity[sort])
@@ -259,7 +276,7 @@ function BranchReport({ period }: { period: ReportPeriod }) {
       <ListSelect
         label={t('manage.sortBy')}
         value={state.sort}
-        options={branchSorts.map((sort) => [sort, t(`owner.branchMetric.${sort}`)])}
+        options={branchSorts.map((sort) => [sort, branchMetric(sort)])}
         onChange={(value) => state.setCriterion('sort_by', value)}
       />
       <BillingTable

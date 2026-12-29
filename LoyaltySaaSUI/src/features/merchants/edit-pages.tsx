@@ -110,8 +110,15 @@ export function MerchantEditor({
     const next = merchantFields(value)
     setBaseline(next)
     form.reset(next)
-    cache.setQueryData(owner ? api.branding : api.detail(merchant.id), value)
-    if (!owner) void cache.invalidateQueries({ queryKey: api.lists })
+    if (owner) {
+      cache.setQueryData(api.branding, (previous: Merchant | undefined) => ({
+        ...previous,
+        ...value,
+      }))
+    } else {
+      cache.setQueryData(api.detail(merchant.id), value)
+      void cache.invalidateQueries({ queryKey: api.lists })
+    }
   }
 
   async function submit(values: MerchantFields) {

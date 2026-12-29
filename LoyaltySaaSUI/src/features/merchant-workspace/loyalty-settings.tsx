@@ -26,6 +26,7 @@ import {
 } from './api'
 import { EligibleProducts } from './eligible-products'
 import { amountUnits, validPurchaseAmount, validRulePoints } from './loyalty-input'
+import { useMerchantsApi } from '@/features/merchants/api'
 import { CoverageStatus, InvalidBranch } from './presentation'
 import { WorkspaceTabs } from './workspace-tabs'
 
@@ -203,6 +204,7 @@ function SettingsForm({
   const [problem, setProblem] = useState<ApiError>()
   const [pending, setPending] = useState(false)
   const [switching, setSwitching] = useState(false)
+  const { branding } = useMerchantsApi()
   const [crossBranch, setCrossBranch] = useState<boolean>()
   const [earningChange, setEarningChange] =
     useState<Schema['app__features__loyalty__schema__SettingsPatch']>()
@@ -227,6 +229,11 @@ function SettingsForm({
           },
         )
         cache.setQueryData([...api.key, 'loyalty-settings'], updated)
+        cache.setQueryData<Schema['OwnerWorkspaceMerchant']>(branding, (previous) =>
+          previous && updated.program_type
+            ? { ...previous, program_type: updated.program_type }
+            : previous,
+        )
         for (const resource of [
           'rewards',
           'reward-preview',

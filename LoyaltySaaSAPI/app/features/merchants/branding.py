@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.features.auth.dependency import UserSession
 from app.features.auth.sessions import authentication_failed, lock_live_session
 from app.features.branches.model import Branch
+from app.features.loyalty.model import LoyaltySettings
 from app.features.merchants.model import Merchant
 from app.features.merchants.schema import EmployeeWorkspaceNames, WorkspaceDisplayName
 from app.features.subscriptions.access import require_coverage
@@ -35,10 +36,11 @@ async def read_employee_workspace_names(
 ) -> EmployeeWorkspaceNames:
     async with db.begin():
         merchant_id, branch_id = await lock_employee_branding_scope(db, actor)
-        merchant, branch = (
+        merchant, branch, program_type = (
             await db.execute(
-                select(Merchant, Branch)
+                select(Merchant, Branch, LoyaltySettings.program_type)
                 .join(Branch, Branch.merchant_id == Merchant.id)
+                .join(LoyaltySettings, LoyaltySettings.merchant_id == Merchant.id)
                 .where(Merchant.id == merchant_id, Branch.id == branch_id),
             )
         ).one()
@@ -47,4 +49,5 @@ async def read_employee_workspace_names(
                 merchant, from_attributes=True
             ),
             branch=WorkspaceDisplayName.model_validate(branch, from_attributes=True),
+            program_type=program_type,
         )

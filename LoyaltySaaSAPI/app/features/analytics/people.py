@@ -141,6 +141,7 @@ async def personal(
         branch_id=scope.branch,
         employee_id=scope.employee,
         registrations=added,
+        program_type=stats.program_type if stats else None,
         visits=stats.visits.current if earnings else None,
         earned_points=stats.earned_points.current if earnings else None,
         redeemed_points=stats.redeemed_points.current if redemption else None,

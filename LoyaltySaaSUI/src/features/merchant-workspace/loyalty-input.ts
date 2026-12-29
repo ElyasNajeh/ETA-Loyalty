@@ -7,3 +7,17 @@ export function amountUnits(value: string) {
   const [whole, fraction = ''] = value.split('.')
   return BigInt(`${whole}${fraction.padEnd(4, '0')}`)
 }
+export function transactionLabel(kind: string, unit?: 'POINTS' | 'STAMPS' | null) {
+  if (unit === 'STAMPS' && kind === 'EARN') return 'owner.earnedStamps'
+  if (unit === 'STAMPS' && kind === 'REDEEM') return 'owner.redeemedStamps'
+  return `owner.transaction.${kind}`
+}
+
+export function loyaltyActionLabel(
+  action: 'scan' | 'register' | 'earn' | 'redeem' | 'qr',
+  unit?: 'POINTS' | 'STAMPS' | null,
+) {
+  if (unit === 'STAMPS' && action === 'earn') return 'owner.action.earnStamps'
+  if (unit === 'STAMPS' && action === 'redeem') return 'owner.action.redeemStamps'
+  return `owner.action.${action}`
+}

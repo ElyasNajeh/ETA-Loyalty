@@ -202,6 +202,7 @@ async def test_owner_customer_and_ledger_lists_use_scoped_filters_and_exact_tota
         "earned_points": 0,
         "redeemed_points": 0,
         "net_points": first["points_delta"],
+        "recorded_purchases": [],
     }
     ledger = await shop.owner.get(
         TRANSACTIONS,
@@ -219,6 +220,9 @@ async def test_owner_customer_and_ledger_lists_use_scoped_filters_and_exact_tota
         "earned_points": second["points_delta"],
         "redeemed_points": 0,
         "net_points": second["points_delta"],
+        "recorded_purchases": [
+            {"currency": second["currency"], "total_amount": "35.0000"}
+        ],
     }
     assert (
         await shop.employee.get(TRANSACTIONS, params={"include_labels": True})

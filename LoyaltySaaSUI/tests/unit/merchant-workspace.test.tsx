@@ -288,7 +288,7 @@ test('employees list debounces search, shows permissions and leaves expired hist
       )
     }),
   )
-  expect(await screen.findByText('Fixture Employee')).toBeVisible()
+  await waitFor(() => expect(screen.getByText('Fixture Employee')).toBeVisible())
   expect(screen.getByText('1 permission')).toBeVisible()
   expect(screen.queryByRole('link', { name: 'Add employee' })).toBeNull()
   await user.type(screen.getByRole('searchbox', { name: 'Search employees' }), 'Clerk')
@@ -1234,7 +1234,7 @@ test('Google Wallet records distinguish save reports from class review and proce
       )
     }),
   )
-  expect(await screen.findByText('Reported cardholder')).toBeVisible()
+  await waitFor(() => expect(screen.getByText('Reported cardholder')).toBeVisible())
   expect(screen.getByText('Under review')).toBeVisible()
   expect(screen.getByText('Processed', { exact: true })).toBeVisible()
   expect(screen.getByText(/do not confirm that a specific device received an update/)).toBeVisible()
@@ -1679,6 +1679,10 @@ test('the shared staff action resolves an exact phone and previews branch-eligib
   }
   const attempts: unknown[] = []
   server.use(
+    http.get(`${base}/my/merchant`, () => HttpResponse.json({ ...shop, program_type: 'STAMPS' })),
+    http.get(`${base}/analytics/merchant/dashboard`, () =>
+      HttpResponse.json({ ...ownerDashboard, program_type: 'STAMPS', alerts: [ownerBranches[0]] }),
+    ),
     http.get(`${base}/my/loyalty/settings`, () =>
       HttpResponse.json({
         ...phaseTwoLoyalty,
@@ -1709,8 +1713,9 @@ test('the shared staff action resolves an exact phone and previews branch-eligib
       })
     }),
   )
-  await user.click(await screen.findByRole('button', { name: 'Earn points' }))
-  const modal = within(await screen.findByRole('dialog', { name: 'Earn points' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Earn stamps' })).toBeEnabled())
+  await user.click(screen.getByRole('button', { name: 'Earn stamps' }))
+  const modal = within(await screen.findByRole('dialog', { name: 'Earn stamps' }))
   await user.type(modal.getByLabelText(/Customer card code or phone number/), phone)
   await user.click(modal.getByRole('button', { name: 'Find customer' }))
   await user.click(await modal.findByRole('button', { name: 'Coffee' }))
@@ -1719,6 +1724,7 @@ test('the shared staff action resolves an exact phone and previews branch-eligib
   await user.type(quantity, '13')
   await user.click(modal.getByRole('button', { name: 'Preview' }))
   expect(await modal.findByText('Stamps to earn: 13')).toBeVisible()
+  expect(modal.getByText('Balance after confirmation: 13 stamps')).toBeVisible()
   expect(attempts).toEqual([
     {
       customer_id: customer.id,

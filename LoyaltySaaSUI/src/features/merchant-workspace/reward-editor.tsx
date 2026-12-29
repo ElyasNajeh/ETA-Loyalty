@@ -246,7 +246,12 @@ function Editor({ existing, readOnly }: { existing?: Reward; readOnly: boolean }
             ).map((field) => (
               <TextField
                 key={field}
-                label={t(`owner.rewardField.${field}`)}
+                label={t(
+                  field === 'points_required' &&
+                    (existing?.program_type ?? api.programType) === 'STAMPS'
+                    ? 'owner.rewardStampCost'
+                    : `owner.rewardField.${field}`,
+                )}
                 field={form.register(field)}
                 required={
                   field === 'points_required' ||
@@ -338,6 +343,7 @@ function Editor({ existing, readOnly }: { existing?: Reward; readOnly: boolean }
                 ? value.points_required
                 : undefined
             }
+            unit={existing?.program_type ?? api.programType}
             image={file ? image?.url : !remove && persisted ? rewardImage(persisted) : undefined}
             language={api.language}
             status={<span>{t(value.is_active ? 'owner.enabled' : 'owner.disabled')}</span>}

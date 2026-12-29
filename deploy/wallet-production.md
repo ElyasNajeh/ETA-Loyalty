@@ -69,17 +69,146 @@ Use a disposable merchant, covered branch and consenting test customer. Confirm 
 
 ## Diagnose a Google Wallet save
 
+### Diagnose a queued worker and the Vanilla issuance failure
+
+Run these read-only checks on the VPS. The commands locate the running production containers using their Compose labels, without loading the Compose files or interpolating environment variables. The output contains deployment metadata, effective enablement flags, aggregate job state and allowlisted log fields.
+
+```bash
+app_dir=/opt/eta-loyalty/app
+git -C "$app_dir" rev-parse --short HEAD
+container_for() {
+  docker ps -q --filter "label=com.docker.compose.project.working_dir=$app_dir" \
+    --filter "label=com.docker.compose.service=$1"
+}
+api=$(container_for api)
+worker=$(container_for wallet-worker)
+ui=$(container_for ui)
+for id in "$api" "$worker" "$ui"; do
+  [ -z "$id" ] || docker inspect --format '{{.Name}} {{.Image}} {{.State.Status}} restarts={{.RestartCount}}' "$id"
+done
+for id in "$api" "$worker"; do
+  [ -z "$id" ] || docker logs --since '2026-12-29T12:05:00+02:00' \
+    --until '2026-12-29T12:25:00+02:00' "$id" 2>&1
+done | python3 -c '
+import json, sys
+events = {"wallet_worker_started", "wallet_worker_stopped", "wallet_worker_database_error", "wallet_worker_cleanup_error", "wallet_worker_job_error", "wallet_update_failed", "marketing_poll_failed", "subscription_expiration_poll_failed"}
+keep = ("timestamp", "event", "reason", "stage", "provider_status", "differing_fields", "error", "sqlstate", "provider", "apple", "google", "attempts")
+for line in sys.stdin:
+    try:
+        item = json.loads(line)
+    except ValueError:
+        continue
+    if item.get("request_id") == "3724fa0ee4f34344b21b46c877deb482" or item.get("event") in events:
+        print(json.dumps({key: item[key] for key in keep if key in item}))
+'
+for id in "$api" "$worker"; do
+  if [ -z "$id" ]; then continue; fi
+  printf '\n%s\n' "$id"
+  docker exec -i "$id" python - <<'PY'
+import asyncio
+from sqlalchemy import text
+from app.core.config import settings
+from app.core.redis import create_redis
+from app.db.database import SessionLocal
+from app.features.wallet.health import heartbeat_key
+
+
+async def main():
+    for key in ("APPLE_WALLET_ENABLED", "APPLE_APNS_ENABLED", "GOOGLE_WALLET_ENABLED",
+                "APPLE_PROMOTIONAL_DELIVERY_ENABLED", "GOOGLE_PROMOTIONAL_DELIVERY_ENABLED"):
+        print(key, getattr(settings, key, "missing"))
+    async with create_redis() as redis:
+        print("Redis ping", await redis.ping(), "worker heartbeat TTL", await redis.ttl(heartbeat_key()))
+    async with SessionLocal.begin() as db:
+        await db.execute(text("SET TRANSACTION READ ONLY"))
+        for query in (
+            "SELECT version_num FROM alembic_version",
+            "SELECT has_table_privilege('wallet_update_jobs', 'SELECT'), has_table_privilege('wallet_update_jobs', 'UPDATE'), has_table_privilege('wallet_update_jobs', 'DELETE')",
+            """SELECT CASE WHEN pass_id IS NOT NULL THEN 'APPLE' WHEN google_class_id IS NOT NULL
+                   THEN 'GOOGLE_CLASS' ELSE 'GOOGLE_OBJECT' END, status, attempts, last_error,
+                   COUNT(*), COUNT(*) FILTER (WHERE next_attempt_at <= statement_timestamp()),
+                   MIN(next_attempt_at AT TIME ZONE 'UTC')
+                   FROM wallet_update_jobs GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3 LIMIT 30""",
+            "SELECT review_status, COUNT(*) FROM google_wallet_classes GROUP BY 1",
+        ):
+            try:
+                async with db.begin_nested():
+                    print((await db.execute(text(query))).all())
+            except Exception as exc:
+                print(type(exc).__name__)
+
+
+asyncio.run(main())
+PY
+done
+```
+
+If a container is missing from the output, use `docker ps --format '{{.ID}} {{.Names}}'` to identify the production containers, then set the variables to their IDs. Compare the API and worker image IDs, provider flags and grants. Job rows report total and due counts separately. A due job with zero attempts alongside a live Redis heartbeat can indicate that the provider claim loop did not start or that its claim transaction failed. The request-ID log distinguishes the issuance stage, provider status and any reconciliation field names. Repeat the log query with a fresh request ID and timestamp if the original logs have rotated.
+
+In the isolated production deployment, the worker reported healthy while campaign and expiration polls emitted `InvalidRequestError`. A fresh worker process reproduced missing authentication and authorization ORM relationships. The worker now registers those models and validates the mappings before publishing its heartbeat. After an authorized rollout, check that due jobs advance from zero attempts, campaign polls succeed, and an already installed card retrieves its updated data. Compare the production log before treating the local reproduction as confirmation of the live incident.
+
+If the Vanilla log reports reconciliation failure, compare only field names on the existing class and object records. Run this with the API container ID from the checks above. It issues only Google GET requests and discards all customer and provider field values.
+
+```bash
+docker exec -i "$api" python - <<'PY'
+import asyncio
+from sqlalchemy import select, text
+from app.db.database import SessionLocal
+from app.features.merchants.model import Merchant
+from app.features.wallet import google_service
+from app.features.wallet.google import GoogleError, GoogleWallet, _differences, load_google_credentials, review_status
+from app.features.wallet.model import GoogleClass, GoogleObject
+
+
+async def main():
+    client = GoogleWallet(load_google_credentials())
+    try:
+        for collection, model in (("loyaltyClass", GoogleClass), ("loyaltyObject", GoogleObject)):
+            async with SessionLocal.begin() as db:
+                await db.execute(text("SET TRANSACTION READ ONLY"))
+                ids = list(await db.scalars(select(model.id).join(Merchant, Merchant.id == model.merchant_id)
+                    .where(Merchant.slug == "vanilla").order_by(model.updated_at.desc()).limit(5)))
+                desired_records = [(await google_service._snapshot(db, model, target))[1] for target in ids]
+            print(collection, "sampled", len(desired_records))
+            for desired in desired_records:
+                try:
+                    current = await client.request("GET", f"{collection}/{desired['id']}")
+                    client._validate_identity(collection, current, desired)
+                    print("review", review_status(current) if model is GoogleClass else "not applicable",
+                          "differing fields", sorted(_differences(collection, current, desired)))
+                except GoogleError as exc:
+                    print(collection, "reason", exc.code, "provider status", exc.status)
+    finally:
+        await client.aclose()
+
+
+asyncio.run(main())
+PY
+```
+
 For the reported December 26 Android attempt, the provider's read-only class listing returned one ETA-format class in Draft. The issuer lookup and public PNG succeeded. A Draft class cannot issue an object. After deployment, the next authorized issuance request submits that existing class for review under its original ID. Review and Android device acceptance are separate steps. [Google class review](https://developers.google.com/wallet/reference/rest/v1/loyaltyclass)
 
 The December 28 issuance failure reached Google successfully and was blocked by the API's class reconciliation check. A read-only comparison found two approved classes where Google returned the bilingual names only in their localized fields and changed the case of the six-digit background color. The API compares the effective default names and the color value, and still verifies the full desired translations and existing resource IDs. When a PATCH response remains different, a single GET checks what Google stored. A persistent mismatch fails closed with `GOOGLE_RECONCILIATION_REQUIRED` and logs only the differing field names. After an authorized rollout, retry issuance through the existing customer flow. An approved class with matching branding should need no PATCH. Verify issuance and physical installation separately. [Google loyalty class fields](https://developers.google.com/wallet/reference/rest/v1/loyaltyclass)
 
 A subsequent December 28 issuance failure on deployed `9543e5d` reached object synchronization. Read-only VPS data showed `qrCode` on both sampled objects and verified the class and barcode values matched. The reconciler now accepts Google's documented aliases `qrCode` and `qrcode` for `QR_CODE`. Class ID, object ID, and barcode value remain exact. After rollout, check for a successful issuance response through the existing customer flow, then save and update the same pass on Android. Record only the HTTP status, sanitized reason, and physical observation. [Google barcode types](https://developers.google.com/wallet/reference/rest/v1/BarcodeType)
 
-The two live objects used `Points` with a string balance, consistent with the affected merchant's current program. Compare balance values privately during readback. A different balance string must be corrected through the existing object update. One provider class referenced an older versioned merchant logo that returned `404` while the current public program logo returned a PNG. The existing class synchronization derives the current versioned URL from merchant branding. After an authorized rollout, verify that the class stores a reachable URL after synchronization and check its review state before issuing. Preserve the class and card IDs.
+The December 28 object readback used `Points` with a string balance. One provider class referenced an older versioned merchant logo that returned `404` while the current public program logo returned a PNG. The existing class synchronization derives the current versioned URL from merchant branding. After an authorized rollout, verify that the class stores a reachable URL after synchronization and check its review state before issuing. Preserve the class and card IDs.
+
+The December 29 Vanilla request logged `GOOGLE_RECONCILIATION_REQUIRED` during `object_sync` with only `loyaltyPoints` differing. Individual Google GETs for both Vanilla objects returned the expected English and Arabic `localizedLabel` and an integer string balance. Google omitted the duplicate plain `label`. Object reconciliation now uses the localized default for that absent label when the outgoing payload contains a localized label. It still verifies the entire outgoing localized label and the exact balance string, and rejects balances containing a second populated representation. The old matcher reproduced the production `503` with this response shape on new stamp cards and when updating an existing card after a program switch. After an authorized rollout, retry the existing customer card, verify HTTP `200`, and check that earning and redemption update the same installed Android card. [Google loyalty points fields](https://developers.google.com/wallet/reference/rest/v1/loyaltyobject#LoyaltyPoints) · [Localized label defaults](https://developers.google.com/wallet/reference/rest/v1/LocalizedString)
+
+When switching back to Points, the API explicitly clears the old localized stamp label. Google's partial updates preserve omitted nested fields. The return-to-Points regression verifies removal of the stamp label while keeping the same object, class and zero balance. [Google Wallet partial updates](https://developers.google.com/wallet/retail/loyalty-cards/resources/performance-tips#patch)
 
 ## Accept Wallet campaigns and proximity on devices
 
 Apply migration `0023_wallet_promotion_channels` and runtime grants through the established deployment procedure. Keep `APPLE_PROMOTIONAL_DELIVERY_ENABLED` and `GOOGLE_PROMOTIONAL_DELIVERY_ENABLED` disabled until you have authorized a controlled test. Apple campaign delivery also needs the existing signing certificate, registered device, and APNs worker. Google needs an approved class, publishing access or a permitted test account, and a provider-reported saved card. [Apple loyalty offers](https://developer.apple.com/wallet/loyalty-passes/) · [Google Publishing Access](https://developers.google.com/wallet/retail/loyalty-cards/getting-started/request-publishing-access)
+
+Apply `0024_wallet_notification_title` before starting a release that reads branch notification titles. The title defaults to the merchant name. A configured title supplies the English organization name and the bilingual balance-change copy in Apple passes. The operating system chooses the rendered notification header. Campaigns retain their own localized subject and content. [Apple pass fields](https://developer.apple.com/documentation/walletpasses/pass)
+
+For an explicitly authorized campaign test, enable the intended provider's promotional flag through the existing production environment for both API and worker. Compare both effective settings with the read-only checks above. Confirm that merchant marketing is enabled and the preview counts at least one consenting, covered recipient with the required installed or saved card. Send to the selected test customer, inspect provider-specific history, and record visible presentation on the device separately. Recheck consent withdrawal and restore the gates to their agreed production values after the controlled test.
+
+Use separate points and stamp customers, or a merchant with zero balances across all branches to verify a unit switch. On the same saved card, verify owner and employee earning, redemption, branding changes, and a switch after the balance returns to zero. In stamps mode check the signed Apple strip and the Google object hero. Browser previews can show the chosen preset icons. Wallet artwork uses checkmarks or the uploaded image within the provider image slot and keeps the actual balance in the native balance field. Test an original merchant class and, where approved, a branch class for a new card. [Apple pass updates](https://developer.apple.com/documentation/walletpasses/adding-a-web-service-to-update-passes) · [Google loyalty object fields](https://developers.google.com/wallet/reference/rest/v1/loyaltyobject)
+
+For each provider, verify a manual birthday campaign, a scheduled annual birthday and a reward eligibility transition before and after repeating the same operation. Approach a configured branch, leave the area, and approach again with Wallet and location permissions granted. Apple can display localized relevance text within the smaller of its system range and the pass maximum. Google uses `merchantLocations` and its own nearby notification rules. Check lock-screen, sound, and screen wake observations separately. Verify iPhone Safari's optional registration birthday, camera scanning, card code, balance, and public program link on the physical device. [Apple pass relevance](https://developer.apple.com/documentation/walletpasses/showing-a-pass-on-the-lock-screen) · [Google Wallet notifications](https://developers.google.com/wallet/retail/loyalty-cards/use-cases/trigger-push-notifications)
 
 Automatic Apple reward alerts use a local limit of three queued reward updates per customer in 24 hours. Manual and birthday campaigns keep the merchant's existing daily allowance. Google applies its own per-card limits.
 

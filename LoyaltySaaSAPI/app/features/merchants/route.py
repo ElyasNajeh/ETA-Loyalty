@@ -24,6 +24,7 @@ from app.features.merchants.schema import (
     MerchantFilters,
     MerchantOwnerPatch,
     MerchantResponse,
+    OwnerWorkspaceMerchant,
 )
 from app.features.users.schema import UserResponse, UserStatus
 from app.features.users.service import get_owner_for_merchant
@@ -128,8 +129,8 @@ async def put_logo(
 
 
 @owner_router.get("")
-async def get_own_merchant(owner: MerchantOwner, db: DB) -> MerchantResponse:
-    return await service.get_merchant(db, merchant_scope(owner))
+async def get_own_merchant(owner: MerchantOwner, db: DB) -> OwnerWorkspaceMerchant:
+    return await service.get_owner_workspace(db, merchant_scope(owner))
 
 
 @owner_router.patch("", dependencies=WRITE)

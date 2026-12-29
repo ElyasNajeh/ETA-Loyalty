@@ -20,11 +20,6 @@ from tests.features.wallet.test_google_wallet import (
     issue_path,
     reviewed,
 )
-from tests.features.wallet.test_google_wallet import google_browser as google_browser
-from tests.features.wallet.test_google_wallet import (
-    google_configuration as google_configuration,
-)
-from tests.features.wallet.test_google_wallet import google_provider as google_provider
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 MANAGE = f"{API}/my/wallet"

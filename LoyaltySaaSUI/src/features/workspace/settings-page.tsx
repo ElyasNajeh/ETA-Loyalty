@@ -1,26 +1,55 @@
-import { CreditCard, Palette, UserRound } from 'lucide-react'
+import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
+import { AsyncContent } from '@/components/shared/async-content'
+import { WorkspaceTabs } from '@/features/merchant-workspace/workspace-tabs'
+
+const tabs = ['account', 'pricing', 'appearance'] as const
+const labels = {
+  account: 'auth.account',
+  pricing: 'workspace.pricing',
+  appearance: 'navigation.appearance',
+} as const
+
+const Account = lazy(() =>
+  import('@/features/auth/account-page').then(({ AccountSettings }) => ({
+    default: AccountSettings,
+  })),
+)
+const Pricing = lazy(() =>
+  import('@/features/subscriptions/pricing-page').then(({ Component }) => ({ default: Component })),
+)
+const Appearance = lazy(() =>
+  import('@/features/preferences/appearance-page').then(({ Component }) => ({
+    default: Component,
+  })),
+)
 
 export function Component() {
   const { t } = useTranslation()
-  const items = [
-    ['/admin/account', 'auth.account', UserRound],
-    ['/admin/settings/pricing', 'workspace.pricing', CreditCard],
-    ['/admin/settings/appearance', 'navigation.appearance', Palette],
-  ] as const
   return (
-    <nav aria-label={t('workspace.settings')} className="grid gap-3 sm:grid-cols-3">
-      {items.map(([path, label, Icon]) => (
-        <Link
-          key={path}
-          to={path}
-          className="account-card flex items-center gap-3 font-semibold hover:bg-muted"
-        >
-          <Icon className="size-5" aria-hidden="true" />
-          {t(label)}
-        </Link>
-      ))}
-    </nav>
+    <div className="grid min-w-0 gap-4">
+      <h1 className="text-2xl font-bold">{t('workspace.settings')}</h1>
+      <WorkspaceTabs
+        items={tabs}
+        initial="account"
+        label="workspace.settings"
+        tabLabel={(tab) => t(labels[tab])}
+      >
+        {(tab) => (
+          <Suspense fallback={<AsyncContent state="loading" />}>
+            {tab === 'account' ? (
+              <Account embedded />
+            ) : tab === 'pricing' ? (
+              <Pricing />
+            ) : (
+              <div className="grid min-w-0 gap-3">
+                <h2 className="text-lg font-semibold">{t('navigation.appearance')}</h2>
+                <Appearance />
+              </div>
+            )}
+          </Suspense>
+        )}
+      </WorkspaceTabs>
+    </div>
   )
 }

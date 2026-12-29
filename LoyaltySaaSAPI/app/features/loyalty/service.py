@@ -245,7 +245,7 @@ async def lookup(
     customer = (
         (
             await db.execute(
-                select(Customer.id, Customer.full_name).where(
+                select(Customer.id, Customer.full_name, Customer.loyalty_code).where(
                     Customer.merchant_id == scope.merchant_id,
                     identity,
                     Customer.is_active.is_(True),
@@ -275,7 +275,7 @@ def _earning_preview(
     if balance_after > MAX_BALANCE:
         raise HTTPException(422, "Earning would exceed the supported points balance.")
     return PreviewResponse(
-        customer=CustomerIdentity.model_validate(customer),
+        customer=CustomerIdentity(id=customer.id, full_name=customer.full_name),
         branch_id=branch_id,
         balance_before=customer.points_balance,
         calculated_points=points,

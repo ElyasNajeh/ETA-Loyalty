@@ -298,6 +298,7 @@ async def customer_wallet_session(
         merchant_name_en=merchant.name_en,
         program_type=program_type,
         points=str(balance),
+        loyalty_code=customer.loyalty_code,
         qr_code_data_uri=await to_thread.run_sync(
             enrollment.qr_data_uri, customer.loyalty_code
         ),

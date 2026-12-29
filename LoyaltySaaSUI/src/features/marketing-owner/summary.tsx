@@ -60,7 +60,11 @@ export function ProviderPolicy() {
               appleBalance
               merchant={branding.merchantName ?? t('workspace.merchant')}
               title=""
-              message={t('marketingOwner.applePreviewMessage')}
+              message={t(
+                branding.programType === 'STAMPS'
+                  ? 'marketingOwner.appleStampPreviewMessage'
+                  : 'marketingOwner.applePreviewMessage',
+              )}
             />
           )}
           <p className="text-muted-foreground">{t('marketingOwner.deviceLimitations')}</p>

@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { focusManager } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { createMemoryRouter } from 'react-router'
@@ -297,12 +298,18 @@ test('enrollment retains the customer draft after invalid input and keeps the ca
   expect(attempts).toEqual([])
   await user.type(name, 'Fixture Customer')
   await user.type(phone, '+12345678901')
-  const birthDate = screen.getByLabelText(/Date of birth/)
-  fireEvent.change(birthDate, { target: { value: '9999-12-31' } })
+  const day = screen.getByRole('textbox', { name: 'Day' })
+  const month = screen.getByRole('textbox', { name: 'Month' })
+  const year = screen.getByRole('textbox', { name: 'Year' })
+  fireEvent.change(day, { target: { value: '31' } })
+  fireEvent.change(month, { target: { value: '12' } })
+  fireEvent.change(year, { target: { value: '9999' } })
   await user.click(join)
   expect(screen.getByText('Enter a valid date of birth on or before today.')).toBeVisible()
   expect(attempts).toEqual([])
-  fireEvent.change(birthDate, { target: { value: '2004-02-29' } })
+  fireEvent.change(day, { target: { value: '29' } })
+  fireEvent.change(month, { target: { value: '02' } })
+  fireEvent.change(year, { target: { value: '2004' } })
   expect(screen.getByRole('checkbox')).not.toBeChecked()
   await user.click(join)
   await screen.findByText('Check the value entered in this field.')
@@ -398,16 +405,75 @@ test('stamp wallet displays the full balance and bounds reward grids for large t
   const user = userEvent.setup()
   await user.click(await screen.findByRole('button', { name: 'Continue to your card' }))
   expect(await screen.findByText('Stamp balance: 13')).toBeVisible()
-  expect(screen.getByRole('link', { name: 'Loyalty program' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: 'Loyalty Program & Rewards' })).toHaveAttribute(
     'href',
     '/rewards/cedar-market',
   )
   await user.click(screen.getByRole('button', { name: 'Available rewards' }))
   expect(await screen.findByText('13 stamps collected · reward at 10')).toBeVisible()
   expect(screen.getByText('3 stamps would remain after redemption.')).toBeVisible()
-  expect(
-    screen.getByRole('progressbar', {
-      name: '13 stamps collected · reward at 9,007,199,254,740,993',
-    }),
-  ).toBeVisible()
+  expect(screen.getByText('13 stamps collected · reward at 9,007,199,254,740,993')).toBeVisible()
+})
+
+test('the private card copies its code, refreshes its unit on return, and hides revoked proof', async () => {
+  const code = 'a1'.repeat(16)
+  let current: { program_type: 'POINTS' | 'STAMPS'; points: string } | undefined = {
+    program_type: 'POINTS',
+    points: '4',
+  }
+  writePreferences({ ...defaults, language: 'en' })
+  server.use(
+    http.get(`${base}/customers/wallet-session`, () =>
+      current
+        ? HttpResponse.json({
+            merchant_slug: 'cedar-market',
+            merchant_name: 'Cedar Market',
+            loyalty_code: code,
+            qr_code_data_uri: 'data:image/png;base64,AA==',
+            promotional_consent: false,
+            ...current,
+          })
+        : HttpResponse.json(problem('CUSTOMER_PROOF_REQUIRED'), { status: 401 }),
+    ),
+    http.get(`${base}/wallet/capabilities`, () =>
+      HttpResponse.json({ apple_available: false, google_available: false }),
+    ),
+  )
+  render(
+    <AppProviders locale={createI18n('en')}>
+      <RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/wallet'] })} />
+    </AppProviders>,
+  )
+  const user = userEvent.setup()
+  try {
+    await user.click(await screen.findByRole('button', { name: 'Continue to your card' }))
+    expect(await screen.findByText('Points balance: 4')).toBeVisible()
+    const copy = screen.getByRole('button', { name: 'Copy customer card code' })
+    await user.click(copy)
+    expect(await navigator.clipboard.readText()).toBe(code)
+    const blocked = vi
+      .spyOn(navigator.clipboard, 'writeText')
+      .mockRejectedValueOnce(new Error('Unavailable'))
+    await user.click(copy)
+    expect(await screen.findByText(/Select it to copy manually/)).toBeVisible()
+    blocked.mockRestore()
+
+    current = { program_type: 'STAMPS', points: '9' }
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    expect(await screen.findByText('Stamp balance: 9')).toBeVisible()
+    expect(screen.getByText(code)).toBeVisible()
+
+    current = undefined
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    await waitFor(() => expect(screen.queryByText(code)).not.toBeInTheDocument())
+    expect(screen.queryByRole('img', { name: 'Loyalty card QR code' })).not.toBeInTheDocument()
+  } finally {
+    focusManager.setFocused(undefined)
+  }
 })

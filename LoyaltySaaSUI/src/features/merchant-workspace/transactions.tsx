@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { ArrowDownLeft, ArrowUpRight, Coins, ReceiptText } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, Coins, ReceiptText, Wallet } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -16,6 +16,7 @@ import { formatCurrency, formatDate, formatInteger } from '@/lib/format'
 import { branchName, useOwnerApi, useOwnerBranch, type Schema } from './api'
 import { ContextActions } from './operation-actions'
 import { InvalidBranch } from './presentation'
+import { transactionLabel } from './loyalty-input'
 
 type Transaction = Schema['TransactionResponse']
 const sorts = ['created_at', 'points_delta'] as const
@@ -92,11 +93,12 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
     {
       accessorKey: 'transaction_type',
       header: t('owner.transactionType'),
-      cell: ({ row }) => t(`owner.transaction.${row.original.transaction_type}`),
+      cell: ({ row }) =>
+        t(transactionLabel(row.original.transaction_type, row.original.program_type)),
     },
     {
       accessorKey: 'points_delta',
-      header: t('owner.movement'),
+      header: t('owner.loyaltyMovement'),
       cell: ({ row }) => {
         const delta = BigInt(row.original.points_delta)
         return (
@@ -106,6 +108,11 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
           </bdi>
         )
       },
+    },
+    {
+      accessorKey: 'purchase_amount',
+      header: t('owner.transactionPurchase'),
+      cell: ({ row }) => purchaseAmount(row.original),
     },
     {
       accessorKey: 'branch_name',
@@ -146,6 +153,11 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
       )
     : columns
   const summary = query.data?.summary
+  function purchaseAmount(transaction: Transaction) {
+    return transaction.purchase_amount == null
+      ? t('owner.purchaseUnavailable')
+      : formatCurrency(transaction.purchase_amount, transaction.currency, api.language)
+  }
   return (
     <section className="workspace-panel grid min-w-0 gap-4">
       {summary && query.data && !invalidReference && (
@@ -168,7 +180,18 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
               value: count(summary.redeemed_points),
               icon: ArrowDownLeft,
             },
-            { label: t('owner.netMovement'), value: count(summary.net_points), icon: Coins },
+            {
+              label: t(
+                summary.program_type === 'STAMPS' ? 'owner.netStampMovement' : 'owner.netMovement',
+              ),
+              value: count(summary.net_points),
+              icon: Coins,
+            },
+            ...(summary.recorded_purchases ?? []).map(({ currency, total_amount }) => ({
+              label: t('owner.recordedPurchases', { currency }),
+              value: formatCurrency(total_amount, currency, api.language),
+              icon: Wallet,
+            })),
           ]}
         />
       )}
@@ -178,7 +201,7 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
           {t('owner.summaryUnit', { unit: t(`owner.unit.${summary.program_type ?? 'POINTS'}`) })}
         </p>
       )}
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="grid min-w-0 items-end gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <SearchInput
           label={t('owner.referenceSearch')}
           value={state.search}
@@ -203,7 +226,10 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
           value={kind ?? ''}
           options={[
             ['', t('owner.allTypes')],
-            ...kinds.map((item): [string, string] => [item, t(`owner.transaction.${item}`)]),
+            ...kinds.map((item): [string, string] => [
+              item,
+              t(transactionLabel(item, unit ?? summary?.program_type ?? api.programType)),
+            ]),
           ]}
           onChange={(value) => state.setCriterion('type', value)}
         />
@@ -219,7 +245,10 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
         <ListSelect
           label={t('manage.sortBy')}
           value={state.sort}
-          options={sorts.map((sort) => [sort, t(`owner.sort.${sort}`)])}
+          options={sorts.map((sort) => [
+            sort,
+            t(sort === 'points_delta' ? 'owner.loyaltyMovement' : `owner.sort.${sort}`),
+          ])}
           onChange={(value) => state.setCriterion('sort_by', value)}
         />
         <ListSelect
@@ -231,6 +260,8 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
           ]}
           onChange={(value) => state.setCriterion('sort_direction', value)}
         />
+      </div>
+      <div className="flex min-w-0 flex-wrap items-end gap-3">
         <DateFilter controls={state} />
         <Button
           variant="ghost"
@@ -242,6 +273,7 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
                   'actor',
                   'customer',
                   'type',
+                  'unit',
                   'sort_by',
                   'sort_direction',
                   'date_from',
@@ -264,13 +296,23 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
           label={t('workspace.ownerTransactions')}
           filtered={
             state.filtered ||
-            Boolean(kind || dates.date_from || actor || customer || branch.branchId)
+            Boolean(
+              kind ||
+              unit ||
+              dates.date_from ||
+              dates.date_to ||
+              actor ||
+              customer ||
+              branch.branchId,
+            )
           }
         />
       )}
       {selected && (
         <WorkspaceDialog close={() => setSelected(undefined)} title={t('owner.details')}>
-          <p className="mb-3">{t(`owner.transaction.${selected.transaction_type}`)}</p>
+          <p className="mb-3">
+            {t(transactionLabel(selected.transaction_type, selected.program_type))}
+          </p>
           <dl className="grid gap-2 text-sm">
             <div>
               <dt>{t('owner.reference')}</dt>
@@ -310,12 +352,10 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
                 </dd>
               </div>
             )}
-            {selected.purchase_amount != null && (
-              <div>
-                <dt>{t('owner.transactionPurchase')}</dt>
-                <dd>{formatCurrency(selected.purchase_amount, selected.currency, api.language)}</dd>
-              </div>
-            )}
+            <div>
+              <dt>{t('owner.transactionPurchase')}</dt>
+              <dd>{purchaseAmount(selected)}</dd>
+            </div>
             {selected.reward_snapshot && (
               <div>
                 <dt>{t('owner.reward')}</dt>

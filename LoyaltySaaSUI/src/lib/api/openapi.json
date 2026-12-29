@@ -1247,6 +1247,16 @@
             ],
             "title": "Label Color"
           },
+          "notification_title": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotificationTitle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "remove_logo": {
             "default": false,
             "title": "Remove Logo",
@@ -1340,6 +1350,16 @@
           "label_color": {
             "title": "Label Color",
             "type": "string"
+          },
+          "notification_title": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotificationTitle"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "program_type": {
             "$ref": "#/components/schemas/ProgramType",
@@ -4141,6 +4161,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "loyalty_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loyalty Code"
           }
         },
         "required": [
@@ -4782,6 +4813,17 @@
                 "type": "null"
               }
             ]
+          },
+          "loyalty_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loyalty Code"
           },
           "merchant_name": {
             "title": "Merchant Name",
@@ -5762,6 +5804,16 @@
           "period": {
             "$ref": "#/components/schemas/Period"
           },
+          "program_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProgramType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "recent": {
             "items": {
               "$ref": "#/components/schemas/RecentActivity"
@@ -5960,11 +6012,15 @@
           },
           "merchant": {
             "$ref": "#/components/schemas/WorkspaceDisplayName"
+          },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType"
           }
         },
         "required": [
           "merchant",
-          "branch"
+          "branch",
+          "program_type"
         ],
         "title": "EmployeeWorkspaceNames",
         "type": "object"
@@ -8993,6 +9049,31 @@
         "title": "NotificationRow",
         "type": "object"
       },
+      "NotificationTitle": {
+        "additionalProperties": false,
+        "properties": {
+          "ar": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Ar",
+            "type": "string"
+          },
+          "en": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "En",
+            "type": "string"
+          }
+        },
+        "required": [
+          "en",
+          "ar"
+        ],
+        "title": "NotificationTitle",
+        "type": "object"
+      },
       "OpeningInterval": {
         "additionalProperties": false,
         "properties": {
@@ -9180,6 +9261,176 @@
           "remaining_days"
         ],
         "title": "OwnerBranchSubscription",
+        "type": "object"
+      },
+      "OwnerWorkspaceMerchant": {
+        "properties": {
+          "business_type": {
+            "title": "Business Type",
+            "type": "string"
+          },
+          "business_type_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Type Ar"
+          },
+          "business_type_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Type En"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "description_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description Ar"
+          },
+          "description_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description En"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "logo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Ar"
+          },
+          "name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name En"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "program_type": {
+            "$ref": "#/components/schemas/ProgramType"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "name_ar",
+          "name_en",
+          "slug",
+          "business_type",
+          "business_type_ar",
+          "business_type_en",
+          "phone",
+          "email",
+          "description",
+          "description_ar",
+          "description_en",
+          "logo",
+          "is_active",
+          "created_at",
+          "updated_at",
+          "program_type"
+        ],
+        "title": "OwnerWorkspaceMerchant",
         "type": "object"
       },
       "PaginatedResponse_BranchResponse_": {
@@ -12952,6 +13203,24 @@
         "title": "RecipientView",
         "type": "object"
       },
+      "RecordedPurchases": {
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "total_amount": {
+            "title": "Total Amount",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "total_amount"
+        ],
+        "title": "RecordedPurchases",
+        "type": "object"
+      },
       "RecoveryConsume": {
         "additionalProperties": false,
         "properties": {
@@ -14495,6 +14764,13 @@
             "pattern": "^#[a-fA-F0-9]{6}$",
             "title": "Unearned Color",
             "type": "string"
+          },
+          "visible_positions": {
+            "default": 10,
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Visible Positions",
+            "type": "integer"
           }
         },
         "required": [
@@ -15277,6 +15553,13 @@
           "program_type": {
             "$ref": "#/components/schemas/ProgramType",
             "default": "POINTS"
+          },
+          "recorded_purchases": {
+            "items": {
+              "$ref": "#/components/schemas/RecordedPurchases"
+            },
+            "title": "Recorded Purchases",
+            "type": "array"
           },
           "redeemed_points": {
             "anyOf": [
@@ -32880,7 +33163,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MerchantResponse"
+                  "$ref": "#/components/schemas/OwnerWorkspaceMerchant"
                 }
               }
             },
@@ -37270,7 +37553,8 @@
                 "logo",
                 "strip",
                 "branch-logo",
-                "branch-strip"
+                "branch-strip",
+                "stamp-art"
               ],
               "title": "Kind",
               "type": "string"

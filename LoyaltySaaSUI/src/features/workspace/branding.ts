@@ -5,7 +5,7 @@ import type { components } from '@/lib/api/generated'
 import { accountQueryKey } from '@/lib/api/query'
 import { businessText } from '@/lib/format'
 
-type Merchant = components['schemas']['MerchantResponse']
+type Merchant = components['schemas']['OwnerWorkspaceMerchant']
 type EmployeeNames = components['schemas']['EmployeeWorkspaceNames']
 type DisplayName = EmployeeNames['merchant']
 
@@ -21,11 +21,13 @@ export function useWorkspaceBranding() {
   const owner = useQuery({
     queryKey: [...scope, 'merchant-brand'],
     enabled: identity.role === 'MERCHANT_OWNER',
+    refetchOnWindowFocus: true,
     queryFn: ({ signal }) => session.request<Merchant>('/my/merchant', { signal }),
   })
   const employee = useQuery({
     queryKey: [...scope, 'employee-workspace-names'],
     enabled: identity.role === 'EMPLOYEE',
+    refetchOnWindowFocus: true,
     queryFn: ({ signal }) => session.request<EmployeeNames>('/my/merchant/branding', { signal }),
   })
   const localizedName = (value?: DisplayName | null) =>
@@ -38,6 +40,7 @@ export function useWorkspaceBranding() {
     merchantName: merchant?.text,
     branchName: branch?.text,
     ownerMerchant: owner.data,
+    programType: owner.data?.program_type ?? employee.data?.program_type,
     pending:
       identity.role === 'MERCHANT_OWNER'
         ? owner.isPending

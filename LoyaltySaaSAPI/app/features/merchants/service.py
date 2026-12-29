@@ -16,6 +16,7 @@ from app.features.authorization.staff import lock_owner_merchant, lock_role_sess
 from app.features.authorization.tenant import lock_merchant
 from app.features.branches.schema import BranchResponse
 from app.features.branches.service import insert_branch
+from app.features.loyalty.model import LoyaltySettings
 from app.features.merchants.model import Merchant
 from app.features.merchants.schema import (
     MerchantAdminPatch,
@@ -25,6 +26,7 @@ from app.features.merchants.schema import (
     MerchantFilters,
     MerchantOwnerPatch,
     MerchantResponse,
+    OwnerWorkspaceMerchant,
 )
 from app.features.subscriptions import service as subscriptions
 from app.features.subscriptions.schema import NewMerchantPaid, NewMerchantTrial
@@ -97,6 +99,25 @@ async def get_merchant(db: AsyncSession, merchant_id: UUID) -> MerchantResponse:
     if merchant is None:
         raise HTTPException(404, "Merchant not found.")
     return MerchantResponse.model_validate(merchant)
+
+
+async def get_owner_workspace(
+    db: AsyncSession, merchant_id: UUID
+) -> OwnerWorkspaceMerchant:
+    row = (
+        await db.execute(
+            select(Merchant, LoyaltySettings.program_type)
+            .join(LoyaltySettings, LoyaltySettings.merchant_id == Merchant.id)
+            .where(Merchant.id == merchant_id)
+        )
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(404, "Merchant workspace not found.")
+    merchant, program_type = row
+    return OwnerWorkspaceMerchant(
+        **MerchantResponse.model_validate(merchant).model_dump(),
+        program_type=program_type,
+    )
 
 
 async def list_merchants(

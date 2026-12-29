@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { CardCode } from '@/features/customer-wallet/card-code'
 import { Link, useOutletContext } from 'react-router'
 import { AsyncContent } from '@/components/shared/async-content'
 import { EntityPicker } from '@/components/shared/entity-picker'
@@ -16,6 +17,7 @@ import {
   branchName,
   branchOperational,
   useBranchSubscription,
+  useCustomerDetail,
   useOwnerApi,
   useOwnerBranch,
   type Schema,
@@ -80,6 +82,7 @@ function Service({ branchId }: { branchId: string }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<ApiError>()
   const lock = useSubmissionLock()
+  const detail = useCustomerDetail(canView && !customer?.loyalty_code ? customer?.id : undefined)
   const heading = useRef<HTMLHeadingElement>(null)
   const { link } = useOwnerBranch()
   function select(next?: Customer) {
@@ -94,6 +97,11 @@ function Service({ branchId }: { branchId: string }) {
       </h2>
       {customer ? (
         <>
+          <CardCode
+            code={
+              customer.loyalty_code ?? (detail.isSuccess ? detail.data.loyalty_code : undefined)
+            }
+          />
           {redeem && <Balance key={customer.id} customer={customer} branchId={branchId} />}
           <ContextActions actions={redeem ? ['earn'] : ['earn', 'redeem']} customer={customer} />
           <div className="flex flex-wrap gap-2">
@@ -189,11 +197,15 @@ function Balance({ customer, branchId }: { customer: Customer; branchId: string 
         return (
           <div className="grid gap-2">
             <p>
-              {t('owner.totalBalance')}{' '}
+              {t(data.program_type === 'STAMPS' ? 'owner.totalStampBalance' : 'owner.totalBalance')}{' '}
               <bdi>{formatInteger(data.points_balance, api.language)}</bdi>
             </p>
             <p>
-              {t('owner.redeemableBalance')}{' '}
+              {t(
+                data.program_type === 'STAMPS'
+                  ? 'owner.redeemableStampBalance'
+                  : 'owner.redeemableBalance',
+              )}{' '}
               <bdi>{formatInteger(data.redeemable_balance, api.language)}</bdi>
             </p>
             {eligible.length > 0 && (
@@ -212,7 +224,11 @@ function Balance({ customer, branchId }: { customer: Customer; branchId: string 
                 ))}
               </ul>
             )}
-            <ContextActions actions={['redeem']} customer={customer} />
+            <ContextActions
+              actions={['redeem']}
+              customer={customer}
+              programType={data.program_type}
+            />
           </div>
         )
       }}

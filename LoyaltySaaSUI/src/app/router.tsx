@@ -1,5 +1,5 @@
-import { Navigate, type RouteObject } from 'react-router'
-import { InitialRouteLoading, NotFound, RouteError } from './fallbacks'
+import type { RouteObject } from 'react-router'
+import { AdminSettingsRedirect, InitialRouteLoading, NotFound, RouteError } from './fallbacks'
 import { portals, type Role } from '@/features/auth/contracts'
 import { GuestOnly, PortalEntry, RequireAccess, SessionGate } from '@/features/auth/guards'
 
@@ -285,22 +285,26 @@ export const routes: RouteObject[] = [
                       {
                         index: true,
                         handle: 'account',
-                        lazy: () =>
-                          role !== 'SUPER_ADMIN'
-                            ? import('@/features/merchant-workspace/settings').then(
-                                ({ SettingsRedirect }) => ({ Component: SettingsRedirect }),
-                              )
-                            : import('@/features/auth/account-page'),
+                        ...(role === 'SUPER_ADMIN'
+                          ? { Component: AdminSettingsRedirect }
+                          : {
+                              lazy: () =>
+                                import('@/features/merchant-workspace/settings').then(
+                                  ({ SettingsRedirect }) => ({ Component: SettingsRedirect }),
+                                ),
+                            }),
                       },
                       {
                         path: 'appearance',
                         handle: 'appearance',
-                        lazy: () =>
-                          role !== 'SUPER_ADMIN'
-                            ? import('@/features/merchant-workspace/settings').then(
-                                ({ SettingsRedirect }) => ({ Component: SettingsRedirect }),
-                              )
-                            : import('@/features/preferences/appearance-page'),
+                        ...(role === 'SUPER_ADMIN'
+                          ? { Component: AdminSettingsRedirect }
+                          : {
+                              lazy: () =>
+                                import('@/features/merchant-workspace/settings').then(
+                                  ({ SettingsRedirect }) => ({ Component: SettingsRedirect }),
+                                ),
+                            }),
                       },
                     ],
                   },
@@ -460,13 +464,17 @@ export const routes: RouteObject[] = [
                               lazy: () => import('@/features/subscriptions/subscription-list'),
                             },
                             {
+                              path: 'settings',
+                              handle: 'settings',
+                              lazy: () => import('@/features/workspace/settings-page'),
+                            },
+                            {
                               path: 'settings/pricing',
-                              handle: 'pricing',
-                              lazy: () => import('@/features/subscriptions/pricing-page'),
+                              Component: AdminSettingsRedirect,
                             },
                             {
                               path: 'subscriptions/pricing',
-                              element: <Navigate replace to="/admin/settings/pricing" />,
+                              Component: AdminSettingsRedirect,
                             },
                             {
                               path: 'wallet',
@@ -486,14 +494,8 @@ export const routes: RouteObject[] = [
                           ],
                         },
                         {
-                          path: 'settings',
-                          handle: 'settings',
-                          lazy: () => import('@/features/workspace/settings-page'),
-                        },
-                        {
                           path: 'settings/appearance',
-                          handle: 'appearance',
-                          lazy: () => import('@/features/preferences/appearance-page'),
+                          Component: AdminSettingsRedirect,
                         },
                       ] satisfies RouteObject[])
                     : []),

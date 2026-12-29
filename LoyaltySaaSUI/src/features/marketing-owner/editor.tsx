@@ -631,7 +631,11 @@ function Editor({
                         key.startsWith('minimum') || key === 'upcoming_days' ? 'numeric' : undefined
                       }
                       dir="ltr"
-                      label={t(`marketingOwner.field.${key}`)}
+                      label={t(
+                        key === 'minimum_points' && api.programType === 'STAMPS'
+                          ? 'marketingOwner.field.minimum_stamps'
+                          : `marketingOwner.field.${key}`,
+                      )}
                       field={form.register(key)}
                       error={draftErrors[key]?.message}
                     />

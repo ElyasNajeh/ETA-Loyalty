@@ -42,7 +42,13 @@ class DesignPatch(BaseModel):
         if any(
             getattr(self, name) is None
             for name in self.model_fields_set
-            if name not in {"card_title_ar", "card_title_en", "stamp_style"}
+            if name
+            not in {
+                "card_title_ar",
+                "card_title_en",
+                "stamp_style",
+                "notification_title",
+            }
         ):
             raise ValueError("Card title and colors cannot be null.")
         return self
@@ -95,6 +101,13 @@ class StampStyle(BaseModel):
     icons: Annotated[list[StampIcon], Field(min_length=1, max_length=6)]
     earned_color: Color
     unearned_color: Color
+    visible_positions: Annotated[int, Field(strict=True, ge=1, le=12)] = 10
+
+
+class NotificationTitle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    en: CardTitle
+    ar: CardTitle
 
 
 class BranchDesignChanges(DesignPatch):
@@ -102,12 +115,14 @@ class BranchDesignChanges(DesignPatch):
     remove_strip: bool = False
     remove_stamp: bool = False
     stamp_style: StampStyle | None = None
+    notification_title: NotificationTitle | None = None
 
 
 class BranchDesignResponse(DesignResponse):
     program_type: ProgramType = ProgramType.POINTS
     has_stamp_image: bool = False
     stamp_style: StampStyle | None = None
+    notification_title: NotificationTitle | None = None
     stamp_threshold: ExactInteger | None = None
     customized: bool
     has_logo: bool

@@ -12,6 +12,7 @@ import { formatDate, formatInteger } from '@/lib/format'
 import { useOwnerApi, type Schema } from './api'
 import { ContextActions } from './operation-actions'
 import { staffCan } from './staff-access'
+import { transactionLabel } from './loyalty-input'
 
 const metrics = ['registrations', 'transactions', 'earned_points', 'redemptions'] as const
 
@@ -67,7 +68,10 @@ export function Component() {
             </Button>
           )}
         </div>
-        <ContextActions actions={['register', 'qr', 'earn', 'redeem']} />
+        <ContextActions
+          actions={['register', 'qr', 'earn', 'redeem']}
+          programType={report.data?.program_type}
+        />
       </section>
       <section className="account-card grid gap-3">
         <h2 className="text-lg font-semibold">{t('owner.dailyActivity')}</h2>
@@ -83,7 +87,11 @@ export function Component() {
                     {items.map(([key, value]) => (
                       <div key={key}>
                         <dt className="text-muted-foreground">
-                          {t(`owner.employeeMetric.${key}`)}
+                          {t(
+                            key === 'earned_points' && data.program_type === 'STAMPS'
+                              ? 'owner.earnedStamps'
+                              : `owner.employeeMetric.${key}`,
+                          )}
                         </dt>
                         <dd className="text-xl font-semibold">
                           <bdi>{formatInteger(value, api.language)}</bdi>
@@ -97,7 +105,7 @@ export function Component() {
                     {data.recent.map((item) => (
                       <li key={item.id} className="flex flex-wrap justify-between gap-2 py-2">
                         <span>
-                          {t(`owner.transaction.${item.kind}`, {
+                          {t(transactionLabel(item.kind, item.program_type), {
                             defaultValue: t('owner.activity'),
                           })}
                         </span>

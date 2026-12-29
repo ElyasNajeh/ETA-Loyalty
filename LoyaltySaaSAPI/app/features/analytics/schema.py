@@ -436,6 +436,7 @@ class LoyaltyReport(Report):
 
 
 class EmployeeOverview(Report):
+    program_type: ProgramType | None = None
     registrations: int | None
     visits: int | None
     earned_points: ExactInteger | None

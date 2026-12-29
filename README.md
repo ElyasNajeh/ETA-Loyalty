@@ -169,7 +169,7 @@ Each merchant has one active loyalty program. Existing programs, rewards, and tr
 
 Purchase, visit, quantity, and manual earning use whole units. Quantity-based stamps use eligible product names and purchased quantities checked by the server for the selected branch. The ledger keeps a snapshot of each purchased product used in the calculation. Product edits invalidate outstanding previews. A 10-stamp reward uses 10 stamps from a balance of 13 and leaves 3.
 
-Use **Loyalty Program → General** to change the unit and **Earning** to manage eligible products. The branch design editor supports up to six symbols per design, colors for collected and uncollected stamps, and a normalized PNG/JPEG upload up to 512 pixels per side. The private browser Wallet shows progress against each real reward. Apple and Google display the current unit and balance in their native loyalty fields and link to the same branded `/rewards/{slug}` page. The public page shows program conditions, available rewards, covered participating branches, and public business details.
+Use **Loyalty Program → General** to change the unit and **Earning** to manage eligible products. The branch design editor supports up to 12 visible positions, six symbols per design, colors for collected and uncollected stamps, and a normalized PNG/JPEG upload up to 512 pixels per side. The visible positions never cap the ledger balance. The private browser card shows the current balance, card code and reward requirements. Apple uses signed strip artwork, and Google uses an object-level hero image with a shared, versioned artwork URL containing no customer identifiers. Both link to `/rewards/{slug}` for current rules, rewards, and participating branches.
 
 ## Rewards and redemption
 

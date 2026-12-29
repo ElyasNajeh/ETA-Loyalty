@@ -120,7 +120,7 @@ async def preview(
         )
         return RedemptionPreview(
             program_type=settings.program_type,
-            customer=CustomerIdentity.model_validate(customer),
+            customer=CustomerIdentity(id=customer.id, full_name=customer.full_name),
             branch_id=branch_id,
             points_balance=customer.points_balance,
             redeemable_balance=available,

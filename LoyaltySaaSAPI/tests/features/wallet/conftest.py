@@ -1,7 +1,9 @@
+import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
+import httpx
 import pytest
 import pytest_asyncio
 from cryptography import x509
@@ -11,7 +13,9 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 from pydantic import SecretStr
 
+from app import main
 from app.core.config import settings
+from app.features.wallet.google import GoogleWallet, TOKEN_URL
 from app.features.wallet.passkit import Credentials, load_credentials
 
 TEAM = "WALLETTEST"
@@ -146,4 +150,145 @@ def wallet_signer(wallet_pem, tmp_path, monkeypatch):
 
 @pytest_asyncio.fixture
 async def wallet_browser(wallet_signer, browser):
+    return browser
+
+
+ISSUER = "1000000000000080"
+PROJECT = "wallet-fixture"
+
+
+class Provider:
+    def __init__(self):
+        self.classes = {}
+        self.objects = {}
+        self.calls = []
+        self.failure = None
+        self.normalize_class = False
+        self.legacy_barcode = False
+        self.normalize_object_label = False
+
+    def response_resource(self, kind, resource):
+        if kind == "loyaltyObject":
+            normalized = resource.copy()
+            if self.legacy_barcode and resource["barcode"]["type"] == "QR_CODE":
+                normalized["barcode"] = {
+                    **resource["barcode"],
+                    "type": "qrCode",
+                    "renderEncoding": "UTF_8",
+                }
+            if (
+                self.normalize_object_label
+                and "localizedLabel" in resource["loyaltyPoints"]
+            ):
+                points = resource["loyaltyPoints"].copy()
+                points.pop("label", None)
+                normalized["loyaltyPoints"] = points
+            return normalized
+        if not self.normalize_class or kind != "loyaltyClass":
+            return resource
+        normalized = resource.copy()
+        for plain, localized in (
+            ("issuerName", "localizedIssuerName"),
+            ("programName", "localizedProgramName"),
+        ):
+            if localized in normalized:
+                del normalized[plain]
+        normalized["hexBackgroundColor"] = normalized["hexBackgroundColor"].lower()
+        return normalized
+
+    async def request(self, request):
+        assert request.url.host == "walletobjects.googleapis.com"
+        assert request.headers["Authorization"] == "Bearer synthetic-token"
+        _, collection_path = request.url.path.split("/v1/", 1)
+        kind, _, resource_id = collection_path.partition("/")
+        rows = self.classes if kind == "loyaltyClass" else self.objects
+        self.calls.append((request.method, kind))
+        if self.failure:
+            return self.failure
+        if request.method == "GET":
+            return (
+                httpx.Response(
+                    200, json=self.response_resource(kind, rows[resource_id])
+                )
+                if resource_id in rows
+                else httpx.Response(404)
+            )
+        payload = json.loads(request.content)
+        if request.method == "POST":
+            if payload["id"] in rows:
+                return httpx.Response(409)
+            if kind == "loyaltyClass":
+                assert payload["reviewStatus"] == "UNDER_REVIEW"
+            rows[payload["id"]] = payload
+            return httpx.Response(201, json=self.response_resource(kind, payload))
+        assert request.method == "PATCH"
+        if kind == "loyaltyClass" and payload.get("reviewStatus") == "UNDER_REVIEW":
+            payload["reviewStatus"] = "APPROVED"
+        if kind == "loyaltyObject" and "loyaltyPoints" in payload:
+            points = rows[resource_id]["loyaltyPoints"]
+            for field, value in payload.pop("loyaltyPoints").items():
+                if value is None:
+                    points.pop(field, None)
+                else:
+                    points[field] = value
+        rows[resource_id].update(payload)
+        return httpx.Response(200, json=self.response_resource(kind, rows[resource_id]))
+
+
+@pytest.fixture
+def google_configuration(wallet_pem, tmp_path, monkeypatch):
+    key = wallet_pem["APPLE_KEY_PATH"].decode()
+    path = tmp_path / "synthetic-account.json"
+    path.write_text(
+        json.dumps(
+            {
+                "type": "service_account",
+                "project_id": PROJECT,
+                "client_email": "fixture@wallet-fixture.iam.gserviceaccount.com",
+                "private_key_id": "synthetic-id",
+                "private_key": key,
+                "token_uri": TOKEN_URL,
+            }
+        ),
+        encoding="utf-8",
+    )
+    for field, value in {
+        "GOOGLE_WALLET_ENABLED": True,
+        "GOOGLE_WALLET_ISSUER_ID": ISSUER,
+        "GOOGLE_WALLET_PROJECT_ID": PROJECT,
+        "GOOGLE_WALLET_CREDENTIALS_PATH": str(path),
+        "GOOGLE_WALLET_ASSET_BASE_URL": "https://api.wallet.test",
+        "PUBLIC_BASE_URL": "https://front.wallet.test",
+        "UPLOAD_DIR": str(tmp_path / "uploads"),
+    }.items():
+        monkeypatch.setattr(settings, field, value)
+    return (
+        serialization.load_pem_private_key(key.encode(), None)
+        .public_key()
+        .public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    )
+
+
+@pytest_asyncio.fixture
+async def google_provider(google_configuration, monkeypatch):
+    provider = Provider()
+
+    def test_client(credentials):
+        credentials.token = "synthetic-token"
+        credentials.expiry = datetime.now(timezone.utc).replace(
+            tzinfo=None
+        ) + timedelta(hours=1)
+        return GoogleWallet(
+            credentials, transport=httpx.MockTransport(provider.request)
+        )
+
+    monkeypatch.setattr(main, "GoogleWallet", test_client)
+    return provider
+
+
+@pytest_asyncio.fixture
+async def google_browser(google_provider, browser):
     return browser

@@ -418,7 +418,12 @@ function Permissions({
                         }
                       />
                       <span>
-                        {t(`owner.permission.${code.replaceAll('.', '_')}`, { defaultValue: name })}
+                        {t(
+                          code === 'loyalty.earn' && api.programType === 'STAMPS'
+                            ? 'owner.action.earnStamps'
+                            : `owner.permission.${code.replaceAll('.', '_')}`,
+                          { defaultValue: name },
+                        )}
                       </span>
                     </label>
                   ))}

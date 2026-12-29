@@ -102,10 +102,9 @@ Validate on blur, revalidate during correction, and validate all fields on submi
 
 Delay loading indicators for 300 ms and keep a visible indicator for at least 300 ms. New results and form state settle immediately. The extended-wait message appears at five seconds. Keep existing content visible during background refresh. Loading, success, empty, filtered-empty, and error states use the same feedback components. Show safe retry options and honor `Retry-After` before enabling a retry.
 
-## Capability gaps
+## Wallet presentation
 
-- Public enrollment and rewards use the existing public contracts. Displaying merchant logos on those pages requires a public branding contract scoped to those links. Google Wallet pass artwork uses its provider-specific asset endpoint.
-- The current Wallet design contract exposes a card title, colors, and artwork. It has no presentation-style field or stamp-progress contract. Earning modes describe how points are earned. Stamp-style cards and provider rendering require a separate capability decision.
+Public enrollment and the loyalty information page use merchant-scoped branding. The private card shows the current points or stamp balance and its copyable customer code. Stamp designs support up to 12 visible positions while balances can accumulate independently. Publisher, device and notification acceptance steps are in the [Wallet deployment guide](../deploy/wallet-production.md).
 
 ## Verification
 

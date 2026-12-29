@@ -18,6 +18,7 @@ from app.features.authorization.staff import (
 )
 from app.features.authorization.tenant import lock_merchant
 from app.features.customers.service import scoped_customer
+from app.features.loyalty.model import LoyaltySettings, ProgramType
 from app.features.subscriptions.access import covered
 from app.features.wallet.model import (
     CardDesign,
@@ -102,6 +103,18 @@ async def update_design(
             _audit(db, actor, merchant_id, "updated", fields=sorted(changes))
             await db.flush()
             await db.refresh(design, ["updated_at"])
+            if (
+                "background_color" in changes
+                and await db.scalar(
+                    select(LoyaltySettings.program_type).where(
+                        LoyaltySettings.merchant_id == merchant_id
+                    )
+                )
+                == ProgramType.STAMPS
+            ):
+                await db.execute(
+                    select(func.wallet_queue_google(merchant_id, None, False, True))
+                )
     return DesignResponse.from_design(design)
 
 

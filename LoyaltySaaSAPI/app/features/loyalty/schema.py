@@ -142,6 +142,7 @@ class CustomerIdentity(BaseModel):
 
     id: UUID
     full_name: str
+    loyalty_code: str | None = Field(default=None, exclude_if=lambda code: code is None)
 
 
 class ProductQuantity(StrictInput):
@@ -279,11 +280,17 @@ class TransactionFilters(StrictInput, CalendarFilters):
         return self
 
 
+class RecordedPurchases(BaseModel):
+    currency: str
+    total_amount: Decimal
+
+
 class TransactionSummary(BaseModel):
     program_type: ProgramType = ProgramType.POINTS
     earned_points: ExactInteger
     redeemed_points: ExactInteger
     net_points: ExactInteger
+    recorded_purchases: list[RecordedPurchases] = Field(default_factory=list)
 
 
 class TransactionsPage(PaginatedResponse[TransactionResponse]):

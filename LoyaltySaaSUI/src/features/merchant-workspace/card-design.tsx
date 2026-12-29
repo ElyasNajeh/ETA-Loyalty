@@ -40,6 +40,8 @@ const schema = z
   .object({
     card_title_en: title,
     card_title_ar: title,
+    notification_title_en: title,
+    notification_title_ar: title,
     background_color: color,
     foreground_color: color,
     label_color: color,
@@ -51,6 +53,16 @@ const schema = z
           code: 'custom',
           path: [draft.card_title_ar.trim() ? 'card_title_en' : 'card_title_ar'],
           message: 'owner.cardTitlePair',
+        })
+      if (
+        Boolean(draft.notification_title_en.trim()) !== Boolean(draft.notification_title_ar.trim())
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: [
+            draft.notification_title_ar.trim() ? 'notification_title_en' : 'notification_title_ar',
+          ],
+          message: 'owner.notificationTitlePair',
         })
     }),
   )
@@ -64,6 +76,8 @@ function values(design: Design): Draft {
   return {
     card_title_en: design.card_title_en ?? '',
     card_title_ar: design.card_title_ar ?? '',
+    notification_title_en: design.notification_title?.en ?? '',
+    notification_title_ar: design.notification_title?.ar ?? '',
     background_color: design.background_color,
     foreground_color: design.foreground_color,
     label_color: design.label_color,
@@ -113,13 +127,24 @@ function Editor({
   const [strip, setStrip] = useState<Selection>(unchanged)
   const [stamp, setStamp] = useState<Selection>(unchanged)
   const [stampStyle, setStampStyle] = useState<Schema['StampStyle']>(
-    design.stamp_style ?? { icons: ['stamp'], earned_color: '#1E3A5F', unearned_color: '#64748B' },
+    design.stamp_style ?? {
+      icons: ['stamp'],
+      earned_color: '#1E3A5F',
+      unearned_color: '#64748B',
+      visible_positions: 10,
+    },
   )
-  const stampDirty = !design.stamp_style
-    ? stampStyle.icons.join() !== 'stamp' ||
-      stampStyle.earned_color !== '#1E3A5F' ||
-      stampStyle.unearned_color !== '#64748B'
-    : JSON.stringify(stampStyle) !== JSON.stringify(design.stamp_style)
+  const initialStyle = design.stamp_style ?? {
+    icons: ['stamp'],
+    earned_color: '#1E3A5F',
+    unearned_color: '#64748B',
+  }
+  const stampPositions = stampStyle.visible_positions ?? 10
+  const stampDirty =
+    stampStyle.icons.join() !== initialStyle.icons.join() ||
+    stampStyle.earned_color !== initialStyle.earned_color ||
+    stampStyle.unearned_color !== initialStyle.unearned_color ||
+    stampPositions !== (design.stamp_style?.visible_positions ?? 10)
   const branding = useOutletContext<WorkspaceBranding>()
   const inherited = useQuery<Schema['DesignResponse'], ApiError>({
     queryKey: [...api.key, 'card-design', 'merchant-default'],
@@ -199,6 +224,14 @@ function Editor({
           changes.card_title_ar = input.card_title_ar.trim() || null
           changes.card_title_en = input.card_title_en.trim() || null
         }
+        if (
+          form.formState.dirtyFields.notification_title_ar ||
+          form.formState.dirtyFields.notification_title_en
+        ) {
+          const en = input.notification_title_en.trim()
+          const ar = input.notification_title_ar.trim()
+          changes.notification_title = en && ar ? { en, ar } : null
+        }
         const body = new FormData()
         body.set('data', JSON.stringify(changes))
         if (logo.file) body.set('logo', logo.file)
@@ -238,7 +271,7 @@ function Editor({
         </div>
         <FormFailure error={failure} />
         <fieldset className="grid min-w-0 gap-3" disabled={!editable || pending}>
-          {(['card_title_ar', 'card_title_en'] as const).map((name) => (
+          {titleFields.map((name) => (
             <TextField
               key={name}
               label={t(`owner.cardField.${name}`)}
@@ -277,6 +310,25 @@ function Editor({
             <fieldset className="grid min-w-0 gap-3 rounded-lg border border-border p-3">
               <legend className="font-semibold">{t('owner.stampArtwork')}</legend>
               <p className="text-sm text-muted-foreground">{t('owner.stampArtworkHelp')}</p>
+              <label className="grid gap-1 text-sm font-semibold">
+                {t('owner.stampPositions')}
+                <select
+                  className="auth-input"
+                  value={stampPositions}
+                  onChange={(event) =>
+                    setStampStyle({
+                      ...stampStyle,
+                      visible_positions: Number(event.currentTarget.value),
+                    })
+                  }
+                >
+                  {Array.from({ length: 12 }, (_, index) => (
+                    <option key={index + 1} value={index + 1}>
+                      {formatInteger(index + 1, api.language)}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                 {(Object.keys(stampIcons) as Array<keyof typeof stampIcons>).map((key) => {
                   const Icon = stampIcons[key]
@@ -352,6 +404,7 @@ function Editor({
           label={label}
           {...assets}
           sample={formatInteger(12, api.language)}
+          stamps={design.program_type === 'STAMPS'}
         />
         <CardSample
           title={t('owner.cardTab.google')}
@@ -361,29 +414,33 @@ function Editor({
           label={googleText}
           {...assets}
           sample={formatInteger(12, api.language)}
+          stamps={design.program_type === 'STAMPS'}
         />
         <p className="text-sm text-muted-foreground">{t('owner.cardGoogleAppearance')}</p>
-        {design.program_type === 'STAMPS' &&
-          (design.stamp_threshold ? (
-            <StampProgress
-              balance={BigInt(design.stamp_threshold) / 2n}
-              threshold={BigInt(design.stamp_threshold)}
-              language={api.language}
-              style={stampStyle}
-              image={
-                stampPreview?.url ??
-                (!stamp.reset && design.has_stamp_image ? image('stamp') : undefined)
-              }
-            />
-          ) : (
-            <p className="text-sm text-muted-foreground">{t('owner.addStampRewardForPreview')}</p>
-          ))}
+        {design.program_type === 'STAMPS' && (
+          <StampProgress
+            balance={BigInt(Math.ceil(stampPositions / 2))}
+            threshold={design.stamp_threshold ? BigInt(design.stamp_threshold) : undefined}
+            language={api.language}
+            style={stampStyle}
+            image={
+              stampPreview?.url ??
+              (!stamp.reset && design.has_stamp_image ? image('stamp') : undefined)
+            }
+          />
+        )}
       </section>
     </div>
   )
 }
 
-const schemaFields = ['card_title_ar', 'card_title_en', ...colors] as const
+const titleFields = [
+  'card_title_ar',
+  'card_title_en',
+  'notification_title_ar',
+  'notification_title_en',
+] as const
+const schemaFields = [...titleFields, ...colors] as const
 
 function CardAsset({
   kind,
@@ -426,6 +483,7 @@ function CardSample({
   logo,
   strip,
   sample,
+  stamps,
 }: {
   title: ReactNode
   cardTitle?: string
@@ -435,6 +493,7 @@ function CardSample({
   logo?: string
   strip?: string
   sample: string
+  stamps: boolean
 }) {
   const { t } = useTranslation()
   return (
@@ -460,7 +519,7 @@ function CardSample({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-sm" style={{ color: label }}>
-              {t('owner.cardPreviewBalance')}
+              {t(stamps ? 'owner.cardPreviewStampBalance' : 'owner.cardPreviewBalance')}
             </p>
             <p className="text-2xl font-bold">
               <bdi>{sample}</bdi>

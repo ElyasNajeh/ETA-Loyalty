@@ -19,7 +19,12 @@ import { ApiError, normalizeApiError } from '@/lib/api/errors'
 import { businessText, businessTimeZone, formatInteger } from '@/lib/format'
 import { mapFieldErrors, useSubmissionLock, useValidatedForm } from '@/lib/forms'
 import { useOwnerApi, type Schema } from './api'
-import { amountUnits, validPurchaseAmount, validRulePoints } from './loyalty-input'
+import {
+  amountUnits,
+  loyaltyActionLabel,
+  validPurchaseAmount,
+  validRulePoints,
+} from './loyalty-input'
 
 type Action = 'scan' | 'register' | 'earn' | 'redeem'
 type Customer = Schema['CustomerIdentity']
@@ -65,12 +70,14 @@ export default function Operations({
   close,
   initialCustomer,
   rewardId,
+  programType,
 }: {
   action: Action
   branchId: string
   close: () => void
   initialCustomer?: Customer
   rewardId?: string
+  programType?: Schema['ProgramType'] | null
 }) {
   const { t } = useTranslation()
   const api = useOwnerApi()
@@ -142,7 +149,7 @@ export default function Operations({
     >
       <div className="grid min-w-0 gap-4">
         <h2 id={title} className="text-xl font-bold">
-          {t(`owner.action.${mode}`)}
+          {t(loyaltyActionLabel(mode, programType ?? api.programType))}
         </h2>
         {mode === 'register' ? (
           <Register
@@ -167,10 +174,14 @@ export default function Operations({
             </p>
             {mode === 'scan' && (
               <div className="flex flex-wrap gap-2">
-                {earn && <Button onClick={() => setMode('earn')}>{t('owner.action.earn')}</Button>}
+                {earn && (
+                  <Button onClick={() => setMode('earn')}>
+                    {t(loyaltyActionLabel('earn', programType ?? api.programType))}
+                  </Button>
+                )}
                 {redeem && (
                   <Button variant="outline" onClick={() => setMode('redeem')}>
-                    {t('owner.action.redeem')}
+                    {t(loyaltyActionLabel('redeem', programType ?? api.programType))}
                   </Button>
                 )}
               </div>
@@ -438,9 +449,14 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
           )}
         </p>
         <p>
-          {t('owner.balanceAfter', {
-            points: formatInteger(preview.result.balance_after, api.language),
-          })}
+          {t(
+            preview.result.program_type === 'STAMPS'
+              ? 'owner.stampBalanceAfter'
+              : 'owner.balanceAfter',
+            {
+              points: formatInteger(preview.result.balance_after, api.language),
+            },
+          )}
         </p>
         <LoadingButton
           pending={pending}
@@ -641,9 +657,14 @@ function Redeem({
     return (
       <div className="grid gap-2">
         <p>
-          {t('owner.balanceAfter', {
-            points: formatInteger(preview.result.expected_remaining_balance ?? 0, api.language),
-          })}
+          {t(
+            preview.result.program_type === 'STAMPS'
+              ? 'owner.stampBalanceAfter'
+              : 'owner.balanceAfter',
+            {
+              points: formatInteger(preview.result.expected_remaining_balance ?? 0, api.language),
+            },
+          )}
         </p>
         <LoadingButton
           pending={pending}
@@ -731,7 +752,13 @@ function Redeem({
                       })
                     : formatInteger(reward.points_required, api.language)}
                   {!reward.eligible && (
-                    <span className="block text-xs">{t('owner.insufficientRewardBalance')}</span>
+                    <span className="block text-xs">
+                      {t(
+                        program_type === 'STAMPS'
+                          ? 'owner.insufficientStamps'
+                          : 'owner.insufficientRewardBalance',
+                      )}
+                    </span>
                   )}
                 </span>
               </Button>

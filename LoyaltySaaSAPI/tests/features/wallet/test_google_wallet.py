@@ -8,8 +8,6 @@ from uuid import uuid4
 import httpx
 import jwt
 import pytest
-import pytest_asyncio
-from cryptography.hazmat.primitives import serialization
 from PIL import Image
 from sqlalchemy import Interval, bindparam, event, func, select, text, update
 
@@ -25,141 +23,15 @@ from app.features.wallet import google_service, worker
 from app.features.wallet.google import (
     GoogleError,
     GoogleWallet,
-    TOKEN_URL,
     _differences,
     load_google_credentials,
+    localized_string,
 )
 from app.features.wallet.model import GoogleClass, GoogleObject, JobStatus, WalletJob
 
 ISSUER = "1000000000000080"
 PROJECT = "wallet-fixture"
 API = "/api/v1"
-
-
-class Provider:
-    def __init__(self):
-        self.classes = {}
-        self.objects = {}
-        self.calls = []
-        self.failure = None
-        self.normalize_class = False
-        self.legacy_barcode = False
-
-    def response_resource(self, kind, resource):
-        if (
-            self.legacy_barcode
-            and kind == "loyaltyObject"
-            and resource["barcode"]["type"] == "QR_CODE"
-        ):
-            return {
-                **resource,
-                "barcode": {
-                    **resource["barcode"],
-                    "type": "qrCode",
-                    "renderEncoding": "UTF_8",
-                },
-            }
-        if not self.normalize_class or kind != "loyaltyClass":
-            return resource
-        normalized = resource.copy()
-        for plain, localized in (
-            ("issuerName", "localizedIssuerName"),
-            ("programName", "localizedProgramName"),
-        ):
-            if localized in normalized:
-                del normalized[plain]
-        normalized["hexBackgroundColor"] = normalized["hexBackgroundColor"].lower()
-        return normalized
-
-    async def request(self, request):
-        assert request.url.host == "walletobjects.googleapis.com"
-        assert request.headers["Authorization"] == "Bearer synthetic-token"
-        _, collection_path = request.url.path.split("/v1/", 1)
-        kind, _, resource_id = collection_path.partition("/")
-        rows = self.classes if kind == "loyaltyClass" else self.objects
-        self.calls.append((request.method, kind))
-        if self.failure:
-            return self.failure
-        if request.method == "GET":
-            return (
-                httpx.Response(
-                    200, json=self.response_resource(kind, rows[resource_id])
-                )
-                if resource_id in rows
-                else httpx.Response(404)
-            )
-        payload = json.loads(request.content)
-        if request.method == "POST":
-            if payload["id"] in rows:
-                return httpx.Response(409)
-            if kind == "loyaltyClass":
-                assert payload["reviewStatus"] == "UNDER_REVIEW"
-            rows[payload["id"]] = payload
-            return httpx.Response(201, json=self.response_resource(kind, payload))
-        assert request.method == "PATCH"
-        if kind == "loyaltyClass" and payload.get("reviewStatus") == "UNDER_REVIEW":
-            payload["reviewStatus"] = "APPROVED"
-        rows[resource_id].update(payload)
-        return httpx.Response(200, json=self.response_resource(kind, rows[resource_id]))
-
-
-@pytest.fixture
-def google_configuration(wallet_pem, tmp_path, monkeypatch):
-    key = wallet_pem["APPLE_KEY_PATH"].decode()
-    path = tmp_path / "synthetic-account.json"
-    path.write_text(
-        json.dumps(
-            {
-                "type": "service_account",
-                "project_id": PROJECT,
-                "client_email": "fixture@wallet-fixture.iam.gserviceaccount.com",
-                "private_key_id": "synthetic-id",
-                "private_key": key,
-                "token_uri": TOKEN_URL,
-            }
-        ),
-        encoding="utf-8",
-    )
-    for field, value in {
-        "GOOGLE_WALLET_ENABLED": True,
-        "GOOGLE_WALLET_ISSUER_ID": ISSUER,
-        "GOOGLE_WALLET_PROJECT_ID": PROJECT,
-        "GOOGLE_WALLET_CREDENTIALS_PATH": str(path),
-        "GOOGLE_WALLET_ASSET_BASE_URL": "https://api.wallet.test",
-        "PUBLIC_BASE_URL": "https://front.wallet.test",
-        "UPLOAD_DIR": str(tmp_path / "uploads"),
-    }.items():
-        monkeypatch.setattr(settings, field, value)
-    return (
-        serialization.load_pem_private_key(key.encode(), None)
-        .public_key()
-        .public_bytes(
-            serialization.Encoding.PEM,
-            serialization.PublicFormat.SubjectPublicKeyInfo,
-        )
-    )
-
-
-@pytest_asyncio.fixture
-async def google_provider(google_configuration, monkeypatch):
-    provider = Provider()
-
-    def test_client(credentials):
-        credentials.token = "synthetic-token"
-        credentials.expiry = datetime.now(timezone.utc).replace(
-            tzinfo=None
-        ) + timedelta(hours=1)
-        return GoogleWallet(
-            credentials, transport=httpx.MockTransport(provider.request)
-        )
-
-    monkeypatch.setattr(main, "GoogleWallet", test_client)
-    return provider
-
-
-@pytest_asyncio.fixture
-async def google_browser(google_provider, browser):
-    return browser
 
 
 async def enroll(client, branch, phone="+12025550143"):
@@ -831,6 +703,7 @@ async def test_google_recovers_an_existing_object_and_checks_its_mapping(
 
 @pytest.mark.integration
 @pytest.mark.asyncio
+@pytest.mark.parametrize("program_type", ["POINTS", "STAMPS"])
 async def test_two_providers_follow_ledger_and_worker_claims_are_isolated(
     wallet_signer,
     google_browser,
@@ -842,6 +715,7 @@ async def test_two_providers_follow_ledger_and_worker_claims_are_isolated(
     login,
     redis,
     monkeypatch,
+    program_type,
 ):
     tenant = await make_tenant()
     merchant, branches = tenant
@@ -849,13 +723,26 @@ async def test_two_providers_follow_ledger_and_worker_claims_are_isolated(
     monkeypatch.setattr(worker, "SessionLocal", factory)
     loyalty = f"{API}/my/loyalty"
     rewards = f"{API}/my/rewards"
+    google_provider.normalize_object_label = True
     async with google_browser() as member, google_browser() as staff:
         await login(staff, owner.username)
+        if program_type == "STAMPS":
+            version = (await staff.get(f"{loyalty}/settings")).json()["version"]
+            switched = await staff.post(
+                f"{loyalty}/settings/program",
+                json={"program_type": program_type, "expected_version": version},
+            )
+            assert switched.status_code == 200, switched.text
         await enroll(member, branches[0])
         await reviewed(member, google_provider, merchant)
         object_id = decode(
             await member.post(issue_path(merchant)), google_configuration
         )
+        assert google_provider.objects[object_id]["loyaltyPoints"]["balance"] == {
+            "string": "0"
+        }
+        if program_type == "STAMPS":
+            assert ("PATCH", "loyaltyObject") not in google_provider.calls
         apple = await member.post(
             f"{API}/public/customers/apple-wallet/{merchant.slug}"
         )
@@ -1166,6 +1053,7 @@ async def test_google_wallet_issuance_distinguishes_rejection_provider_access_an
 async def test_google_stamps_update_existing_class_and_object_without_reenrollment(
     google_browser, google_provider, google_configuration, make_tenant, make_user, login
 ):
+    google_provider.normalize_object_label = True
     tenant = await make_tenant()
     merchant, branches = tenant
     owner = await make_user(
@@ -1189,6 +1077,11 @@ async def test_google_stamps_update_existing_class_and_object_without_reenrollme
             decode(await member.post(issue_path(merchant)), google_configuration)
             == initial
         )
+        assert (
+            decode(await member.post(issue_path(merchant)), google_configuration)
+            == initial
+        )
+        assert google_provider.calls.count(("PATCH", "loyaltyObject")) == 1
         [current] = list(google_provider.objects.values())
         assert current["classId"] == class_id
         assert current["state"] == "ACTIVE"
@@ -1196,6 +1089,149 @@ async def test_google_stamps_update_existing_class_and_object_without_reenrollme
         assert current["loyaltyPoints"]["balance"] == {"string": "0"}
         assert current["barcode"]["type"] == "QR_CODE"
         assert list(google_provider.classes) == [class_id]
+        art_url = current["heroImage"]["sourceUri"]["uri"]
+        assert art_url.endswith("-0") and "stamp-art" in art_url
+        artwork = await member.get(urlsplit(art_url).path)
+        assert artwork.status_code == 200 and artwork.content.startswith(b"\x89PNG")
+        assert (await member.get(urlsplit(art_url).path[:-1] + "13")).status_code == 404
+        restored = await admin.post(
+            f"{path}/program",
+            json={
+                "program_type": "POINTS",
+                "expected_version": switched.json()["version"],
+            },
+        )
+        assert restored.status_code == 200, restored.text
+        assert (
+            decode(await member.post(issue_path(merchant)), google_configuration)
+            == initial
+        )
+        assert current["classId"] == class_id
+        assert current["loyaltyPoints"] == {
+            "label": "Points",
+            "balance": {"string": "0"},
+        }
+        assert google_provider.calls.count(("PATCH", "loyaltyObject")) == 2
+
+
+@pytest.mark.parametrize(
+    ("labels", "matches"),
+    [
+        pytest.param(
+            {"localizedLabel": localized_string("Stamps", "الأختام")},
+            True,
+            id="localized-only",
+        ),
+        pytest.param(
+            {"localizedLabel": localized_string("Points", "الأختام")},
+            False,
+            id="wrong-default",
+        ),
+        pytest.param(
+            {"localizedLabel": localized_string("Stamps", "النقاط")},
+            False,
+            id="wrong-translation",
+        ),
+        pytest.param(
+            {"localizedLabel": {"defaultValue": {"language": "en", "value": "Stamps"}}},
+            False,
+            id="missing-translation",
+        ),
+        pytest.param(
+            {
+                "label": "Points",
+                "localizedLabel": localized_string("Stamps", "الأختام"),
+            },
+            False,
+            id="conflicting-plain-label",
+        ),
+        pytest.param({}, False, id="missing-labels"),
+    ],
+)
+def test_google_reconciles_only_the_confirmed_localized_label_representation(
+    labels, matches
+):
+    desired = {
+        "label": "Stamps",
+        "localizedLabel": localized_string("Stamps", "الأختام"),
+        "balance": {"string": "0"},
+    }
+    provider = {**labels, "balance": {"string": "0"}}
+    changes = _differences(
+        "loyaltyObject", {"loyaltyPoints": provider}, {"loyaltyPoints": desired}
+    )
+    assert changes == ({} if matches else {"loyaltyPoints": desired})
+
+
+@pytest.mark.parametrize(
+    "balance",
+    [
+        pytest.param(None, id="missing-balance"),
+        pytest.param({"string": "1"}, id="different-balance"),
+        pytest.param({"string": "0.0"}, id="decimal-string"),
+        pytest.param({"int": 0}, id="alternate-integer"),
+        pytest.param({"double": 0.0}, id="alternate-double"),
+        pytest.param(
+            {"string": "0", "money": {"micros": "0", "currencyCode": "USD"}},
+            id="additional-money",
+        ),
+    ],
+)
+def test_google_does_not_coerce_or_discard_balance_variants(balance):
+    labels = localized_string("Stamps", "الأختام")
+    desired = {"label": "Stamps", "localizedLabel": labels, "balance": {"string": "0"}}
+    provider = {"localizedLabel": labels}
+    if balance is not None:
+        provider["balance"] = balance
+    assert _differences(
+        "loyaltyObject", {"loyaltyPoints": provider}, {"loyaltyPoints": desired}
+    ) == {"loyaltyPoints": desired}
+
+
+@pytest.mark.asyncio
+async def test_google_rejects_a_stale_loyalty_balance_after_patch_readback(
+    google_configuration,
+):
+    labels = localized_string("Stamps", "الأختام")
+    desired = {
+        "id": f"{ISSUER}.object-" + "a" * 32,
+        "classId": f"{ISSUER}.class-" + "b" * 32,
+        "barcode": {"type": "QR_CODE", "value": "c" * 32},
+        "loyaltyPoints": {
+            "label": "Stamps",
+            "localizedLabel": labels,
+            "balance": {"string": "0"},
+        },
+    }
+    provider = {
+        **desired,
+        "loyaltyPoints": {"localizedLabel": labels, "balance": {"string": "1"}},
+    }
+    methods = []
+
+    def endpoint(request):
+        methods.append(request.method)
+        if request.method == "PATCH":
+            assert json.loads(request.content) == {
+                "loyaltyPoints": desired["loyaltyPoints"]
+            }
+        return httpx.Response(200, json=provider)
+
+    credentials = load_google_credentials()
+    credentials.token = "synthetic"
+    credentials.expiry = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(
+        hours=1
+    )
+    client = GoogleWallet(credentials, transport=httpx.MockTransport(endpoint))
+    try:
+        with pytest.raises(
+            GoogleError, match="GOOGLE_RECONCILIATION_REQUIRED"
+        ) as rejected:
+            await client.synchronize("loyaltyObject", desired)
+        assert rejected.value.differing_fields == ("loyaltyPoints",)
+        assert methods == ["GET", "PATCH", "GET"]
+    finally:
+        await client.aclose()
 
 
 @pytest.mark.asyncio

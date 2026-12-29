@@ -85,12 +85,20 @@ export default function RewardAnalytics({
                   [t('owner.rewardTotal'), number(data.reward_count)],
                   [t('owner.rewardActive'), number(data.active_reward_count)],
                   [t('owner.rewardRedemptions'), number(data.activity.redemptions.current)],
-                  [t('owner.redeemed'), number(data.activity.redeemed_points.current)],
+                  [
+                    t(
+                      data.activity.program_type === 'STAMPS'
+                        ? 'owner.redeemedStamps'
+                        : 'owner.redeemed',
+                    ),
+                    number(data.activity.redeemed_points.current),
+                  ],
                 ]}
               />
               <p className="text-sm text-muted-foreground">{t('owner.rewardAnalyticsScope')}</p>
               <Suspense fallback={<AsyncContent state="loading" />}>
                 <Trend
+                  unit={data.activity.program_type}
                   series={data.charts.filter(
                     ({ metric }) => metric === 'redemptions' || metric === 'redeemed_points',
                   )}
@@ -109,7 +117,11 @@ export default function RewardAnalytics({
           filtered={Boolean(branchId)}
         />
       </Panel>
-      <Panel title={t('owner.rewardTopBranches')}>
+      <Panel
+        title={t(
+          api.programType === 'STAMPS' ? 'owner.rewardTopStampBranches' : 'owner.rewardTopBranches',
+        )}
+      >
         <QuerySection query={branches}>
           {(data) =>
             data.performance.items.length > 0 ? (
@@ -121,10 +133,15 @@ export default function RewardAnalytics({
                   >
                     <bdi className="font-semibold">{display(branch)}</bdi>
                     <span>
-                      {t('owner.rewardBranchValue', {
-                        redemptions: number(branch.activity.redemptions.current),
-                        points: number(branch.activity.redeemed_points.current),
-                      })}
+                      {t(
+                        branch.activity.program_type === 'STAMPS'
+                          ? 'owner.rewardStampBranchValue'
+                          : 'owner.rewardBranchValue',
+                        {
+                          redemptions: number(branch.activity.redemptions.current),
+                          points: number(branch.activity.redeemed_points.current),
+                        },
+                      )}
                     </span>
                   </li>
                 ))}

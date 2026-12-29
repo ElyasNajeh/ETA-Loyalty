@@ -19,6 +19,7 @@ from app.features.loyalty.model import (
 from app.features.loyalty.schema import (
     LoyaltyStatistics,
     PurchaseStatistics,
+    RecordedPurchases,
     TransactionFilters,
     TransactionResponse,
     TransactionSummary,
@@ -137,9 +138,7 @@ async def list_transactions(
             )
             or ProgramType.POINTS
         )
-        summary = await summarize(
-            db, query.where(LoyaltyTransaction.program_type == unit), unit
-        )
+        summary = await summarize(db, query, unit)
     sort = {
         "created_at": LoyaltyTransaction.created_at,
         "points_delta": LoyaltyTransaction.points_delta,
@@ -180,6 +179,9 @@ async def summarize(
             LoyaltyTransaction.merchant_id,
             LoyaltyTransaction.transaction_type,
             LoyaltyTransaction.points_delta,
+            LoyaltyTransaction.program_type,
+            LoyaltyTransaction.currency,
+            LoyaltyTransaction.purchase_amount,
         )
         .subquery()
         .c
@@ -191,25 +193,45 @@ async def summarize(
             select(
                 func.coalesce(
                     func.sum(tx.points_delta).filter(
-                        tx.transaction_type == TransactionType.EARN, effective
+                        tx.transaction_type == TransactionType.EARN,
+                        tx.program_type == unit,
+                        effective,
                     ),
                     0,
                 ),
                 func.coalesce(
                     -func.sum(tx.points_delta).filter(
-                        tx.transaction_type == TransactionType.REDEEM, effective
+                        tx.transaction_type == TransactionType.REDEEM,
+                        tx.program_type == unit,
+                        effective,
                     ),
                     0,
                 ),
-                func.coalesce(func.sum(tx.points_delta), 0),
+                func.coalesce(
+                    func.sum(tx.points_delta).filter(tx.program_type == unit), 0
+                ),
             )
         )
     ).one()
+    purchases = await db.execute(
+        select(tx.currency, func.sum(tx.purchase_amount))
+        .where(
+            tx.transaction_type == TransactionType.EARN,
+            tx.purchase_amount.is_not(None),
+            effective,
+        )
+        .group_by(tx.currency)
+        .order_by(tx.currency)
+    )
     return TransactionSummary(
         earned_points=int(earned),
         redeemed_points=int(redeemed),
         net_points=int(net),
         program_type=unit,
+        recorded_purchases=[
+            RecordedPurchases(currency=currency, total_amount=amount)
+            for currency, amount in purchases
+        ],
     )
 
 

@@ -8,7 +8,7 @@ import httpx
 import pytest
 import pytest_asyncio
 from sqlalchemy import Interval, bindparam, event, func, select, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.core.config import settings
 from app.features.customers.model import Customer
@@ -167,6 +167,39 @@ async def test_arabic_branding_refresh_survives_worker_poll_failure(
     [job] = await job_rows(factory)
     assert len(polls) == 2 and len(sent) == 1
     assert job.pass_id == wallet_pass.id and job.status == JobStatus.COMPLETED
+
+
+async def test_due_pass_is_delivered_when_job_retention_fails(
+    passed_customer, factory, monkeypatch
+):
+    device = await add_device(factory)
+    customer, wallet_pass = await passed_customer(device_ids=[device.id])
+    await rename(factory, customer.id, "Changed Name")
+    stop = asyncio.Event()
+    process = worker._process
+
+    async def fail_cleanup(db):
+        raise OperationalError(
+            "synthetic statement", {}, RuntimeError("retention unavailable")
+        )
+
+    async def finish_then_stop(*args):
+        await process(*args)
+        stop.set()
+
+    async def local_apns(request):
+        assert request.content == b"{}"
+        return httpx.Response(200)
+
+    monkeypatch.setattr(worker, "_cleanup", fail_cleanup)
+    monkeypatch.setattr(worker, "_process", finish_then_stop)
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(local_apns), base_url="https://apns.example.test"
+    ) as provider:
+        await asyncio.wait_for(worker.run_worker(provider, stop), timeout=6)
+    [job] = await job_rows(factory)
+    assert job.pass_id == wallet_pass.id and job.status == JobStatus.COMPLETED
+    assert job.attempts == 1
 
 
 async def test_worker_polls_local_jobs_and_shuts_down_with_providers_disabled(

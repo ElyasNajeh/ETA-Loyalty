@@ -5,7 +5,14 @@ import { AsyncContent } from '@/components/shared/async-content'
 import { useIdentity } from '@/features/auth/context'
 import { staffCan } from './staff-access'
 import { Button } from '@/components/ui/button'
-import { branchOperational, useBranchSubscription, useOwnerBranch, type Schema } from './api'
+import {
+  branchOperational,
+  useBranchSubscription,
+  useOwnerApi,
+  useOwnerBranch,
+  type Schema,
+} from './api'
+import { loyaltyActionLabel } from './loyalty-input'
 
 const Operations = lazy(() => import('./operations'))
 const RegistrationQr = lazy(() => import('./registration-qr'))
@@ -17,10 +24,12 @@ export function ContextActions({
   actions,
   customer,
   rewardId,
+  programType,
 }: {
   actions?: readonly Action[]
   customer?: Schema['CustomerIdentity']
   rewardId?: string
+  programType?: Schema['ProgramType'] | null
 }) {
   const identity = useIdentity()
   const { branchId, invalid } = useOwnerBranch()
@@ -39,6 +48,7 @@ export function ContextActions({
       actions={actions}
       customer={customer}
       rewardId={rewardId}
+      programType={programType}
     />
   )
 }
@@ -49,15 +59,19 @@ export function OperationActions({
   operational,
   customer,
   rewardId,
+  programType,
 }: {
   actions?: readonly Action[]
   branchId?: string
   operational: boolean
   customer?: Schema['CustomerIdentity']
   rewardId?: string
+  programType?: Schema['ProgramType'] | null
 }) {
   const { t } = useTranslation()
+  const api = useOwnerApi()
   const identity = useIdentity()
+  const unit = programType ?? api.programType
   const allowed = actions.filter((item) =>
     item === 'scan'
       ? staffCan(identity, 'earn') || staffCan(identity, 'redeem')
@@ -84,7 +98,7 @@ export function OperationActions({
               onClick={() => setAction(item)}
             >
               <Icon className="size-4" aria-hidden="true" />
-              {t(`owner.action.${item}`)}
+              {t(loyaltyActionLabel(item, unit))}
             </Button>
           )
         })}
@@ -100,6 +114,7 @@ export function OperationActions({
               close={close}
               initialCustomer={customer}
               rewardId={rewardId}
+              programType={unit}
             />
           )}
         </Suspense>

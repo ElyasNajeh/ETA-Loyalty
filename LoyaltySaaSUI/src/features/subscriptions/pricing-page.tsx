@@ -10,7 +10,6 @@ import { UnsavedChanges } from '@/components/shared/unsaved-changes'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/alert-dialog'
 import { FormFailure } from '@/features/auth/form-controls'
-import { PageHeader } from '@/features/merchants/presentation'
 import { usePreferences } from '@/features/preferences/context'
 import { normalizeApiError, type ApiError } from '@/lib/api/errors'
 import { formatInteger } from '@/lib/format'
@@ -65,10 +64,6 @@ export function Component() {
   })
   return (
     <>
-      <PageHeader
-        title={t('billing.priceTitle')}
-        back={{ to: '/admin/settings', label: t('workspace.settings') }}
-      />
       {query.data ? (
         <PricingForm initial={query.data} />
       ) : query.error ? (

@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { useLocation, useSearchParams } from 'react-router'
+import { useLocation, useOutletContext, useSearchParams } from 'react-router'
 import { useIdentity, useSession } from '@/features/auth/context'
 import { validEntityId } from '@/features/auth/contracts'
 import type { ReportPeriod } from '@/features/dashboard/period'
 import { usePreferences } from '@/features/preferences/context'
 import type { PageResult } from '@/components/shared/data-table'
+import type { WorkspaceBranding } from '@/features/workspace/branding'
 import type { ApiError } from '@/lib/api/errors'
 import type { components } from '@/lib/api/generated'
 import { accountQueryKey } from '@/lib/api/query'
@@ -16,6 +17,7 @@ export type BranchSubscription = Schema['OwnerBranchSubscription']
 export function useOwnerApi() {
   const { id, merchant_id, branch_id, role, permissions } = useIdentity()
   const { request } = useSession()
+  const programType = useOutletContext<WorkspaceBranding>()?.programType
   const {
     preferences: { language },
   } = usePreferences()
@@ -24,7 +26,14 @@ export function useOwnerApi() {
     'owner',
     ...(role === 'EMPLOYEE' ? [permissions] : []),
   ] as const
-  return { request, key, language, employee: role === 'EMPLOYEE', merchantId: merchant_id ?? '' }
+  return {
+    request,
+    key,
+    language,
+    programType,
+    employee: role === 'EMPLOYEE',
+    merchantId: merchant_id ?? '',
+  }
 }
 
 export function useOwnerBranch() {
@@ -60,6 +69,16 @@ export function useOwnerBranch() {
         : pathname
     },
   }
+}
+
+export function useCustomerDetail(customerId?: string) {
+  const api = useOwnerApi()
+  return useQuery<Schema['CustomerDetail'], ApiError>({
+    queryKey: [...api.key, 'customers', 'detail', customerId],
+    enabled: Boolean(customerId),
+    queryFn: ({ signal }) =>
+      api.request(`/my/customers/${customerId}`, { signal, params: { include_history: false } }),
+  })
 }
 
 export function useBranchSubscription(branchId?: string) {

@@ -9,6 +9,19 @@ export type CampaignDetail = Schema['CampaignDetail']
 export const deliveryProviders = ['GOOGLE', 'APPLE', 'BOTH'] as const
 export type Provider = (typeof deliveryProviders)[number]
 
+const deliveryBlockers = {
+  APPLE_WALLET_DISABLED: 'applePassUpdatesDisabled',
+  GOOGLE_WALLET_DISABLED: 'googleWalletDisabled',
+  APPLE_PROMOTIONS_DISABLED: 'applePromotionsDisabled',
+  GOOGLE_PROMOTIONS_DISABLED: 'googlePromotionsDisabled',
+} as const
+
+function blockerLabel(code?: string | null) {
+  return (
+    Object.entries(deliveryBlockers).find(([key]) => key === code)?.[1] ?? 'providerUnavailable'
+  )
+}
+
 export function deliveryAvailability(
   provider: Provider,
   policy: Schema['MarketingPolicy'] | undefined,
@@ -30,12 +43,16 @@ export function deliveryAvailability(
               audience?.google_marketing_eligible_customers,
             ]
       const available = channel === 'APPLE' ? canApple : canGoogle
+      const blocker =
+        channel === 'APPLE'
+          ? (audience?.apple_delivery_blocker ?? policy?.apple_delivery_blocker)
+          : (audience?.google_delivery_blocker ?? policy?.google_delivery_blocker)
       const reason = !policy
         ? 'checkingDelivery'
         : !policy.marketing_enabled
           ? 'marketingDisabled'
           : !available
-            ? 'providerUnavailable'
+            ? blockerLabel(blocker)
             : !audience
               ? 'checkingDelivery'
               : !counts[0]

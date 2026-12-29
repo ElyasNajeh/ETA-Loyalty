@@ -186,8 +186,9 @@ async def test_registered_apple_pass_receives_a_real_offer_and_preserves_its_ide
             if field["key"] == "loyalty-offer"
         )
         assert offer["changeMessage"] == "%@"
+        assert "A bonus offer is available this weekend." in offer["value"]
         assert "A bonus offer is available this weekend." in files[
-            "en.lproj/pass.strings"
+            "ar.lproj/pass.strings"
         ].decode("utf-16")
         assert (
             refreshed["storeCard"]["headerFields"]
@@ -435,16 +436,17 @@ async def test_apple_wallet_localization_preserves_identity_and_queues_arabic_on
             await owner.patch(f"{API}/my/merchant", json=merchant_fields)
         ).status_code == 200
         first, files = package(await issue(customer, merchant))
-        assert first["description"] == "wallet.card_title"
-        assert first["organizationName"] == first["logoText"] == "wallet.merchant_name"
+        assert first["description"] == "Loyalty Card"
+        assert first["organizationName"] == "Loyalty Shop"
+        assert first["logoText"] == "Loyalty Shop"
         assert first["storeCard"]["primaryFields"][0]["value"] == "wallet.card_title"
         assert 'بطاقة \\"الولاء\\"' in files["ar.lproj/pass.strings"].decode("utf-16")
         assert "وصف\\nالمتجر" in files["ar.lproj/pass.strings"].decode("utf-16")
         assert '"wallet.card_title" = "Loyalty Card";' in files[
             "en.lproj/pass.strings"
         ].decode("utf-16")
-        assert '"wallet.merchant_name" = "Loyalty Shop";' in files[
-            "en.lproj/pass.strings"
+        assert '"Loyalty Shop" = "متجر الولاء";' in files[
+            "ar.lproj/pass.strings"
         ].decode("utf-16")
         manifest = json.loads(files["manifest.json"])
         for path in ("ar.lproj/pass.strings", "en.lproj/pass.strings"):
@@ -1128,11 +1130,15 @@ async def test_stamp_branch_art_and_public_program_preserve_wallet_identity(
             "icons": ["croissant", "stamp"],
             "earned_color": "#1E3A5F",
             "unearned_color": "#64748B",
+            "visible_positions": 12,
         }
+        title = {"en": "Bakery rewards", "ar": "مكافآت المخبز"}
         original = image_file()
         saved = await owner.put(
             design,
-            data={"data": json.dumps({"stamp_style": style})},
+            data={
+                "data": json.dumps({"stamp_style": style, "notification_title": title})
+            },
             files={"stamp": original["file"]},
         )
         assert saved.is_success, saved.text
@@ -1141,6 +1147,7 @@ async def test_stamp_branch_art_and_public_program_preserve_wallet_identity(
             and saved.json()["stamp_threshold"] == 10
         )
         assert saved.json()["has_stamp_image"] is True
+        assert saved.json()["notification_title"] == title
         assert (await owner.get(f"{design}/images/stamp")).headers[
             "content-type"
         ] == "image/png"
@@ -1150,6 +1157,7 @@ async def test_stamp_branch_art_and_public_program_preserve_wallet_identity(
         session = (await customer.get(f"{API}/public/customers/wallet-session")).json()
         assert session["appearance"]["stamp_style"] == style
         assert session["program_type"] == "STAMPS"
+        assert session["loyalty_code"] == previous["barcodes"][0]["message"]
 
         assert (
             await owner.put(f"{API}/my/merchant/logo", files=image_file("green"))
@@ -1163,6 +1171,10 @@ async def test_stamp_branch_art_and_public_program_preserve_wallet_identity(
         assert (await public.get(f"{page}/logo")).headers["content-type"] == "image/png"
         assert len(info["branches"]["items"]) == 1
         assert "registration_code" not in info["branches"]["items"][0]
-        updated, _ = package(await issue(customer, merchant))
+        updated, assets = package(await issue(customer, merchant))
         assert previous["serialNumber"] == updated["serialNumber"]
+        assert updated["organizationName"] == title["en"]
+        assert updated["storeCard"]["primaryFields"] == []
+        with Image.open(BytesIO(assets["strip@3x.png"])) as art:
+            assert art.size == (1125, 369)
         assert updated["storeCard"]["headerFields"][0]["label"] == "wallet.stamps"

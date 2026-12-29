@@ -365,13 +365,16 @@ async def issue_google(
 )
 async def google_asset(
     slug: Slug,
-    kind: Literal["logo", "strip", "branch-logo", "branch-strip"],
+    kind: Literal["logo", "strip", "branch-logo", "branch-strip", "stamp-art"],
     version: str,
     db: DB,
 ) -> Response:
-    if not settings.GOOGLE_WALLET_ENABLED or not re.fullmatch(
-        r"(?:default-v1|[a-f0-9]{32}[.]png)", version
-    ):
+    pattern = (
+        r"[a-f0-9]{32}-[a-f0-9]{16}-(?:[0-9]|1[0-2])"
+        if kind == "stamp-art"
+        else r"(?:default-v1|[a-f0-9]{32}[.]png)"
+    )
+    if not settings.GOOGLE_WALLET_ENABLED or not re.fullmatch(pattern, version):
         raise HTTPException(404, "Card image not found.")
     return Response(
         await google_service.asset(db, slug, kind, version), media_type="image/png"
