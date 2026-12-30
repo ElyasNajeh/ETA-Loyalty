@@ -93,7 +93,9 @@ class Activity:
             unit = "Stamp" if self.stamps else "Point"
             message = f"{self.english} {unit} balance"
         # The only format argument must be PassKit's new field value.
-        return f"{titles[language]}: {message}".replace("%", "%%") + ": %@."
+        # Lead with the transaction so long merchant titles cannot hide it in previews.
+        title = titles[language].replace("%", "%%")
+        return message.replace("%", "%%") + f": %@. — {title}"
 
 
 def activity(row: dict | None, unit: ProgramType, balance: int) -> Activity | None:

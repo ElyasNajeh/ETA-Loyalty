@@ -15,22 +15,14 @@ import { QuerySection } from '@/features/subscriptions/list-ui'
 import { normalizeApiError, type ApiError } from '@/lib/api/errors'
 import { formatCurrency, formatInteger } from '@/lib/format'
 import { mapFieldErrors, useSubmissionLock, useValidatedForm } from '@/lib/forms'
-import {
-  branchOperational,
-  hasCoverage,
-  useBranchSubscription,
-  useOwnerApi,
-  useOwnerBranch,
-  useOwnerEntitlement,
-  type Schema,
-} from './api'
+import { hasCoverage, useOwnerApi, useOwnerBranch, useOwnerEntitlement, type Schema } from './api'
 import { EligibleProducts } from './eligible-products'
 import { amountUnits, validPurchaseAmount, validRulePoints } from './loyalty-input'
 import { useMerchantsApi } from '@/features/merchants/api'
-import { CoverageStatus, InvalidBranch } from './presentation'
+import { InvalidBranch } from './presentation'
 import { WorkspaceTabs } from './workspace-tabs'
 
-const tabs = ['general', 'earning', 'redemption', 'branch', 'crossBranch'] as const
+const tabs = ['general', 'earning', 'crossBranch'] as const
 const modes = ['PURCHASE_BASED', 'VISIT_BASED', 'QUANTITY_BASED', 'MANUAL'] as const
 const roundings = ['FLOOR', 'ROUND', 'CEIL'] as const
 const settingsSchema = z
@@ -122,67 +114,30 @@ export function Component() {
             label="workspace.ownerLoyalty"
             tabLabel={(tab) => t(`owner.loyaltyTab.${tab}`)}
           >
-            {(tab) =>
-              tab === 'branch' ? (
-                <BranchPolicy />
-              ) : tab === 'redemption' ? (
-                <section className="workspace-panel grid gap-2">
-                  <h2 className="text-lg font-semibold">{t('owner.loyaltyTab.redemption')}</h2>
-                  <p>{t('owner.redemptionExplanation')}</p>
-                </section>
-              ) : (
-                <QuerySection query={entitlement}>
-                  {(coverage) => (
-                    <>
-                      <SettingsForm
-                        key={`${tab}/${branch.branchId ?? ''}/${settings.program_type ?? 'POINTS'}`}
-                        tab={tab}
-                        settings={settings}
+            {(tab) => (
+              <QuerySection query={entitlement}>
+                {(coverage) => (
+                  <>
+                    <SettingsForm
+                      key={`${tab}/${branch.branchId ?? ''}/${settings.program_type ?? 'POINTS'}`}
+                      tab={tab}
+                      settings={settings}
+                      readOnly={!hasCoverage(coverage.status)}
+                    />
+                    {tab === 'earning' && settings.program_type === 'STAMPS' && (
+                      <EligibleProducts
+                        key={branch.branchId}
                         readOnly={!hasCoverage(coverage.status)}
                       />
-                      {tab === 'earning' && settings.program_type === 'STAMPS' && (
-                        <EligibleProducts
-                          key={branch.branchId}
-                          readOnly={!hasCoverage(coverage.status)}
-                        />
-                      )}
-                    </>
-                  )}
-                </QuerySection>
-              )
-            }
+                    )}
+                  </>
+                )}
+              </QuerySection>
+            )}
           </WorkspaceTabs>
         )}
       </QuerySection>
     </div>
-  )
-}
-
-function BranchPolicy() {
-  const { t } = useTranslation()
-  const { branchId } = useOwnerBranch()
-  const coverage = useBranchSubscription(branchId)
-  return (
-    <section className="workspace-panel grid gap-2">
-      <h2 className="text-lg font-semibold">{t('owner.loyaltyTab.branch')}</h2>
-      <p>{t('owner.branchPolicy')}</p>
-      {branchId ? (
-        <QuerySection query={coverage}>
-          {(branch) =>
-            branch ? (
-              <>
-                <CoverageStatus branch={branch} />
-                {!branchOperational(branch) && <p>{t('owner.branchOperationsUnavailable')}</p>}
-              </>
-            ) : (
-              <InvalidBranch />
-            )
-          }
-        </QuerySection>
-      ) : (
-        <p>{t('owner.chooseBranchForActions')}</p>
-      )}
-    </section>
   )
 }
 
@@ -191,7 +146,7 @@ function SettingsForm({
   settings,
   readOnly,
 }: {
-  tab: Exclude<Tab, 'redemption' | 'branch'>
+  tab: Tab
   settings: Schema['SettingsResponse']
   readOnly: boolean
 }) {

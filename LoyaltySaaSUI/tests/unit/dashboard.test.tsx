@@ -93,14 +93,22 @@ test('dashboard keeps snapshots independent of reporting filters and supports pa
   const user = userEvent.setup()
   const router = dashboardPage()
   expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeVisible()
-  const finance = screen.getByRole('region', { name: 'Subscription finances' })
+  expect(financeRequests).toHaveLength(0)
+  expect(snapshotRequests).toHaveLength(0)
+  await user.click(
+    within(screen.getByRole('navigation', { name: 'Dashboard' })).getByRole('link', {
+      name: 'Subscriptions',
+    }),
+  )
   const coverage = screen.getByRole('region', { name: 'Branch subscriptions' })
   expect(await within(coverage).findByRole('link', { name: 'North Branch' })).toHaveAttribute(
     'href',
     `/admin/merchants/${dashboardMerchant}/subscription/branches/${dashboardBranch}`,
   )
+  await user.click(screen.getByRole('link', { name: 'Revenue and payments' }))
+  const finance = screen.getByRole('region', { name: 'Subscription finances' })
   expect(await within(finance).findByRole('button', { name: 'Try again' })).toBeVisible()
-  expect(await screen.findByText('9,007,199,254,740,993')).toBeVisible()
+
   available = true
   await user.click(within(finance).getByRole('button', { name: 'Try again' }))
   expect(await within(finance).findByRole('link', { name: 'Cedar Market' })).toHaveAttribute(
@@ -125,5 +133,19 @@ test('dashboard keeps snapshots independent of reporting filters and supports pa
   await user.selectOptions(screen.getByLabelText('Reporting period'), 'LAST_90_DAYS')
   await within(finance).findByRole('link', { name: 'Cedar Market' })
   expect(financeRequests.at(-1)?.get('preset')).toBe('LAST_90_DAYS')
-  expect(router.state.location.search).toBe('?preset=LAST_90_DAYS')
+  expect(new URLSearchParams(router.state.location.search).get('tab')).toBe('revenue')
+  await user.click(screen.getByRole('link', { name: 'Loyalty activity' }))
+  expect(await screen.findByText('9,007,199,254,740,993')).toBeVisible()
+  await user.click(
+    within(screen.getByRole('navigation', { name: 'Dashboard' })).getByRole('link', {
+      name: 'Subscriptions',
+    }),
+  )
+  expect(await screen.findByRole('link', { name: 'North Branch' })).toBeVisible()
+  expect(screen.getByLabelText('Reporting period')).toHaveValue('LAST_90_DAYS')
+  await user.click(screen.getByRole('link', { name: 'Wallet and marketing' }))
+  expect(await screen.findByRole('link', { name: /failed/i })).toBeTruthy()
+  expect(await screen.findByText('Current operational status')).toBeVisible()
+  expect(screen.getByLabelText('Reporting period')).toHaveValue('LAST_90_DAYS')
+  expect(snapshotRequests.map(String)).toEqual([''])
 }, 20_000)

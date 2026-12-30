@@ -8,9 +8,13 @@ import { TextField } from '@/components/shared/text-field'
 type Coordinate = 'latitude' | 'longitude'
 
 export function BranchLocation({
+  title,
+  required = false,
   bind,
   setCoordinate,
 }: {
+  title?: string
+  required?: boolean
   bind: (field: Coordinate) => { field: UseFormRegisterReturn; error?: string }
   setCoordinate: (field: Coordinate, value: string) => void
 }) {
@@ -65,9 +69,10 @@ export function BranchLocation({
   }
 
   return (
-    <fieldset className="grid min-w-0 gap-2 rounded-lg border border-border p-3 sm:col-span-2">
-      <legend className="px-1 text-sm font-bold">{t('manage.location.title')}</legend>
+    <fieldset className="grid min-w-0 gap-2 rounded-lg border border-border p-3 col-span-full">
+      <legend className="px-1 text-sm font-bold">{title ?? t('manage.location.title')}</legend>
       <LoadingButton
+        type="button"
         variant="outline"
         pending={pending}
         disabled={pending}
@@ -92,6 +97,7 @@ export function BranchLocation({
           return (
             <TextField
               key={coordinate}
+              required={required}
               label={t(`manage.${coordinate}`)}
               error={fieldError}
               inputMode="decimal"

@@ -48,6 +48,7 @@ async def test_branch_validation_and_scoped_listing(
                 "proximity_enabled": True,
                 "latitude": 0,
                 "longitude": 0,
+                "approach_locations": [{"latitude": 0.001, "longitude": 0}],
                 "proximity_radius": 200,
                 "proximity_message_ar": "بالقرب من متجرنا",
                 "proximity_message_en": "Near our shop",
@@ -219,3 +220,72 @@ async def test_branch_translation_filters_cannot_expand_scope(
         assert (
             await owner.patch(f"{root}/{branch_id}", json=proximity)
         ).status_code == 200
+
+
+async def test_approach_locations_require_owner_scope_and_valid_distinct_pairs(
+    browser,
+    make_user,
+    make_tenant,
+    login,
+):
+    tenant = await make_tenant()
+    merchant, branches = tenant
+    _, outside = await make_tenant("Outside")
+    await make_user("approaches", role=RoleName.MERCHANT_OWNER, tenant=tenant)
+    await make_user("approach-admin", role=RoleName.SUPER_ADMIN)
+    await make_user("approach-employee", tenant=tenant)
+    path = f"/api/v1/my/branches/{branches[0].id}"
+    point = {"latitude": 31.0002, "longitude": 35, "label": "Entrance"}
+    patch = {
+        "latitude": 31,
+        "longitude": 35,
+        "apple_proximity_enabled": True,
+        "proximity_radius": 1000,
+    }
+    async with browser() as owner, browser() as admin, browser() as employee:
+        await login(owner, "approaches")
+        await login(admin, "approach-admin")
+        await login(employee, "approach-employee")
+        data = {"approach_locations": [point]}
+        assert (await employee.patch(path, json=data)).status_code == 403
+        assert (
+            await admin.patch(
+                f"/api/v1/merchants/{merchant.id}/branches/{branches[0].id}", json=data
+            )
+        ).status_code == 403
+        assert (
+            await owner.patch(f"/api/v1/my/branches/{outside[0].id}", json=data)
+        ).status_code == 404
+        for invalid in [
+            [],
+            [point, point],
+            [{"latitude": 31}],
+            [dict(point, latitude=31.000001)],
+            [dict(point, latitude=91)],
+            [dict(point, longitude=-181)],
+            [dict(point, latitude=True)],
+            [dict(point, longitude="NaN")],
+            [dict(point, latitude=31.00000001)],
+            [dict(point, label="x" * 81)],
+            [dict(point, label="a\x01b")],
+            [dict(point, longitude=i) for i in range(10)],
+        ]:
+            response = await owner.patch(
+                path, json={**patch, "approach_locations": invalid}
+            )
+            assert response.status_code == 422
+        assert not (await owner.get(path)).json()["proximity_enabled"]
+        valid = [dict(point, longitude=i) for i in range(9)]
+        saved = await owner.patch(path, json={**patch, "approach_locations": valid})
+        assert saved.status_code == 200 and saved.json()["approach_locations"] == valid
+        assert (
+            await owner.patch(path, json={"approach_locations": []})
+        ).status_code == 422
+        saved = await owner.patch(path, json=data)
+        assert saved.json()["proximity_radius"] == 1000 and saved.json()[
+            "approach_locations"
+        ] == [point]
+        disabled = await owner.patch(
+            path, json={"proximity_enabled": False, "approach_locations": []}
+        )
+        assert disabled.status_code == 200 and not disabled.json()["proximity_enabled"]

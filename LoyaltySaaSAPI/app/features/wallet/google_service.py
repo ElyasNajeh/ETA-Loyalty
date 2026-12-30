@@ -166,6 +166,7 @@ def object_content(
     unit: ProgramType = ProgramType.POINTS,
     stamp_image_url: str | None = None,
     event: Activity | None = None,
+    locations: list[dict] | None = None,
 ) -> dict:
     details = []
     if event and active:
@@ -186,6 +187,7 @@ def object_content(
         details.append(detail)
     return {
         "id": identity.object_id,
+        "merchantLocations": google_locations(locations) if active else [],
         "textModulesData": details,
         "classId": program.class_id,
         "state": "ACTIVE" if active else "INACTIVE",
@@ -259,7 +261,9 @@ async def _snapshot(
                     CardDesign,
                     BranchCardDesign,
                     LoyaltySettings,
-                    pass_locations(Merchant.id, google=True),
+                    pass_locations(
+                        Merchant.id, google=True, preferred=GoogleClass.branch_id
+                    ),
                     _class_coverage(),
                 )
                 .join(Merchant, Merchant.id == GoogleClass.merchant_id)
@@ -290,6 +294,7 @@ async def _snapshot(
         default,
         custom,
         movement,
+        locations,
     ) = (
         await db.execute(
             select(
@@ -304,6 +309,12 @@ async def _snapshot(
                 latest_movement()
                 if settings.GOOGLE_WALLET_BALANCE_NOTIFICATIONS
                 else None,
+                pass_locations(
+                    Merchant.id,
+                    google=True,
+                    preferred=GoogleClass.branch_id,
+                    overflow_for=Customer.registration_branch_id,
+                ),
             )
             .join(GoogleClass, GoogleClass.id == GoogleObject.class_ref)
             .join(
@@ -345,6 +356,7 @@ async def _snapshot(
             unit,
             artwork,
             activity(movement, unit, customer.points_balance) if subscribed else None,
+            locations if subscribed else None,
         ),
         program.id,
         subscribed,

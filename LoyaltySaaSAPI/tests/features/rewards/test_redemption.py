@@ -1264,7 +1264,18 @@ async def test_stamp_switch_preserves_history_and_redeems_whole_units(shop):
     assert (
         await owner.post(path, json={**purchase, "branch_id": shop.branch})
     ).status_code == 422
-    desserts = {**purchase, "products": [], "purchase_amount": "35.25"}
+    for quantity in (-1, 1.5):
+        assert (
+            await owner.post(
+                path,
+                json={
+                    **purchase,
+                    "products": [{"product_id": product["id"], "quantity": quantity}],
+                    "purchase_amount": "45",
+                },
+            )
+        ).status_code == 422
+    desserts = {**purchase, "products": [], "purchase_amount": "50"}
     no_stamps = await shop.second.post(path, json=desserts)
     assert no_stamps.status_code == 200, no_stamps.text
     assert (
@@ -1278,7 +1289,7 @@ async def test_stamp_switch_preserves_history_and_redeems_whole_units(shop):
     }
     recorded = await shop.second.post(TRANSACTIONS, json=zero_input)
     assert recorded.status_code == 201, recorded.text
-    assert recorded.json()["purchase_amount"] == "35.2500"
+    assert recorded.json()["purchase_amount"] == "50.0000"
     assert recorded.json()["points_delta"] == 0
     replay = await shop.second.post(TRANSACTIONS, json=zero_input)
     assert replay.json()["id"] == recorded.json()["id"]
@@ -1286,6 +1297,16 @@ async def test_stamp_switch_preserves_history_and_redeems_whole_units(shop):
         await shop.second.post(path, json={**desserts, "purchase_amount": "0"})
     ).status_code == 422
     assert (await shop.clerk.post(path, json=desserts)).status_code == 403
+    one = await owner.post(
+        path,
+        json={
+            **purchase,
+            "purchase_amount": "65",
+            "products": [{"product_id": product["id"], "quantity": 1}],
+        },
+    )
+    assert one.is_success and one.json()["calculated_points"] == 1
+    purchase["purchase_amount"] = "45"
     preview = await shop.second.post(path, json=purchase)
     assert preview.is_success, preview.text
     assert preview.json()["calculated_points"] == 13
@@ -1325,9 +1346,20 @@ async def test_stamp_switch_preserves_history_and_redeems_whole_units(shop):
         "redeemed_points": 10,
         "net_points": 3,
         "recorded_purchases": [
-            {"currency": before["currency"], "total_amount": "105.2500"}
+            {"currency": before["currency"], "total_amount": "165.0000"}
         ],
     }
+    for scope in ({}, {"branch_id": shop.other}):
+        dashboard = await owner.get(
+            "/api/v1/analytics/merchant/dashboard", params=scope
+        )
+        assert dashboard.is_success, dashboard.text
+        zero = next(
+            row
+            for row in dashboard.json()["recent_transactions"]
+            if row["id"] == recorded.json()["id"]
+        )
+        assert zero["points_delta"] == 0 and zero["purchase_amount"] == "50.0000"
     original = await owner.get(TRANSACTIONS, params={"program_type": "POINTS"})
     assert {row["program_type"] for row in original.json()["items"]} == {"POINTS"}
     assert before["id"] in {row["id"] for row in original.json()["items"]}
@@ -1345,7 +1377,7 @@ async def test_stamp_switch_preserves_history_and_redeems_whole_units(shop):
     )
     after_return = await owner.get(TRANSACTIONS, params={"include_summary": True})
     assert after_return.json()["summary"]["recorded_purchases"] == [
-        {"currency": before["currency"], "total_amount": "70.0000"}
+        {"currency": before["currency"], "total_amount": "115.0000"}
     ]
 
 
@@ -1415,3 +1447,77 @@ async def test_editing_eligible_products_invalidates_pending_stamp_previews_and_
     assert restored.is_success, restored.text
     assert restored.json()["earning_mode"] == "VISIT_BASED"
     assert restored.json()["points_per_rule"] == 3
+
+
+async def test_manual_stamp_purchase_accepts_zero_only_with_positive_amount(shop):
+    owner = shop.owner
+    settings = (await owner.get(SETTINGS)).json()
+    assert (
+        await owner.post(
+            f"{SETTINGS}/program",
+            json={"program_type": "STAMPS", "expected_version": settings["version"]},
+        )
+    ).is_success
+    assert (await owner.patch(SETTINGS, json={"earning_mode": "MANUAL"})).is_success
+    preview_path = f"{LOYALTY}/earn/preview"
+    data = {
+        "customer_id": shop.customer,
+        "branch_id": shop.other,
+        "manual_points": 0,
+        "purchase_amount": "50",
+    }
+    for bad in (
+        {"purchase_amount": None},
+        {"purchase_amount": "0"},
+        {"purchase_amount": "-50"},
+        {"manual_points": -1},
+        {"manual_points": 1.5},
+    ):
+        assert (
+            await shop.second.post(preview_path, json={**data, **bad})
+        ).status_code == 422
+    first = {**data, "manual_points": 4, "purchase_amount": "45"}
+    preview = (await owner.post(preview_path, json=first)).json()
+    earned = await owner.post(
+        TRANSACTIONS,
+        json={
+            **first,
+            "expected_balance_before": "0",
+            "settings_version": preview["settings_version"],
+            "idempotency_key": str(uuid4()),
+        },
+    )
+    assert earned.is_success and earned.json()["balance_after"] == 4
+    preview = (await shop.second.post(preview_path, json=data)).json()
+    assert preview["balance_after"] == 4 and preview["calculated_points"] == 0
+    confirm = {
+        **data,
+        "expected_balance_before": "4",
+        "settings_version": preview["settings_version"],
+        "idempotency_key": str(uuid4()),
+    }
+    result, retry = await asyncio.gather(
+        *(shop.second.post(TRANSACTIONS, json=confirm) for _ in range(2))
+    )
+    assert result.status_code == retry.status_code == 201, result.text
+    assert result.json()["id"] == retry.json()["id"]
+    assert result.json()["balance_after"] == 4
+    assert result.json()["purchase_amount"] == "50.0000"
+    for scope in ({}, {"branch_id": shop.other}):
+        report = await owner.get(
+            "/api/v1/analytics/merchant/loyalty", params={"preset": "TODAY", **scope}
+        )
+        assert report.is_success, report.text
+        activity = report.json()["activity"]
+        assert activity["visits"]["current"] == 2
+        assert activity["earned_points"]["current"] == 4
+        assert datetime.fromisoformat(
+            activity["last_activity"]
+        ) == datetime.fromisoformat(result.json()["created_at"])
+    dashboard = await owner.get(
+        "/api/v1/analytics/merchant/dashboard",
+        params={"branch_id": shop.other, "preset": "TODAY"},
+    )
+    assert dashboard.is_success, dashboard.text
+    [purchase] = dashboard.json()["purchases"]
+    assert Decimal(str(purchase["total"]["current"])) == 95

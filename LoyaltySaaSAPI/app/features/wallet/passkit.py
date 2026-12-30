@@ -352,6 +352,14 @@ def _metadata(
             )
     relevance = dict(content.relevance) if content.active else {}
     if "locations" in relevance:
+        fallback = f"{merchant} is nearby."
+        if any(
+            location["relevantText"] == fallback and not location.get("message_ar")
+            for location in relevance["locations"]
+        ):
+            translations["ar"][fallback] = (
+                f"{content.merchant_name_ar or merchant} بالقرب منك."
+            )
         relevance["locations"] = [
             {
                 "latitude": location["latitude"],

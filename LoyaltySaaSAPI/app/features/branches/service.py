@@ -2,7 +2,7 @@ import logging
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.audit.service import record
@@ -20,6 +20,7 @@ from app.features.branches.schema import (
     BranchFilters,
     BranchResponse,
     BranchUpdate,
+    validate_locations,
 )
 from app.features.subscriptions.access import require_coverage
 from app.features.subscriptions.access import SubscriptionRule
@@ -31,6 +32,8 @@ _COORDINATE_FIELDS = {"latitude", "longitude"}
 _PROVIDER_FLAGS = {"apple_proximity_enabled", "google_proximity_enabled"}
 _OWNER_PROXIMITY_FIELDS = {
     *_PROVIDER_FLAGS,
+    "location_label",
+    "approach_locations",
     "proximity_enabled",
     "proximity_radius",
     "proximity_message",
@@ -198,6 +201,19 @@ async def update_branch(
             raise HTTPException(
                 422, "Provide both latitude and longitude, or clear both."
             )
+        if changes_locations and (
+            latitude is not None or "approach_locations" in patch
+        ):
+            locations = patch.get("approach_locations", branch.approach_locations)
+            # A platform edit of the primary business coordinates is not a Wallet setup.
+            require_second = (
+                actor.profile.role == RoleName.MERCHANT_OWNER
+                and patch.get("proximity_enabled", branch.proximity_enabled)
+            )
+            try:
+                validate_locations(latitude, longitude, locations, require_second)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from None
         patch = bilingual_values(
             patch,
             previous=branch,
@@ -221,24 +237,6 @@ async def update_branch(
                 "proximity_message",
             ),
         )
-        providers_changed = _PROVIDER_FLAGS.intersection(changed)
-        translations_changed = {
-            "proximity_message_ar",
-            "proximity_message_en",
-        }.intersection(changed)
-        if providers_changed and "proximity_enabled" not in changed:
-            await db.execute(
-                select(
-                    func.wallet_queue_updates(merchant_id, None, True),
-                    func.wallet_queue_google(merchant_id, None, True, False),
-                )
-            )
-        elif (
-            branch.apple_proximity_enabled
-            and translations_changed
-            and "proximity_message" not in changed
-        ):
-            await db.execute(select(func.wallet_queue_updates(merchant_id, None, True)))
         if changed:
             record(
                 db,

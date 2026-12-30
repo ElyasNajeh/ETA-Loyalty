@@ -14,6 +14,7 @@ import type { ApiError } from '@/lib/api/errors'
 import { formatCurrency, formatDate, formatInteger } from '@/lib/format'
 import { branchName, branchOperational, useOwnerApi, useOwnerBranch, type Schema } from './api'
 import { CoverageStatus, InvalidBranch } from './presentation'
+import { WorkspaceTabs } from './workspace-tabs'
 import { transactionLabel } from './loyalty-input'
 
 const Trend = lazy(() => import('@/features/dashboard/charts'))
@@ -25,6 +26,7 @@ const ownerPeriods = [
   'THIS_YEAR',
   'CUSTOM_RANGE',
 ] as const satisfies readonly Preset[]
+const tabs = ['overview', 'loyalty', 'transactions', 'coverage'] as const
 type Dashboard = Schema['MerchantDashboard']
 
 export function Component() {
@@ -66,6 +68,8 @@ export function Component() {
           value={period}
           update={(next) => {
             const filters = new URLSearchParams(Object.entries(next))
+            const tab = params.get('tab')
+            if (tab) filters.set('tab', tab)
             if (branch.selected) filters.set('branch', branch.selected)
             setParams(filters, { preventScrollReset: true })
           }}
@@ -74,37 +78,76 @@ export function Component() {
       {branch.invalid ? (
         <InvalidBranch />
       ) : (
-        <QuerySection query={query}>
-          {(data) => (
-            <Overview key={branch.branchId ?? 'all'} data={data} branchId={branch.branchId} />
+        <WorkspaceTabs
+          items={tabs}
+          initial="overview"
+          label="workspace.dashboard"
+          tabLabel={(tab) => t(`owner.dashboardTabs.${tab}`)}
+        >
+          {(tab) => (
+            <QuerySection query={query}>
+              {(data) => <DashboardTab data={data} branchId={branch.branchId} tab={tab} />}
+            </QuerySection>
           )}
-        </QuerySection>
+        </WorkspaceTabs>
       )}
     </div>
   )
 }
 
-function Overview({ data, branchId }: { data: Dashboard; branchId?: string }) {
+function DashboardTab({
+  data,
+  branchId,
+  tab,
+}: {
+  data: Dashboard
+  branchId?: string
+  tab: (typeof tabs)[number]
+}) {
   const { t } = useTranslation()
   const { language } = useOwnerApi()
   const context = useOwnerBranch()
   const selected = branchId ? data.alerts.find((row) => row.branch_id === branchId) : undefined
   const operational = selected && branchOperational(selected)
-  return (
-    <>
-      <Panel title={t('owner.overview')}>
+  if (tab === 'overview')
+    return (
+      <>
+        <Panel title={t('owner.overview')}>
+          <StatGrid
+            stats={[
+              {
+                label: t('owner.totalCustomers'),
+                value: formatInteger(data.total_customers, language),
+                icon: Users,
+              },
+              {
+                label: t('owner.newCustomers'),
+                value: formatInteger(data.new_customers, language),
+                icon: UserRoundPlus,
+              },
+              {
+                label: t('owner.activeBranches'),
+                value: formatInteger(data.active_branches, language),
+                icon: Store,
+              },
+            ]}
+          />
+          <p className="text-xs text-muted-foreground">{t('owner.dashboardCustomerScope')}</p>
+        </Panel>
+        <Panel title={t('owner.quickActions')}>
+          <OperationActions
+            branchId={branchId}
+            operational={Boolean(operational)}
+            programType={data.program_type}
+          />
+        </Panel>
+      </>
+    )
+  if (tab === 'loyalty')
+    return (
+      <Panel title={t('owner.activity')}>
         <StatGrid
           stats={[
-            {
-              label: t('owner.totalCustomers'),
-              value: formatInteger(data.total_customers, language),
-              icon: Users,
-            },
-            {
-              label: t('owner.newCustomers'),
-              value: formatInteger(data.new_customers, language),
-              icon: UserRoundPlus,
-            },
             {
               label: t(data.program_type === 'STAMPS' ? 'owner.earnedStamps' : 'owner.earned'),
               value: formatInteger(data.earned_points, language),
@@ -115,106 +158,94 @@ function Overview({ data, branchId }: { data: Dashboard; branchId?: string }) {
               value: formatInteger(data.redeemed_points, language),
               icon: Gift,
             },
-            {
-              label: t('owner.totalTransactions'),
-              value: formatInteger(data.total_transactions, language),
-              icon: ReceiptText,
-            },
-            {
-              label: t('owner.activeBranches'),
-              value: formatInteger(data.active_branches, language),
-              icon: Store,
-            },
-            ...(data.purchases ?? []).map(({ currency, total }) => ({
-              label: `${t('owner.transactionPurchase')} · ${currency}`,
-              value: formatCurrency(String(total.current), currency, language),
-              icon: ReceiptText,
-            })),
           ]}
         />
-        <p className="text-xs text-muted-foreground">
-          {t('owner.metricScope')}{' '}
-          {t('owner.summaryUnit', { unit: t(`owner.unit.${data.program_type ?? 'POINTS'}`) })}
-        </p>
+        <Suspense fallback={<AsyncContent state="loading" />}>
+          <Trend series={data.charts} unit={data.program_type} />
+        </Suspense>
       </Panel>
-      <Panel title={t('owner.quickActions')}>
-        <OperationActions
-          branchId={branchId}
-          operational={Boolean(operational)}
-          programType={data.program_type}
-        />
-      </Panel>
-      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <Panel title={t('owner.activity')}>
-          <Suspense fallback={<AsyncContent state="loading" />}>
-            <Trend series={data.charts} unit={data.program_type} />
-          </Suspense>
-        </Panel>
-        <Panel title={t('owner.subscriptionAlerts')}>
-          {data.alerts.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t('owner.noAlerts')}</p>
-          ) : (
-            <ul className="grid divide-y divide-border">
-              {data.alerts.map((row) => (
-                <li
-                  key={row.branch_id}
-                  className="flex flex-wrap items-center justify-between gap-1 py-2"
-                >
-                  <bdi className="font-medium">{branchName(row, language)}</bdi>
-                  <CoverageStatus branch={row} />
-                  {row.coverage_ends_at && (
-                    <span className="w-full text-sm text-muted-foreground">
-                      {t(
-                        row.status === 'EXPIRED'
-                          ? 'owner.coverageExpiredOn'
-                          : 'owner.coverageEndsOn',
-                        { date: formatDate(row.coverage_ends_at, language) },
-                      )}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-          <Link className="text-link underline text-sm" to={context.link('/merchant/subscription')}>
-            {t('workspace.ownerSubscription')}
-          </Link>
-        </Panel>
-      </div>
-      <Panel title={t('owner.recent')}>
-        {data.recent_transactions.length ? (
+    )
+  if (tab === 'coverage')
+    return (
+      <Panel title={t('owner.subscriptionAlerts')}>
+        <p className="text-sm text-muted-foreground">{t('owner.dashboardCurrentCoverage')}</p>
+        {data.alerts.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t('owner.noAlerts')}</p>
+        ) : (
           <ul className="grid divide-y divide-border">
-            {data.recent_transactions.map((row) => (
+            {data.alerts.map((row) => (
               <li
-                key={row.id}
-                className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+                key={row.branch_id}
+                className="flex flex-wrap items-center justify-between gap-1 py-2"
               >
-                <bdi className="wrap-anywhere font-semibold">{row.customer_name}</bdi>
-                <div className="grid min-w-0 text-end font-semibold tabular-nums sm:col-start-3">
-                  <bdi>
-                    {formatInteger(row.points_delta, language)}{' '}
-                    {t(`owner.unit.${row.program_type ?? 'POINTS'}`)}
-                  </bdi>
-                  {row.purchase_amount != null && row.currency && (
-                    <bdi className="text-xs text-muted-foreground">
-                      {formatCurrency(row.purchase_amount, row.currency, language)}
-                    </bdi>
-                  )}
-                </div>
-                <bdi className="wrap-anywhere text-muted-foreground sm:row-start-1 sm:col-start-2">
-                  {branchName(row, language)}
-                </bdi>
-                <span>{t(transactionLabel(row.transaction_type, row.program_type, row))}</span>
-                <time className="text-muted-foreground" dateTime={row.created_at}>
-                  {formatDate(row.created_at, language, true)}
-                </time>
+                <bdi className="font-medium">{branchName(row, language)}</bdi>
+                <CoverageStatus branch={row} />
+                {row.coverage_ends_at && (
+                  <span className="w-full text-sm text-muted-foreground">
+                    {t(
+                      row.status === 'EXPIRED' ? 'owner.coverageExpiredOn' : 'owner.coverageEndsOn',
+                      { date: formatDate(row.coverage_ends_at, language) },
+                    )}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">{t('owner.noTransactions')}</p>
         )}
+        <Link className="text-link underline text-sm" to={context.link('/merchant/subscription')}>
+          {t('workspace.ownerSubscription')}
+        </Link>
       </Panel>
-    </>
+    )
+  return (
+    <Panel title={t('owner.recent')}>
+      <p className="text-sm text-muted-foreground">{t('owner.dashboardPurchaseScope')}</p>
+      <StatGrid
+        stats={[
+          {
+            label: t('owner.totalTransactions'),
+            value: formatInteger(data.total_transactions, language),
+            icon: ReceiptText,
+          },
+          ...(data.purchases ?? []).map(({ currency, total }) => ({
+            label: `${t('owner.transactionPurchase')} · ${currency}`,
+            value: formatCurrency(String(total.current), currency, language),
+            icon: ReceiptText,
+          })),
+        ]}
+      />
+      {data.recent_transactions.length ? (
+        <ul className="grid divide-y divide-border">
+          {data.recent_transactions.map((row) => (
+            <li
+              key={row.id}
+              className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+            >
+              <bdi className="wrap-anywhere font-semibold">{row.customer_name}</bdi>
+              <div className="grid min-w-0 text-end font-semibold tabular-nums sm:col-start-3">
+                <bdi>
+                  {formatInteger(row.points_delta, language)}{' '}
+                  {t(`owner.unit.${row.program_type ?? 'POINTS'}`)}
+                </bdi>
+                {row.purchase_amount != null && row.currency && (
+                  <bdi className="text-xs text-muted-foreground">
+                    {formatCurrency(row.purchase_amount, row.currency, language)}
+                  </bdi>
+                )}
+              </div>
+              <bdi className="wrap-anywhere text-muted-foreground sm:row-start-1 sm:col-start-2">
+                {branchName(row, language)}
+              </bdi>
+              <span>{t(transactionLabel(row.transaction_type, row.program_type, row))}</span>
+              <time className="text-muted-foreground" dateTime={row.created_at}>
+                {formatDate(row.created_at, language, true)}
+              </time>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">{t('owner.noTransactions')}</p>
+      )}
+    </Panel>
   )
 }

@@ -128,5 +128,13 @@
     "transactions_reversal": "Reversals",
     "marketing_accepted": "Provider accepted",
     "marketing_failed": "Provider failed"
-  }
+  },
+  "tabs": {
+    "overview": "Overview",
+    "subscriptions": "Subscriptions",
+    "revenue": "Revenue and payments",
+    "loyalty": "Loyalty activity",
+    "operations": "Wallet and marketing"
+  },
+  "currentSnapshot": "Current operational status"
 }

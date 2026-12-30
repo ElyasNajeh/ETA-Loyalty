@@ -288,6 +288,42 @@
         "title": "AppleLog",
         "type": "object"
       },
+      "ApproachLocation": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "latitude": {
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Longitude",
+            "type": "number"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "title": "ApproachLocation",
+        "type": "object"
+      },
       "AssignablePermission": {
         "additionalProperties": false,
         "properties": {
@@ -1165,6 +1201,14 @@
             "title": "Address En",
             "type": "string"
           },
+          "approach_locations": {
+            "items": {
+              "$ref": "#/components/schemas/ApproachLocation"
+            },
+            "maxItems": 9,
+            "title": "Approach Locations",
+            "type": "array"
+          },
           "latitude": {
             "anyOf": [
               {
@@ -1177,6 +1221,19 @@
               }
             ],
             "title": "Latitude"
+          },
+          "location_label": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Label"
           },
           "longitude": {
             "anyOf": [
@@ -1566,6 +1623,14 @@
             "title": "Apple Proximity Enabled",
             "type": "boolean"
           },
+          "approach_locations": {
+            "items": {
+              "$ref": "#/components/schemas/ApproachLocation"
+            },
+            "maxItems": 9,
+            "title": "Approach Locations",
+            "type": "array"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -1597,6 +1662,17 @@
               }
             ],
             "title": "Latitude"
+          },
+          "location_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Label"
           },
           "longitude": {
             "anyOf": [
@@ -2133,6 +2209,14 @@
             ],
             "title": "Apple Proximity Enabled"
           },
+          "approach_locations": {
+            "items": {
+              "$ref": "#/components/schemas/ApproachLocation"
+            },
+            "maxItems": 9,
+            "title": "Approach Locations",
+            "type": "array"
+          },
           "google_proximity_enabled": {
             "anyOf": [
               {
@@ -2156,6 +2240,19 @@
               }
             ],
             "title": "Latitude"
+          },
+          "location_label": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Label"
           },
           "longitude": {
             "anyOf": [
@@ -5688,8 +5785,8 @@
           "manual_points": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0.0,
                 "maximum": 2147483647.0,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
@@ -11828,8 +11925,8 @@
           "manual_points": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0.0,
                 "maximum": 2147483647.0,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
@@ -12126,6 +12223,10 @@
             "title": "Custom Message",
             "type": "boolean"
           },
+          "eligible_locations": {
+            "title": "Eligible Locations",
+            "type": "integer"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -12174,6 +12275,7 @@
         },
         "required": [
           "enabled",
+          "eligible_locations",
           "selected_locations",
           "radius",
           "custom_message",

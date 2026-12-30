@@ -32,6 +32,15 @@ for (const { language, width, heading } of [
     await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible()
     await expect(page.locator('html')).toHaveAttribute('dir', language === 'ar' ? 'rtl' : 'ltr')
     await expect(page.locator('select').first()).toHaveValue('LAST_90_DAYS')
+    const revenue = page.getByRole('link', {
+      name: language === 'ar' ? 'الإيرادات والمدفوعات' : 'Revenue and payments',
+    })
+    await revenue.focus()
+    await revenue.press('Enter')
+    await expect(revenue).toHaveAttribute('aria-current', 'page')
+    await page.reload()
+    await expect(revenue).toHaveAttribute('aria-current', 'page')
+    await expect(page.locator('select').first()).toHaveValue('LAST_90_DAYS')
     const payment = page.locator(`a[href="/admin/payments?batch_id=${dashboardPayment}"]`)
     await expect(payment).toBeVisible()
     const chart = page
@@ -81,7 +90,7 @@ test('the Arabic dashboard fits at 320px during loading, a report error, and rec
       })
     },
   )
-  await page.goto('/admin')
+  await page.goto('/admin?tab=revenue')
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   const finance = page.getByRole('region', { name: 'مالية الاشتراكات' })

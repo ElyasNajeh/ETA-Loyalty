@@ -402,9 +402,9 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
     api.language === 'ar' ? product.name_ar : product.name_en
   const needsPurchase =
     settings.data !== undefined &&
-    (settings.data.earning_mode === 'PURCHASE_BASED' ||
+    (stamps ||
+      settings.data.earning_mode === 'PURCHASE_BASED' ||
       amountUnits(settings.data.minimum_purchase_amount) > 0n)
-  const purchaseOnly = itemized && products.length === 0
   const validation = z.object({
     purchase_quantity: z
       .string()
@@ -421,12 +421,20 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
       ),
     manual_points: z
       .string()
-      .check(z.refine((value) => !manual || validRulePoints(value), 'owner.validPoints')),
+      .check(
+        z.refine(
+          (value) => !manual || (stamps && value === '0') || validRulePoints(value),
+          stamps ? 'owner.validStampQuantity' : 'owner.validPoints',
+        ),
+      ),
     purchase_amount: z.string().check(
-      z.refine((value) => {
-        if (!value) return !needsPurchase && !purchaseOnly
-        return validPurchaseAmount(value) && (!purchaseOnly || amountUnits(value) > 0n)
-      }, 'owner.validAmount'),
+      z.refine(
+        (value) => {
+          if (!value) return !needsPurchase
+          return validPurchaseAmount(value) && (!stamps || amountUnits(value) > 0n)
+        },
+        stamps ? 'owner.validStampPurchaseAmount' : 'owner.validAmount',
+      ),
     ),
   })
   const form = useValidatedForm(validation, {
@@ -504,135 +512,144 @@ function Earn({ customer, branchId, run, pending, error, success }: LoyaltyActio
     )
   return (
     <QuerySection query={settings}>
-      {({ currency }) => (
-        <form
-          noValidate
-          className="grid gap-3"
-          onSubmit={form.handleSubmit((values) =>
-            run(async () => {
-              const data: Schema['PreviewInput'] = {
-                customer_id: customer.id,
-                branch_id: branchId,
-                ...(manual && { manual_points: Number(values.manual_points) }),
-                ...(quantity &&
-                  !itemized && { purchase_quantity: Number(values.purchase_quantity) }),
-                ...(itemized && {
-                  products: products.map(({ id }) => ({
-                    product_id: id,
-                    quantity: Number(values.items[id]),
-                  })),
-                }),
-                ...(values.purchase_amount && { purchase_amount: values.purchase_amount }),
-              }
-              try {
-                const result = await api.request<Schema['PreviewResponse']>(
-                  '/my/loyalty/earn/preview',
-                  {
-                    method: 'POST',
-                    data,
-                  },
-                )
-                setPreview({
-                  result,
-                  confirm: {
-                    ...data,
-                    settings_version: result.settings_version,
-                    expected_balance_before: String(result.balance_before),
-                    idempotency_key: crypto.randomUUID(),
-                  },
-                })
-              } catch (failure) {
-                const issue = normalizeApiError(failure)
-                if (
-                  !mapFieldErrors(
-                    issue,
-                    ['manual_points', 'purchase_amount', 'purchase_quantity'],
-                    form.setError,
-                  )
-                )
-                  throw issue
-              }
-            }),
-          )}
-        >
-          {manual && (
-            <TextField
-              label={t(stamps ? 'owner.unit.STAMPS' : 'owner.points')}
-              field={form.register('manual_points')}
-              error={errors.manual_points?.message}
-              required
-              inputMode="numeric"
-              dir="ltr"
-            />
-          )}
-          {itemized && (
-            <div className="grid gap-3">
-              <p className="text-sm text-muted-foreground">
-                {t('owner.purchaseWithoutStampsHelp')}
-              </p>
-              <EntityPicker<Schema['ProductResponse']>
-                title={t('owner.searchProducts')}
-                scope={[...api.key, 'loyalty-products', 'earning', branchId]}
-                load={(params, signal) =>
-                  api.request('/my/loyalty/products', {
-                    params: { ...params, branch_id: branchId, for_earning: true },
-                    signal,
-                  })
-                }
-                display={itemLabel}
-                selected={products.map(({ id }) => id)}
-                pick={(product) => {
-                  if (pending) return
-                  if (products.some(({ id }) => id === product.id)) {
-                    setProducts(products.filter(({ id }) => id !== product.id))
-                    form.unregister(`items.${product.id}`)
-                  } else if (products.length < 30) {
-                    setProducts([...products, product])
-                    form.setValue(`items.${product.id}`, '1')
-                  }
-                }}
-              />
-              {products.map((product) => (
-                <TextField
-                  key={product.id}
-                  label={t('owner.productQuantity', { name: itemLabel(product) })}
-                  field={form.register(`items.${product.id}`)}
-                  error={errors.items?.[product.id]?.message}
-                  required
-                  inputMode="numeric"
-                  dir="ltr"
-                />
-              ))}
-              {typeof errors.items?.message === 'string' && (
-                <p role="alert" className="text-sm text-danger">
-                  {t(errors.items.message)}
-                </p>
-              )}
-            </div>
-          )}
-          {quantity && !itemized && (
-            <TextField
-              label={t('owner.purchaseQuantity')}
-              field={form.register('purchase_quantity')}
-              error={errors.purchase_quantity?.message}
-              required
-              inputMode="numeric"
-              dir="ltr"
-            />
-          )}
+      {({ currency }) => {
+        const amountField = (
           <TextField
             label={t('owner.purchaseAmount', { currency })}
             field={form.register('purchase_amount')}
             error={errors.purchase_amount?.message}
-            required={needsPurchase || purchaseOnly}
+            required={needsPurchase}
             inputMode="decimal"
             dir="ltr"
           />
-          <LoadingButton type="submit" pending={pending}>
-            {t('owner.preview')}
-          </LoadingButton>
-        </form>
-      )}
+        )
+        return (
+          <form
+            noValidate
+            className="grid gap-3"
+            onSubmit={form.handleSubmit((values) =>
+              run(async () => {
+                const data: Schema['PreviewInput'] = {
+                  customer_id: customer.id,
+                  branch_id: branchId,
+                  ...(manual && { manual_points: Number(values.manual_points) }),
+                  ...(quantity &&
+                    !itemized && { purchase_quantity: Number(values.purchase_quantity) }),
+                  ...(itemized && {
+                    products: products.map(({ id }) => ({
+                      product_id: id,
+                      quantity: Number(values.items[id]),
+                    })),
+                  }),
+                  ...(values.purchase_amount && { purchase_amount: values.purchase_amount }),
+                }
+                try {
+                  const result = await api.request<Schema['PreviewResponse']>(
+                    '/my/loyalty/earn/preview',
+                    {
+                      method: 'POST',
+                      data,
+                    },
+                  )
+                  setPreview({
+                    result,
+                    confirm: {
+                      ...data,
+                      settings_version: result.settings_version,
+                      expected_balance_before: String(result.balance_before),
+                      idempotency_key: crypto.randomUUID(),
+                    },
+                  })
+                } catch (failure) {
+                  const issue = normalizeApiError(failure)
+                  if (
+                    !mapFieldErrors(
+                      issue,
+                      ['manual_points', 'purchase_amount', 'purchase_quantity'],
+                      form.setError,
+                    )
+                  )
+                    throw issue
+                }
+              }),
+            )}
+          >
+            {stamps && amountField}
+            {manual && (
+              <TextField
+                label={t(stamps ? 'owner.unit.STAMPS' : 'owner.points')}
+                field={form.register('manual_points')}
+                error={errors.manual_points?.message}
+                required
+                inputMode="numeric"
+                dir="ltr"
+              />
+            )}
+            {manual && stamps && (
+              <p className="text-sm text-muted-foreground">{t('owner.manualZeroStamps')}</p>
+            )}
+            {itemized && (
+              <div className="grid gap-3">
+                <p className="text-sm text-muted-foreground">
+                  {t('owner.purchaseWithoutStampsHelp')}
+                </p>
+                <EntityPicker<Schema['ProductResponse']>
+                  title={t('owner.searchProducts')}
+                  scope={[...api.key, 'loyalty-products', 'earning', branchId]}
+                  load={(params, signal) =>
+                    api.request('/my/loyalty/products', {
+                      params: { ...params, branch_id: branchId, for_earning: true },
+                      signal,
+                    })
+                  }
+                  display={itemLabel}
+                  selected={products.map(({ id }) => id)}
+                  pick={(product) => {
+                    if (pending) return
+                    if (products.some(({ id }) => id === product.id)) {
+                      setProducts(products.filter(({ id }) => id !== product.id))
+                      form.unregister(`items.${product.id}`)
+                    } else if (products.length < 30) {
+                      setProducts([...products, product])
+                      form.setValue(`items.${product.id}`, '1')
+                    }
+                  }}
+                />
+                {products.map((product) => (
+                  <TextField
+                    key={product.id}
+                    label={t('owner.productQuantity', { name: itemLabel(product) })}
+                    field={form.register(`items.${product.id}`)}
+                    error={errors.items?.[product.id]?.message}
+                    required
+                    inputMode="numeric"
+                    dir="ltr"
+                  />
+                ))}
+                {typeof errors.items?.message === 'string' && (
+                  <p role="alert" className="text-sm text-danger">
+                    {t(errors.items.message)}
+                  </p>
+                )}
+              </div>
+            )}
+            {quantity && !itemized && (
+              <TextField
+                label={t('owner.purchaseQuantity')}
+                field={form.register('purchase_quantity')}
+                error={errors.purchase_quantity?.message}
+                required
+                inputMode="numeric"
+                dir="ltr"
+              />
+            )}
+            {!stamps && amountField}
+            <LoadingButton type="submit" pending={pending}>
+              {t('owner.preview')}
+            </LoadingButton>
+          </form>
+        )
+      }}
     </QuerySection>
   )
 }

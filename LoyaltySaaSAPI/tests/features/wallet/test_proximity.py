@@ -173,7 +173,13 @@ async def test_merchant_wide_location_cap_jobs_and_no_identity_change(
             )
         ).status_code == 403
         excluded = f"{API}/my/branches/{configured_ids[-1]}"
-        assert (await staff.patch(excluded, json={"latitude": 60})).status_code == 200
+        # An enabled legacy branch needs a second coordinate before proximity edits.
+        assert (await staff.patch(excluded, json={"latitude": 60})).status_code == 422
+        assert (
+            await staff.patch(
+                excluded, json={"address_en": "Other address", "address_ar": "عنوان"}
+            )
+        ).status_code == 200
         async with factory() as db:
             assert not list(await db.scalars(select(WalletJob)))
         first = f"{API}/my/branches/{configured_ids[0]}"
@@ -182,17 +188,24 @@ async def test_merchant_wide_location_cap_jobs_and_no_identity_change(
                 first,
                 json={
                     "proximity_radius": 30,
+                    "approach_locations": [{"latitude": 31.0001, "longitude": 35}],
                     "proximity_message_ar": "  ",
                     "proximity_message_en": "  ",
                 },
             )
         ).status_code == 200
         async with factory() as db:
-            [job] = list(await db.scalars(select(WalletJob)))
-            assert job.pass_id is not None
+            jobs = list(await db.scalars(select(WalletJob)))
+            assert len(jobs) == 3 and sum(job.pass_id is not None for job in jobs) == 1
         changed_branches = await asyncio.gather(
             staff.patch(first, json={"proximity_enabled": False}),
-            staff.patch(excluded, json={"latitude": 61}),
+            staff.patch(
+                excluded,
+                json={
+                    "latitude": 61,
+                    "approach_locations": [{"latitude": 61.001, "longitude": 35}],
+                },
+            ),
         )
         assert [response.status_code for response in changed_branches] == [200, 200]
         changed = metadata(await member.post(path))

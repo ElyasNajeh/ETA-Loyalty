@@ -14,6 +14,7 @@ import { formatCurrency, formatDate, formatInteger } from '@/lib/format'
 import ar from './ar.json'
 import en from './en.json'
 import { readPeriod, type ReportPeriod } from './period'
+import { WorkspaceTabs } from '@/features/merchant-workspace/workspace-tabs'
 import { PeriodSelector } from './report-period'
 import { Coverage, Finance, Marketing, Panel, StatGrid, Usage, Wallet } from './sections'
 
@@ -35,11 +36,13 @@ export function Component() {
   return ready ? <Dashboard /> : null
 }
 
-function useReport<T>(path: string, period?: ReportPeriod) {
+const tabs = ['overview', 'subscriptions', 'revenue', 'loyalty', 'operations'] as const
+function useReport<T>(path: string, enabled: boolean, period?: ReportPeriod) {
   const identity = useIdentity()
   const { request } = useSession()
   return useQuery<T, ApiError>({
     queryKey: [...accountQueryKey({ userId: identity.id }), 'dashboard', path, period],
+    enabled,
     queryFn: ({ signal }) => request(path, { signal, params: period }),
   })
 }
@@ -52,15 +55,32 @@ function Dashboard() {
   } = usePreferences()
   const [search, setSearch] = useSearchParams()
   const period = readPeriod(search)
-  const overview = useReport<Schema['AdminOverview']>('/analytics/admin/overview', period)
-  const finance = useReport<Schema['DashboardFinance']>(
-    '/analytics/admin/dashboard/finance',
+  const requested = search.get('tab')
+  const tab = tabs.find((item) => item === requested) ?? 'overview'
+  const overview = useReport<Schema['AdminOverview']>(
+    '/analytics/admin/overview',
+    tab === 'overview' || tab === 'loyalty',
     period,
   )
-  const coverage = useReport<Schema['DashboardCoverage']>('/analytics/admin/dashboard/coverage')
-  const usage = useReport<Schema['DashboardUsage']>('/analytics/admin/dashboard/usage', period)
-  const wallet = useReport<Schema['WalletSummary']>('/admin/wallet/summary')
-  const marketing = useReport<Schema['CampaignSummary']>('/admin/marketing/summary')
+  const finance = useReport<Schema['DashboardFinance']>(
+    '/analytics/admin/dashboard/finance',
+    tab === 'revenue',
+    period,
+  )
+  const coverage = useReport<Schema['DashboardCoverage']>(
+    '/analytics/admin/dashboard/coverage',
+    tab === 'subscriptions',
+  )
+  const usage = useReport<Schema['DashboardUsage']>(
+    '/analytics/admin/dashboard/usage',
+    tab === 'loyalty',
+    period,
+  )
+  const wallet = useReport<Schema['WalletSummary']>('/admin/wallet/summary', tab === 'operations')
+  const marketing = useReport<Schema['CampaignSummary']>(
+    '/admin/marketing/summary',
+    tab === 'operations',
+  )
   return (
     <div className="grid min-w-0 gap-4">
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -77,9 +97,11 @@ function Dashboard() {
           <PeriodSelector
             key={JSON.stringify(period)}
             value={period}
-            update={(next) =>
-              setSearch(new URLSearchParams(Object.entries(next)), { preventScrollReset: true })
-            }
+            update={(next) => {
+              const filters = new URLSearchParams(Object.entries(next))
+              if (requested) filters.set('tab', requested)
+              setSearch(filters, { preventScrollReset: true })
+            }}
           />
           <Button asChild>
             <Link to="/admin/merchants/new">
@@ -89,78 +111,109 @@ function Dashboard() {
           </Button>
         </div>
       </header>
-      <Panel title={t('dashboard.overview')}>
-        <QuerySection query={overview}>
-          {(data) => (
-            <>
-              <p className="text-xs text-muted-foreground">
-                {data.period.current.start &&
-                  `${formatDate(data.period.current.start, language)} – `}
-                {formatDate(
-                  new Date(
-                    Math.max(
-                      Date.parse(data.period.current.start ?? data.period.current.end),
-                      Date.parse(data.period.current.end) - 1,
-                    ),
-                  ).toISOString(),
-                  language,
-                )}{' '}
-                · {t('dashboard.businessTime')}
-              </p>
-              <StatGrid
-                stats={[
-                  {
-                    label: t('dashboard.merchants'),
-                    value: formatInteger(data.merchants, language),
-                    icon: Store,
-                    detail: t('dashboard.administrationBreakdown', {
-                      active: formatInteger(data.active_merchants, language),
-                      disabled: formatInteger(data.inactive_merchants, language),
-                    }),
-                    to: '/admin/merchants',
-                  },
-                  {
-                    label: t('dashboard.branches'),
-                    value: formatInteger(data.branches, language),
-                    icon: Building2,
-                    detail: t('dashboard.administrationBreakdown', {
-                      active: formatInteger(data.active_branches, language),
-                      disabled: formatInteger(data.inactive_branches, language),
-                    }),
-                  },
-                  {
-                    label: t('dashboard.customers'),
-                    value: formatInteger(data.customer_records, language),
-                    icon: UsersRound,
-                    detail:
-                      data.new_customer_records.current == null
-                        ? undefined
-                        : t('dashboard.newDuringPeriod', {
-                            value: formatInteger(data.new_customer_records.current, language),
-                          }),
-                  },
-                  {
-                    label: t('dashboard.revenue'),
-                    value:
-                      data.revenue.current == null
-                        ? '?'
-                        : formatCurrency(String(data.revenue.current), 'USD', language),
-                    icon: CreditCard,
-                    to: '/admin/payments',
-                  },
-                ]}
-              />
-            </>
-          )}
-        </QuerySection>
-      </Panel>
-      <Coverage query={coverage} />
-      <Finance query={finance} />
-      <Usage query={usage} overview={overview.data} />
-      <div className="grid min-w-0 gap-4 md:grid-cols-2">
-        <Wallet query={wallet} />
-        <Marketing query={marketing} />
-      </div>
+      <WorkspaceTabs
+        items={tabs}
+        initial="overview"
+        label="dashboard.title"
+        tabLabel={(item) => t(`dashboard.tabs.${item}`)}
+      >
+        {(selected) => {
+          switch (selected) {
+            case 'subscriptions':
+              return (
+                <>
+                  <p className="text-sm text-muted-foreground">{t('dashboard.currentSnapshot')}</p>
+                  <Coverage query={coverage} />
+                </>
+              )
+            case 'revenue':
+              return <Finance query={finance} />
+            case 'loyalty':
+              return <Usage query={usage} overview={overview.data} />
+            case 'operations':
+              return (
+                <>
+                  <p className="text-sm text-muted-foreground">{t('dashboard.currentSnapshot')}</p>
+                  <div className="grid min-w-0 gap-4 md:grid-cols-2">
+                    <Wallet query={wallet} />
+                    <Marketing query={marketing} />
+                  </div>
+                </>
+              )
+            default:
+              return (
+                <Panel title={t('dashboard.overview')}>
+                  <QuerySection query={overview}>
+                    {(data) => (
+                      <>
+                        <p className="text-xs text-muted-foreground">
+                          {data.period.current.start &&
+                            `${formatDate(data.period.current.start, language)} – `}
+                          {formatDate(
+                            new Date(
+                              Math.max(
+                                Date.parse(data.period.current.start ?? data.period.current.end),
+                                Date.parse(data.period.current.end) - 1,
+                              ),
+                            ).toISOString(),
+                            language,
+                          )}{' '}
+                          · {t('dashboard.businessTime')}
+                        </p>
+                        <StatGrid
+                          stats={[
+                            {
+                              label: t('dashboard.merchants'),
+                              value: formatInteger(data.merchants, language),
+                              icon: Store,
+                              detail: t('dashboard.administrationBreakdown', {
+                                active: formatInteger(data.active_merchants, language),
+                                disabled: formatInteger(data.inactive_merchants, language),
+                              }),
+                              to: '/admin/merchants',
+                            },
+                            {
+                              label: t('dashboard.branches'),
+                              value: formatInteger(data.branches, language),
+                              icon: Building2,
+                              detail: t('dashboard.administrationBreakdown', {
+                                active: formatInteger(data.active_branches, language),
+                                disabled: formatInteger(data.inactive_branches, language),
+                              }),
+                            },
+                            {
+                              label: t('dashboard.customers'),
+                              value: formatInteger(data.customer_records, language),
+                              icon: UsersRound,
+                              detail:
+                                data.new_customer_records.current == null
+                                  ? undefined
+                                  : t('dashboard.newDuringPeriod', {
+                                      value: formatInteger(
+                                        data.new_customer_records.current,
+                                        language,
+                                      ),
+                                    }),
+                            },
+                            {
+                              label: t('dashboard.revenue'),
+                              value:
+                                data.revenue.current == null
+                                  ? '?'
+                                  : formatCurrency(String(data.revenue.current), 'USD', language),
+                              icon: CreditCard,
+                              to: '/admin/payments',
+                            },
+                          ]}
+                        />
+                      </>
+                    )}
+                  </QuerySection>
+                </Panel>
+              )
+          }
+        }}
+      </WorkspaceTabs>
     </div>
   )
 }

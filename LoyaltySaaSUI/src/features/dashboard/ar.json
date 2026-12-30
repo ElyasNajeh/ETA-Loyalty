@@ -128,5 +128,13 @@
     "transactions_reversal": "المعاملات المعكوسة",
     "marketing_accepted": "قبِل المزود",
     "marketing_failed": "فشل المزود"
-  }
+  },
+  "tabs": {
+    "overview": "نظرة عامة",
+    "subscriptions": "الاشتراكات",
+    "revenue": "الإيرادات والمدفوعات",
+    "loyalty": "نشاط الولاء",
+    "operations": "المحفظة والتسويق"
+  },
+  "currentSnapshot": "الحالة التشغيلية الحالية"
 }

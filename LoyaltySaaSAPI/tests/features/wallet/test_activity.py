@@ -37,4 +37,5 @@ def test_activity_uses_committed_units_locale_and_snapshot(unit, quantity, en, a
     assert event.text("en") == event.text("ar")
     assert "قهوة 50%" in event.text("en") and "0 " in event.text("en")
     message = event.change_message({"ar": "متجر %s", "en": "Store"}, "en")
+    assert message.startswith(event.arabic.replace("%", "%%"))
     assert "%%s" in message and "50%%" in message and message.count("%@") == 1

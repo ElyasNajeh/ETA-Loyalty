@@ -233,7 +233,12 @@ async def test_subscription_expiration_preserves_apple_protocol_tokens_and_block
         await login(platform, admin.username)
         patch = await staff.patch(
             f"{API}/my/branches/{branches[0].id}",
-            json={"latitude": 31.55, "longitude": 35.1, "proximity_enabled": True},
+            json={
+                "latitude": 31.55,
+                "longitude": 35.1,
+                "proximity_enabled": True,
+                "approach_locations": [{"latitude": 31.551, "longitude": 35.1}],
+            },
         )
         assert patch.status_code == 200
         await enroll(member, branches[0])

@@ -158,6 +158,7 @@ test('dashboard recovers from an API failure and sends only valid dates and bran
     }),
   )
   await user.click(await screen.findByRole('button', { name: 'Try again' }))
+  await user.click(screen.getByRole('link', { name: 'Purchases and transactions' }))
   expect(await screen.findByText('Returning customer')).toBeVisible()
   expect(screen.getByText('Reversal')).toBeVisible()
   await user.selectOptions(screen.getByLabelText('Reporting period'), 'THIS_YEAR')
@@ -171,6 +172,15 @@ test('dashboard recovers from an API failure and sends only valid dates and bran
   await user.click(screen.getByRole('button', { name: 'Apply dates' }))
   await waitFor(() => expect(calls.at(-1)?.get('start_date')).toBe('2026-01-01'))
   expect(calls.at(-1)?.get('branch_id')).toBe(east)
+  expect(new URLSearchParams(router.state.location.search).get('tab')).toBe('transactions')
+  const previous = calls.length
+  await user.click(screen.getByRole('link', { name: 'Branches and subscriptions' }))
+  expect(await screen.findByRole('region', { name: /subscription alerts/i })).toBeVisible()
+  expect(screen.getByLabelText('Reporting period')).toHaveValue('CUSTOM_RANGE')
+  expect(calls).toHaveLength(previous)
+  await user.click(screen.getByRole('link', { name: 'Loyalty activity' }))
+  expect(await screen.findByRole('region', { name: 'Loyalty activity' })).toBeVisible()
+  expect(calls).toHaveLength(previous)
   const count = calls.length
   await act(() => router.navigate('/merchant?branch=invalid'))
   expect(await within(screen.getByRole('main')).findByText('Branch unavailable')).toBeVisible()
@@ -866,8 +876,9 @@ test('program configuration remains readable during an expired subscription', as
     await screen.findByRole('checkbox', { name: 'Allow cross-branch redemption' }),
   ).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
-  await user.click(screen.getByRole('link', { name: 'Branch Settings' }))
-  expect(await screen.findByText(/needs current coverage/)).toBeVisible()
+  await user.click(screen.getByRole('link', { name: 'Earning Rules' }))
+  expect(await screen.findByRole('heading', { name: 'Earning Rules' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
   expect(writes).toBe(0)
 })
 
@@ -1540,22 +1551,54 @@ test('Loyalty Card proximity saves independent provider settings for the selecte
     latitude: 31.53,
     longitude: 35.12,
     proximity_enabled: true,
+    proximity_radius: 1000,
     apple_proximity_enabled: true,
     google_proximity_enabled: true,
     proximity_message_ar: null,
     proximity_message_en: null,
   }
   server.use(
+    http.get(`${base}/my/merchant/proximity`, () =>
+      HttpResponse.json({ apple: { eligible_locations: 11 }, google: { eligible_locations: 21 } }),
+    ),
     http.get(`${base}/my/branches/${east}`, () => HttpResponse.json(branch)),
     http.patch(`${base}/my/branches/${east}`, async ({ request }) => {
       writes.push(await request.json())
-      return HttpResponse.json({ ...branch, google_proximity_enabled: false })
+      return HttpResponse.json({
+        ...branch,
+        google_proximity_enabled: false,
+        approach_locations: [{ latitude: 31.54, longitude: 35.12, label: 'Gate' }],
+      })
     }),
   )
   const apple = await screen.findByRole('checkbox', { name: /nearby pass relevance/i })
   const google = screen.getByRole('checkbox', { name: /nearby locations in Google Wallet/i })
   expect(apple).toBeChecked()
   await user.click(google)
+  expect(await screen.findByText(/Some locations may be omitted/)).toBeVisible()
+  expect(screen.getByText(/Add a second distinct location/)).toBeVisible()
+  const second = within(screen.getByRole('group', { name: /2 · Approach location/ }))
+  const lat = second.getByLabelText(/Latitude/i)
+  const lng = second.getByLabelText(/Longitude/i)
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(writes).toHaveLength(0)
+  await user.type(lat, '31.53')
+  await user.type(lng, '35.12')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByText(/different from the other points/)).toBeVisible()
+  expect(writes).toHaveLength(0)
+  await user.clear(lat)
+  await user.type(lat, '31.54')
+  await user.type(screen.getByLabelText(/Location 2 label/), 'Gate')
+  await user.click(screen.getByRole('link', { name: 'Google Wallet' }))
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
+  )
+  expect(lat).toHaveValue('31.54')
+  await user.click(screen.getByRole('button', { name: 'Add location' }))
+  expect(screen.getByRole('group', { name: /3 · Approach location/ })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Remove location 3' }))
+  expect(screen.queryByRole('button', { name: 'Remove location 2' })).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Save changes' }))
   expect(await screen.findByText('Branch proximity settings saved.')).toBeVisible()
   expect(writes).toEqual([
@@ -1563,6 +1606,9 @@ test('Loyalty Card proximity saves independent provider settings for the selecte
       latitude: 31.53,
       longitude: 35.12,
       apple_proximity_enabled: true,
+      location_label: null,
+      proximity_radius: 1000,
+      approach_locations: [{ latitude: 31.54, longitude: 35.12, label: 'Gate' }],
       google_proximity_enabled: false,
     },
   ])
@@ -1777,11 +1823,12 @@ test('eligible product writes retain the selected branch and preserve input afte
 })
 
 test.each([
-  { amount: '65.00', quantity: 13 },
-  { amount: '35.00', quantity: 0 },
+  { amount: '65.00', quantity: 13, manual: false },
+  { amount: '35.00', quantity: 0, manual: false },
+  { amount: '50.00', quantity: 0, manual: true },
 ])(
   'the shared stamp workflow records the full purchase with $quantity eligible units',
-  async ({ amount, quantity: earned }) => {
+  async ({ amount, quantity: earned, manual }) => {
     const customer = { id: employeeId, full_name: 'Stamp customer' }
     const phone = '+1 (202) 555-0143'
     const { user } = open(`/merchant?branch=${east}`)
@@ -1807,7 +1854,7 @@ test.each([
         HttpResponse.json({
           ...phaseTwoLoyalty,
           program_type: 'STAMPS',
-          earning_mode: 'QUANTITY_BASED',
+          earning_mode: manual ? 'MANUAL' : 'QUANTITY_BASED',
         }),
       ),
       http.post(`${base}/my/loyalty/customer-lookup`, async ({ request }) => {
@@ -1840,13 +1887,20 @@ test.each([
     const modal = within(await screen.findByRole('dialog', { name: 'Earn stamps' }))
     await user.type(modal.getByLabelText(/Customer card code or phone number/), phone)
     await user.click(modal.getByRole('button', { name: 'Find customer' }))
+    const amountField = await modal.findByLabelText(/Purchase amount/)
+    expect(amountField).toBeRequired()
+    if (manual) await user.type(modal.getByLabelText(/^stamps/i), '0')
     if (earned) {
-      await user.click(await modal.findByRole('button', { name: 'Coffee' }))
+      const product = await modal.findByRole('button', { name: 'Coffee' })
+      expect(
+        amountField.compareDocumentPosition(product) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      await user.click(product)
       const quantity = modal.getByRole('textbox', { name: 'Quantity for Coffee' })
       await user.clear(quantity)
       await user.type(quantity, String(earned))
     }
-    await user.type(await modal.findByLabelText(/Purchase amount/), amount)
+    await user.type(amountField, amount)
     await user.click(modal.getByRole('button', { name: 'Preview' }))
     expect(await modal.findByText(`Stamps to earn: ${earned}`)).toBeVisible()
     expect(modal.getByText(`Balance after confirmation: ${earned} stamps`)).toBeVisible()
@@ -1855,7 +1909,9 @@ test.each([
         customer_id: customer.id,
         branch_id: east,
         purchase_amount: amount,
-        products: earned ? [{ product_id: item.id, quantity: earned }] : [],
+        ...(manual
+          ? { manual_points: 0 }
+          : { products: earned ? [{ product_id: item.id, quantity: earned }] : [] }),
       },
     ])
   },
@@ -1997,5 +2053,25 @@ test('marketing overview shows blocked providers and opens only recent server re
   expect(await screen.findByRole('link', { name: 'Member news' })).toHaveAttribute(
     'href',
     `/merchant/marketing/${east}`,
+  )
+})
+
+test('old loyalty bookmarks open General Settings and show only configuration tabs', async () => {
+  server.use(http.get(`${base}/my/loyalty/settings`, () => HttpResponse.json(phaseTwoLoyalty)))
+  const { router } = open('/merchant/loyalty?tab=redemption')
+  const navigation = within(await screen.findByRole('navigation', { name: 'Loyalty Program' }))
+  expect(navigation.getAllByRole('link').map((link) => link.textContent)).toEqual([
+    'General Settings',
+    'Earning Rules',
+    'Cross-Branch Redemption',
+  ])
+  expect(navigation.getByRole('link', { name: 'General Settings' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  await act(() => router.navigate('/merchant/loyalty?tab=branch'))
+  expect(navigation.getByRole('link', { name: 'General Settings' })).toHaveAttribute(
+    'aria-current',
+    'page',
   )
 })

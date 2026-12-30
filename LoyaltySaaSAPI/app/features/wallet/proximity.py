@@ -2,7 +2,8 @@ from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import distinct, func, or_, select
+from sqlalchemy import Numeric, case, cast, distinct, func, select, true
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,46 +45,96 @@ def _eligible(merchant_id):
     )
 
 
-def _ranked(merchant_id, provider_flag, *columns):
-    return (
-        select(*columns)
-        .where(*_eligible(merchant_id), provider_flag)
-        .order_by(Branch.created_at, Branch.id)
-        .limit(LOCATION_LIMIT)
+def pass_locations(
+    merchant_id, *, google: bool = False, preferred=None, overflow_for=None
+):
+    """One correlated card snapshot. Rank primaries first, then one approach per branch per round."""
+    provider = (
+        Branch.google_proximity_enabled if google else Branch.apple_proximity_enabled
     )
-
-
-def pass_locations(merchant_id, *, google: bool = False):
-    """Correlated scalar expression so revisions and locations use one MVCC snapshot."""
-    selected = _ranked(
-        merchant_id,
-        Branch.google_proximity_enabled if google else Branch.apple_proximity_enabled,
+    primary = func.jsonb_build_array(
+        func.jsonb_build_object(
+            "latitude", Branch.latitude, "longitude", Branch.longitude
+        )
+    )
+    points = (
+        func.jsonb_array_elements(primary.op("||")(Branch.approach_locations))
+        .table_valued("value", with_ordinality="position")
+        .render_derived()
+    )
+    point = cast(points.c.value, JSONB)
+    lat = cast(point["latitude"].astext, Numeric)
+    lng = cast(point["longitude"].astext, Numeric)
+    home = case((Branch.id == preferred, 0), else_=1)
+    ordering = (points.c.position, home, Branch.created_at, Branch.id)
+    item = func.jsonb_build_object(
+        "branch",
         Branch.id,
-        Branch.created_at,
-        Branch.latitude,
-        Branch.longitude,
+        "latitude",
+        lat,
+        "longitude",
+        lng,
+        "radius",
         Branch.proximity_radius,
+        "message",
         Branch.proximity_message,
+        "message_ar",
         Branch.proximity_message_ar,
+        "message_en",
         Branch.proximity_message_en,
     )
-    selected = selected.correlate(merchant_id.class_).subquery()
-    item = func.jsonb_build_object(
-        "latitude",
-        selected.c.latitude,
-        "longitude",
-        selected.c.longitude,
-        "radius",
-        selected.c.proximity_radius,
-        "message",
-        selected.c.proximity_message,
-        "message_ar",
-        selected.c.proximity_message_ar,
-        "message_en",
-        selected.c.proximity_message_en,
+    candidates = (
+        select(
+            Branch.id,
+            points.c.position,
+            home.label("priority"),
+            Branch.created_at,
+            item.label("item"),
+            func.row_number()
+            .over(
+                partition_by=(func.round(lat, 6), func.round(lng, 6)), order_by=ordering
+            )
+            .label("duplicate"),
+        )
+        .select_from(Branch)
+        .join(points, true())
+        .where(*_eligible(merchant_id), provider)
+        .correlate_except(Branch, points)
+        .subquery()
+    )
+    c = candidates.c
+    order = (c.position, c.priority, c.created_at, c.id)
+    ranked = (
+        select(
+            c.id,
+            c.position,
+            c.item,
+            func.row_number().over(order_by=order).label("slot"),
+        )
+        .where(c.duplicate == 1)
+        .subquery()
+    )
+    r = ranked.c
+    selected = select(r.item, r.slot)
+    if overflow_for is not None:
+        # A shared Google class already owns the first ten. The object may supply
+        # ten different locations, prioritizing its customer's registration branch.
+        priority = case((r.id == overflow_for, 0), else_=1)
+        selected = (
+            selected.add_columns(priority.label("home"), r.position)
+            .where(r.slot > LOCATION_LIMIT)
+            .order_by(r.position, priority, r.slot)
+        )
+    else:
+        selected = selected.order_by(r.slot)
+    locations = selected.correlate_except(ranked).limit(LOCATION_LIMIT).subquery().c
+    sort = (
+        (locations.position, locations.home, locations.slot)
+        if overflow_for is not None
+        else (locations.slot,)
     )
     return select(
-        func.jsonb_agg(aggregate_order_by(item, selected.c.created_at, selected.c.id))
+        func.jsonb_agg(aggregate_order_by(locations.item, *sort))
     ).scalar_subquery()
 
 
@@ -128,6 +179,7 @@ class LocationCoverage(BaseModel):
 
 class ProviderCoverage(BaseModel):
     enabled: bool
+    eligible_locations: int
     selected_locations: int
     maximum_locations: int = LOCATION_LIMIT
     radius: str
@@ -152,41 +204,31 @@ class ProximityStatus(BaseModel):
 async def coverage(
     db: AsyncSession, merchant_id: UUID, active: bool, instant: datetime
 ) -> ProximityStatus:
-    configured, eligible, apple_locations, google_location_count = (
+    configured, eligible, apple_requested, google_requested, apple, google = (
         await db.execute(
             select(
                 func.count().filter(Branch.proximity_enabled),
                 func.count().filter(*_eligible(merchant_id)),
-                func.count().filter(
+                func.sum(1 + func.jsonb_array_length(Branch.approach_locations)).filter(
                     *_eligible(merchant_id), Branch.apple_proximity_enabled
                 ),
-                func.count().filter(
+                func.sum(1 + func.jsonb_array_length(Branch.approach_locations)).filter(
                     *_eligible(merchant_id), Branch.google_proximity_enabled
                 ),
+                pass_locations(merchant_id),
+                pass_locations(merchant_id, google=True),
             ).where(Branch.merchant_id == merchant_id)
         )
     ).one()
     eligible = eligible if active else 0
-    apple_locations = min(apple_locations, LOCATION_LIMIT) if active else 0
-    google_location_count = min(google_location_count, LOCATION_LIMIT) if active else 0
+    apple_locations = len(apple or []) if active else 0
+    google_location_count = len(google or []) if active else 0
+    selected = {UUID(row["branch"]) for row in (apple or []) + (google or [])}
     branches = (
         list(
             await db.scalars(
                 select(Branch)
-                .where(
-                    or_(
-                        Branch.id.in_(
-                            _ranked(
-                                merchant_id, Branch.apple_proximity_enabled, Branch.id
-                            )
-                        ),
-                        Branch.id.in_(
-                            _ranked(
-                                merchant_id, Branch.google_proximity_enabled, Branch.id
-                            )
-                        ),
-                    )
-                )
+                .where(Branch.merchant_id == merchant_id, Branch.id.in_(selected))
                 .order_by(Branch.created_at, Branch.id)
             )
         )
@@ -271,6 +313,7 @@ async def coverage(
         ],
         apple=ProviderCoverage(
             enabled=apple_enabled,
+            eligible_locations=(apple_requested or 0) if active else 0,
             selected_locations=apple_locations,
             radius="pass_maximum",
             custom_message=True,
@@ -282,6 +325,7 @@ async def coverage(
         ),
         google=ProviderCoverage(
             enabled=google_enabled,
+            eligible_locations=(google_requested or 0) if active else 0,
             selected_locations=google_location_count,
             radius="google_controlled",
             custom_message=False,

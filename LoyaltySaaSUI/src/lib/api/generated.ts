@@ -3216,6 +3216,15 @@ export interface components {
             /** Logs */
             logs: string[];
         };
+        /** ApproachLocation */
+        ApproachLocation: {
+            /** Label */
+            label?: string | null;
+            /** Latitude */
+            latitude: number;
+            /** Longitude */
+            longitude: number;
+        };
         /** AssignablePermission */
         AssignablePermission: {
             /** Code */
@@ -3478,8 +3487,12 @@ export interface components {
             address_ar: string;
             /** Address En */
             address_en: string;
+            /** Approach Locations */
+            approach_locations?: components["schemas"]["ApproachLocation"][];
             /** Latitude */
             latitude?: number | null;
+            /** Location Label */
+            location_label?: string | null;
             /** Longitude */
             longitude?: number | null;
             /** Name Ar */
@@ -3591,6 +3604,8 @@ export interface components {
              * @default false
              */
             apple_proximity_enabled: boolean;
+            /** Approach Locations */
+            approach_locations?: components["schemas"]["ApproachLocation"][];
             /**
              * Created At
              * Format: date-time
@@ -3610,6 +3625,8 @@ export interface components {
             is_active: boolean;
             /** Latitude */
             latitude?: number | null;
+            /** Location Label */
+            location_label?: string | null;
             /** Longitude */
             longitude?: number | null;
             /**
@@ -3749,10 +3766,14 @@ export interface components {
             address_en?: string | null;
             /** Apple Proximity Enabled */
             apple_proximity_enabled?: boolean | null;
+            /** Approach Locations */
+            approach_locations?: components["schemas"]["ApproachLocation"][];
             /** Google Proximity Enabled */
             google_proximity_enabled?: boolean | null;
             /** Latitude */
             latitude?: number | null;
+            /** Location Label */
+            location_label?: string | null;
             /** Longitude */
             longitude?: number | null;
             /** Name Ar */
@@ -6989,6 +7010,8 @@ export interface components {
         ProviderCoverage: {
             /** Custom Message */
             custom_message: boolean;
+            /** Eligible Locations */
+            eligible_locations: number;
             /** Enabled */
             enabled: boolean;
             /** Failed Resources */

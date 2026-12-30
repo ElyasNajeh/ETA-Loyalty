@@ -25,7 +25,7 @@ from app.features.marketing.model import (
 from app.features.merchants.model import Merchant
 from app.features.subscriptions.access import covered
 from app.features.subscriptions.schema import DateRange
-from app.features.wallet.proximity import LOCATION_LIMIT, open_at
+from app.features.wallet.proximity import open_at
 from app.shared.bilingual import translated_search, translated_sort
 from app.shared.pagination import ListFilters, PaginatedResponse, paginate
 
@@ -362,28 +362,10 @@ async def proximity(
         await lock_role_session(db, admin.claims, RoleName.SUPER_ADMIN)
         branch_scope = covered(Branch.merchant_id, Branch.id)
 
-        def ranked(flag):
-            candidates = select(
-                Branch.id,
-                func.row_number()
-                .over(
-                    partition_by=Branch.merchant_id,
-                    order_by=(Branch.created_at, Branch.id),
-                )
-                .label("rank"),
-            ).where(Branch.is_active, flag, branch_scope)
-            if filters.merchant_id is not None:
-                candidates = candidates.where(Branch.merchant_id == filters.merchant_id)
-            return candidates.subquery()
-
-        apple = ranked(Branch.apple_proximity_enabled)
-        google = ranked(Branch.google_proximity_enabled)
-        apple_eligible = func.coalesce(
-            (apple.c.rank <= LOCATION_LIMIT) & Merchant.is_active, False
-        )
-        google_eligible = func.coalesce(
-            (google.c.rank <= LOCATION_LIMIT) & Merchant.is_active, False
-        )
+        # Allocation is per card. Even a later branch can be its home branch.
+        available = Branch.is_active & Merchant.is_active & branch_scope
+        apple_eligible = available & Branch.apple_proximity_enabled
+        google_eligible = available & Branch.google_proximity_enabled
         query = (
             select(
                 Branch.id,
@@ -404,8 +386,6 @@ async def proximity(
                 ),
             )
             .join(Merchant, Merchant.id == Branch.merchant_id)
-            .outerjoin(apple, apple.c.id == Branch.id)
-            .outerjoin(google, google.c.id == Branch.id)
             .where(Branch.proximity_enabled)
         )
         if filters.search:

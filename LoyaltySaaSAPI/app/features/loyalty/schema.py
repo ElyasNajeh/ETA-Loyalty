@@ -160,7 +160,9 @@ class PreviewInput(StrictInput):
     customer_id: UUID
     branch_id: UUID | None = None
     purchase_amount: Money | None = None
-    manual_points: RulePoints | None = None
+    manual_points: (
+        Annotated[int, Field(strict=True, ge=0, le=MAX_RULE_POINTS)] | None
+    ) = None
     purchase_quantity: RulePoints | None = None
     products: Annotated[list[ProductQuantity], Field(max_length=30)] = Field(
         default_factory=list

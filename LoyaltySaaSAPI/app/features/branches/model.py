@@ -35,6 +35,10 @@ class Branch(Base):
             "btrim(name) <> '' AND btrim(address) <> ''",
             name="ck_branches_required_text",
         ),
+        CheckConstraint(
+            "jsonb_typeof(approach_locations) = 'array' AND jsonb_array_length(approach_locations) <= 9",
+            name="ck_branch_approach_count",
+        ),
         CheckConstraint("latitude BETWEEN -90 AND 90", name="ck_branches_latitude"),
         CheckConstraint("longitude BETWEEN -180 AND 180", name="ck_branches_longitude"),
         CheckConstraint("proximity_radius > 0", name="ck_branches_positive_radius"),
@@ -80,6 +84,10 @@ class Branch(Base):
     phone: Mapped[str | None] = mapped_column(String(40))
     latitude: Mapped[float | None] = mapped_column(DOUBLE_PRECISION)
     longitude: Mapped[float | None] = mapped_column(DOUBLE_PRECISION)
+    location_label: Mapped[str | None] = mapped_column(String(80))
+    approach_locations: Mapped[list[dict]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb")
+    )
     proximity_enabled: Mapped[bool] = mapped_column(server_default=false())
     apple_proximity_enabled: Mapped[bool] = mapped_column(server_default=false())
     google_proximity_enabled: Mapped[bool] = mapped_column(server_default=false())

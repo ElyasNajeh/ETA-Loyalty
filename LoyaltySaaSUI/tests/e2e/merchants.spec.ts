@@ -325,6 +325,7 @@ for (const [role, home] of [
     await expect(page).toHaveURL(new RegExp(`${home}$`))
     await expect(page.getByRole('main').getByText('Updated user', { exact: true })).toBeVisible()
     if (role === 'SUPER_ADMIN') {
+      await page.getByRole('link', { name: 'Revenue and payments' }).click()
       await expect(
         page.locator(`a[href="/admin/payments?batch_id=${dashboardPayment}"]`),
       ).toBeVisible()

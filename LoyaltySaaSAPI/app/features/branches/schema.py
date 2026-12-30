@@ -25,8 +25,8 @@ from app.shared.pagination import ListFilters
 DEFAULT_PROXIMITY_RADIUS = 100
 
 
-Latitude = Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)]
-Longitude = Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
+Latitude = Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False, strict=True)]
+Longitude = Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False, strict=True)]
 Radius = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
 Address = Annotated[
     str,
@@ -43,6 +43,54 @@ Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 ClockTime = Annotated[
     str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
 ]
+
+
+LocationLabel = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=80),
+    AfterValidator(no_control_characters),
+]
+
+
+class ApproachLocation(StrictInput):
+    latitude: Latitude
+    longitude: Longitude
+    label: LocationLabel | None = None
+
+
+Approaches = Annotated[list[ApproachLocation], Field(max_length=9)]
+
+
+def coordinate_precision(value: float | None) -> float | None:
+    if value is not None and value != round(value, 7):
+        raise ValueError("Use up to seven decimal places.")
+    return value
+
+
+def validate_locations(
+    latitude: float | None,
+    longitude: float | None,
+    locations: list[dict],
+    enabled: bool,
+) -> None:
+    if enabled and not locations:
+        raise ValueError("Add a second location before enabling proximity.")
+    if not locations:
+        return
+    if latitude is None or longitude is None:
+        raise ValueError("Provide the primary location first.")
+    seen = [(latitude, longitude)]
+    for item in locations:
+        lat, lng = item["latitude"], item["longitude"]
+        coordinate_precision(lat)
+        coordinate_precision(lng)
+        if any(
+            abs(lat - x) <= 0.000001000001
+            and min(abs(lng - y), 360 - abs(lng - y)) <= 0.000001000001
+            for x, y in seen
+        ):
+            raise ValueError("Locations must be distinct.")
+        seen.append((lat, lng))
 
 
 class OpeningInterval(StrictInput):
@@ -75,6 +123,8 @@ class BranchDetails(StrictInput):
 
 
 class BranchCreate(BranchDetails):
+    location_label: LocationLabel | None = None
+    approach_locations: Approaches = Field(default_factory=list)
     name_ar: Name
     name_en: Name
     address_ar: Address
@@ -85,12 +135,22 @@ class BranchCreate(BranchDetails):
     @model_validator(mode="after")
     def proximity_message_pair(self) -> Self:
         validate_optional_pairs(self, ("proximity_message",))
+        coordinate_precision(self.latitude)
+        coordinate_precision(self.longitude)
+        validate_locations(
+            self.latitude,
+            self.longitude,
+            [item.model_dump() for item in self.approach_locations],
+            self.proximity_enabled,
+        )
         if (self.latitude is None) != (self.longitude is None):
             raise ValueError("Provide both latitude and longitude, or omit both.")
         return self
 
 
 class BranchUpdate(StrictInput):
+    location_label: LocationLabel | None = None
+    approach_locations: Approaches = Field(default_factory=list)
     name_ar: Name | None = None
     name_en: Name | None = None
     address_ar: Address | None = None
@@ -108,6 +168,8 @@ class BranchUpdate(StrictInput):
 
     @model_validator(mode="after")
     def required_fields(self) -> Self:
+        coordinate_precision(self.latitude)
+        coordinate_precision(self.longitude)
         flags = {
             "proximity_enabled",
             "apple_proximity_enabled",
@@ -128,6 +190,8 @@ class BranchUpdate(StrictInput):
 
 
 class BranchResponse(BranchDetails):
+    location_label: str | None = None
+    approach_locations: Approaches = Field(default_factory=list)
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID

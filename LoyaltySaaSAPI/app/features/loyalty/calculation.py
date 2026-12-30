@@ -47,6 +47,12 @@ def calculate_points(
         raise HTTPException(
             422, "Purchased units are required only for quantity-based earning."
         )
+    if manual_points == 0 and (
+        settings.program_type != ProgramType.STAMPS or amount is None or amount <= 0
+    ):
+        raise HTTPException(
+            422, "Zero manual stamps require a positive purchase amount."
+        )
     if amount is not None and amount < settings.minimum_purchase_amount:
         return 0
 
@@ -70,6 +76,10 @@ def calculate_points(
 async def resolve_purchase(
     db: AsyncSession, settings: LoyaltySettings, branch_id: UUID, data: PreviewInput
 ) -> tuple[int | None, list[PurchasedProduct]]:
+    if settings.program_type == ProgramType.STAMPS and data.purchase_amount == 0:
+        raise HTTPException(
+            422, "A recorded stamp purchase requires a positive amount."
+        )
     use_products = (
         settings.program_type == ProgramType.STAMPS
         and settings.earning_mode == EarningMode.QUANTITY_BASED

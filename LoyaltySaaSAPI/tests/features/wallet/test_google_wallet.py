@@ -247,7 +247,12 @@ async def test_subscription_transition_google_locations_preserve_remote_identity
         await login(platform, admin.username)
         updated = await staff.patch(
             f"{API}/my/branches/{branches[0].id}",
-            json={"latitude": 31.77, "longitude": 35.2, "proximity_enabled": True},
+            json={
+                "latitude": 31.77,
+                "longitude": 35.2,
+                "proximity_enabled": True,
+                "approach_locations": [{"latitude": 31.771, "longitude": 35.2}],
+            },
         )
         assert updated.status_code == 200, updated.text
         assert (await enroll(member, branches[0])).status_code == 202
@@ -257,7 +262,8 @@ async def test_subscription_transition_google_locations_preserve_remote_identity
         )
         [class_id] = google_provider.classes
         assert google_provider.classes[class_id]["merchantLocations"] == [
-            {"latitude": 31.77, "longitude": 35.2}
+            {"latitude": 31.77, "longitude": 35.2},
+            {"latitude": 31.771, "longitude": 35.2},
         ]
         async with factory.begin() as db:
             target = await db.scalar(
@@ -286,7 +292,10 @@ async def test_subscription_transition_google_locations_preserve_remote_identity
         restored = decode(await member.post(issue_path(merchant)), google_configuration)
         assert restored == object_id and google_provider.classes[class_id][
             "merchantLocations"
-        ] == [{"latitude": 31.77, "longitude": 35.2}]
+        ] == [
+            {"latitude": 31.77, "longitude": 35.2},
+            {"latitude": 31.771, "longitude": 35.2},
+        ]
         assert google_provider.calls.count(("POST", "loyaltyObject")) == 1
 
 
@@ -839,6 +848,26 @@ async def test_two_providers_follow_ledger_and_worker_claims_are_isolated(
         ).status_code == 201
         async with factory.begin() as db:
             assert not await worker._claim_jobs(db, google=True)
+        if program_type == "STAMPS":
+            small_purchase = {**amount, "purchase_amount": "1"}
+            quote = (
+                await staff.post(f"{loyalty}/earn/preview", json=small_purchase)
+            ).json()
+            assert quote["calculated_points"] == 0 and quote["balance_after"] == 10
+            recorded = await staff.post(
+                f"{loyalty}/transactions",
+                json={
+                    **small_purchase,
+                    "settings_version": quote["settings_version"],
+                    "expected_balance_before": quote["balance_before"],
+                    "idempotency_key": str(uuid4()),
+                },
+            )
+            assert recorded.status_code == 201, recorded.text
+            async with factory.begin() as db:
+                assert not await worker._claim_jobs(db, google=True)
+                assert not await worker._claim_jobs(db)
+            assert len(google_provider.balance_alerts) == 1
         reward = (
             await staff.post(
                 rewards,
@@ -1413,3 +1442,134 @@ async def test_google_alert_quota_fallback_preserves_modules_and_respects_other_
         assert calls[0]["notifyPreference"] == "notifyOnUpdate"
     finally:
         await client.aclose()
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_approach_allocation_and_removal_on_installed_cards(
+    wallet_signer,
+    google_browser,
+    google_provider,
+    google_configuration,
+    factory,
+    make_tenant,
+    make_user,
+    login,
+):
+    tenant = await make_tenant()
+    merchant, branches = tenant
+    owner = await make_user(
+        "approach-owner", role=RoleName.MERCHANT_OWNER, tenant=tenant
+    )
+    points = [
+        [
+            {
+                "latitude": round(31.7 + i / 100, 2),
+                "longitude": round(35.1 + j / 10000, 5),
+            }
+            for j in range(10)
+        ]
+        for i in range(2)
+    ]
+    async with google_browser() as member, google_browser() as staff:
+        await login(staff, owner.username)
+
+        async def configure(i, count, radius=1000):
+            response = await staff.patch(
+                f"{API}/my/branches/{branches[i].id}",
+                json={
+                    **points[i][0],
+                    "proximity_enabled": True,
+                    "proximity_radius": radius,
+                    "approach_locations": [
+                        {**point, "label": "Private entry"}
+                        for point in points[i][1:count]
+                    ],
+                    **(
+                        {
+                            "proximity_message_ar": "المدخل",
+                            "proximity_message_en": "Entrance",
+                        }
+                        if i
+                        else {}
+                    ),
+                },
+            )
+            assert response.status_code == 200, response.text
+
+        for index in range(2):
+            await configure(index, 10)
+        assert (await enroll(member, branches[1])).status_code == 202
+        await reviewed(member, google_provider, merchant)
+        oid = decode(await member.post(issue_path(merchant)), google_configuration)
+        cid = google_provider.objects[oid]["classId"]
+        assert google_provider.classes[cid]["merchantLocations"] == [
+            points[i][j] for j in range(5) for i in (0, 1)
+        ]
+        assert google_provider.objects[oid]["merchantLocations"] == [
+            points[i][j] for j in range(5, 10) for i in (1, 0)
+        ]
+        google_provider.objects[oid]["hasUsers"] = True
+
+        def check_pass(response, count, radius):
+            assert response.status_code == 200
+            with ZipFile(BytesIO(response.content)) as archive:
+                assert archive.read("signature")
+                card = json.loads(archive.read("pass.json"))
+                assert "Private entry" not in str(card)
+                assert card["maxDistance"] == radius
+                assert [
+                    {"latitude": p["latitude"], "longitude": p["longitude"]}
+                    for p in card["locations"]
+                ] == [points[i][j] for j in range(count) for i in (1, 0)]
+                assert "Entrance" in archive.read("en.lproj/pass.strings").decode(
+                    "utf-16"
+                )
+                ar = archive.read("ar.lproj/pass.strings").decode("utf-16")
+                assert "المدخل" in ar and "بالقرب منك" in ar
+                return card
+
+        first = check_pass(
+            await member.post(f"{API}/public/customers/apple-wallet/{merchant.slug}"),
+            5,
+            1000,
+        )
+        path = f"{first['passTypeIdentifier']}/{first['serialNumber']}"
+        headers = {"Authorization": f"ApplePass {first['authenticationToken']}"}
+        registration = await member.post(
+            f"/apple-wallet/v1/devices/test-location/registrations/{path}",
+            headers=headers,
+            json={"pushToken": "ab" * 32},
+        )
+        assert registration.status_code == 201
+        await configure(0, 2, 500)
+        await configure(1, 2)
+        async with factory() as db:
+            jobs = list(
+                await db.scalars(
+                    select(WalletJob).where(WalletJob.status == JobStatus.PENDING)
+                )
+            )
+            assert len(jobs) == 3
+            assert sum(job.google_object_id is not None for job in jobs) == 1
+        updated = check_pass(
+            await member.get(f"/apple-wallet/v1/passes/{path}", headers=headers), 2, 500
+        )
+        assert first["serialNumber"] == updated["serialNumber"]
+        assert first["authenticationToken"] == updated["authenticationToken"]
+        assert (
+            decode(await member.post(issue_path(merchant)), google_configuration) == oid
+        )
+        assert google_provider.objects[oid]["hasUsers"]
+        assert google_provider.objects[oid]["classId"] == cid
+        assert google_provider.classes[cid]["merchantLocations"] == [
+            points[i][j] for j in range(2) for i in (0, 1)
+        ]
+        assert google_provider.objects[oid]["merchantLocations"] == []
+        before = len(google_provider.calls)
+        assert (
+            decode(await member.post(issue_path(merchant)), google_configuration) == oid
+        )
+        assert not any(
+            method in ("POST", "PATCH") for method, _ in google_provider.calls[before:]
+        )

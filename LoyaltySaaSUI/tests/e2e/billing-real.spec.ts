@@ -160,7 +160,12 @@ test('real subscription workspace grants an independent trial and records an ato
   )
   await page.goto('/admin?preset=TODAY')
   await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible()
+  await page.getByRole('link', { name: 'Revenue and payments' }).click()
   await expect(page.locator(`a[href="/admin/payments?batch_id=${group.id}"]`)).toBeVisible()
+  await page
+    .getByRole('navigation', { name: 'Dashboard' })
+    .getByRole('link', { name: 'Subscriptions' })
+    .click()
   await expect(
     page
       .getByRole('region', { name: 'Branch subscriptions' })

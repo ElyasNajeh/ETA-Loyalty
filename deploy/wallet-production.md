@@ -200,6 +200,113 @@ When switching back to Points, the API explicitly clears the old localized stamp
 
 ## Accept Wallet campaigns and proximity on devices
 
+### Task 06.01.5 · Multiple approach locations
+
+The current Android reference is **POCO F6 Pro with HyperOS**. The Samsung results and older distances below are historical. The operator confirmed the four promotion and balance switches in both processes and a requested 1,000 m on both production branches. No new switch, worker, permission or mapping service is needed. On an authorized release apply Alembic through `0026_branch_approaches`, apply the normal runtime grants and run matching API, worker and UI versions. Check worker health and queue progress before testing.
+
+* Primary coordinates stay on the branch. A private display label and one ordered JSONB array of at most nine additional pairs with optional labels belong to the same locked row. Points are read and replaced together, so no child joins or independent lifecycle are needed. The migration initializes an empty list. Downgrade refuses to discard saved labels or points. Existing single-point passes remain valid. A new or edited enabled setup needs a second legitimate point. Disabling both providers is possible without inventing one. Administrative edits of primary coordinates remain separate.
+* Owners should record actual entrances or nearby approach routes. Use at most seven decimal places. Within a branch, both axes within one millionth of a degree count as duplicates, including the longitude wrap. Across eligible branches, a shared decimal coordinate rounded to six places consumes one slot. The first ranked occurrence supplies the message and radius. Labels are never sent to Wallet.
+* Each provider takes active covered branches enabled for that provider. Primary locations come first, then the second point of each branch, then the third, and so on. Within each round the associated branch leads, followed by creation time and branch ID. Apple prioritizes the registration branch and takes ten. Its single maximum is the smallest included request. If all request 1,000 m the signed maximum is 1,000 m. Google takes ten on the shared class, preferring its branch when scoped, then up to ten different remaining points on the object, preferring its registration branch. The counts in the owner form describe saved eligible points before deduplication. A full set is never guaranteed on every card. The common coverage preview represents the default selection. Changing coordinates, coverage or eligibility updates existing resources through the same durable queues. Label-only edits need no provider update.
+* Apple transaction previews lead with the real movement and balance before the configured title. The nearby fallback includes Arabic when no custom copy is supplied. Promotions and birthdays retain the actual changed offer with `%@`. No artificial pass mutations or application push options. Google chooses the nearby text, locale, timing and distance. Card translations and standalone consented promotions cannot set the nearby wording. Extra points give more legitimate places for relevance, without guaranteeing faster or repeated alerts.
+
+**Device controls.** On iPhone check Wallet → pass → … → Pass Details → Automatic Updates, Allow Notifications and Suggest on Lock Screen where available. Check Settings → Notifications → Wallet for immediate delivery, Lock Screen, banners and previews, plus Location Services, Focus, Scheduled Summary, paired Watch routing, silent mode and haptics. Test face up, unobstructed. These settings allow presentation but cannot force it. On POCO check Settings → Notifications & status bar → App notifications → Google Wallet. Enable notifications, lock screen, floating alerts, sound and vibration where offered. Check the actual nearby notification category by long-pressing a delivered alert. Avoid Silent or DND. Check Wallet → profile → Wallet settings → Notifications and Google Play services notification permissions. Under app permissions allow precise location all the time for Wallet. Enable Google Location Accuracy, background data and, if restricted, App info → Battery saver → No restrictions. Compare [Background autostart](https://www.mi.com/my/support/faq/details/KA-507608/), [lock screen notifications](https://www.mi.com/global/support/article/KA-33182/) and [wake lock screen for notifications](https://www.mi.com/global/support/article/KA-03674/) if available. Names and channels vary by HyperOS version. Record the original settings first.
+
+**Acceptance.** Repeat each row on both phones for existing and newly added cards, Wallet closed normally and phone locked. Record versions, language, network, Asia/Hebron action, queue, provider acceptance and first visible time, latency, sound, vibration, wake and whether opening Wallet was necessary. Use authorized test cards and consent. Never include private pass contents in the report.
+
+| Scenario | iPhone baseline reported by operator | POCO baseline reported by operator | Repeat after release |
+|---|---|---|---|
+| Points earn and redeem, promotion, birthday | Seen, silent, no wake | Seen with sound and vibration | Both roles, actual balance, reward, title, no duplicate |
+| Stamp earn and redeem | Pending | Pending | Verify integer balance, artwork, actual movement and alert |
+| Existing one-point branch | Weak relevance | Vanilla nearby text seen, alert behavior unmeasured | Before changing settings record actual entry distance, dwell, wording and exit |
+| Two or more genuine routes | Pending | Pending | Same card, route, speed and settings, approach from different directions, remain, leave fully, re-enter, count repeats, check removal and localization |
+
+**Read-only VPS checks.** The first command checks the running switches in both processes. For current timing and coordinate comparisons run the following commands directly. The API signs a sample in memory and reads Google resources, with no APNs call or provider write. A rebuilt package cannot attest to what a handset last fetched. The API snapshot excludes unauthorized locations. Job update time is the last database transition, separate from provider acceptance or visible delivery.
+
+```bash
+for service in api wallet-worker; do
+  container="loyaltysaas-prod-${service}-1"
+  docker inspect --format '{{.Name}} {{.State.Status}} {{.State.StartedAt}}' "$container"
+  docker exec -i "$container" python - <<'PY'
+from app.core.config import settings
+for name in ("APPLE_WALLET_ENABLED", "APPLE_APNS_ENABLED", "GOOGLE_WALLET_ENABLED",
+             "APPLE_PROMOTIONAL_DELIVERY_ENABLED", "GOOGLE_PROMOTIONAL_DELIVERY_ENABLED",
+             "APPLE_WALLET_BALANCE_NOTIFICATIONS", "GOOGLE_WALLET_BALANCE_NOTIFICATIONS"):
+    print(name, getattr(settings, name, None) is True)
+PY
+done
+
+docker exec -i loyaltysaas-prod-api-1 python - <<'PY'
+import asyncio, io, json, zipfile, logging
+logging.disable(logging.CRITICAL)
+from sqlalchemy import select, text
+from app.db.database import SessionLocal
+from app.features.wallet import worker
+from app.features.wallet.google import GoogleWallet, load_google_credentials
+from app.features.wallet.model import GoogleClass, GoogleObject, WalletPass, WalletRegistration
+from app.features.wallet.google_service import _snapshot
+from app.features.wallet.passkit import load_credentials, sign_pass
+from app.features.wallet.service import _content
+from app.features.wallet.proximity import google_locations
+from app.features.merchants.model import Merchant
+async def check(slug):
+    async with SessionLocal.begin() as db:
+        await db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+        tenant = await db.scalar(select(Merchant.id).where(Merchant.slug==slug))
+        if tenant is None: return
+        for query in (
+            """SELECT latitude IS NOT NULL AND longitude IS NOT NULL AS paired, proximity_radius,
+                apple_proximity_enabled, google_proximity_enabled FROM branches
+                WHERE merchant_id=:mid ORDER BY created_at LIMIT 20""",
+            """SELECT created_at, updated_at, status, attempts,
+                CASE WHEN pass_id IS NOT NULL THEN 'Apple' WHEN google_class_id IS NOT NULL
+                     THEN 'Google class' ELSE 'Google object' END AS resource
+                FROM wallet_update_jobs WHERE merchant_id=:mid ORDER BY updated_at DESC LIMIT 20""",
+            """SELECT c.started_at, r.apple_status, r.apple_accepted_at, r.google_status, r.accepted_at
+                FROM marketing_campaign_recipients r JOIN marketing_campaigns c
+                ON c.id=r.campaign_id AND c.merchant_id=r.merchant_id
+                WHERE c.merchant_id=:mid ORDER BY c.started_at DESC LIMIT 20""",
+        ):
+            for row in await db.execute(text(query),{"mid":tenant}): print(slug,dict(row._mapping))
+        checks=[]
+        for model,kind in ((GoogleClass,"loyaltyClass"),(GoogleObject,"loyaltyObject")):
+            targets=list(await db.scalars(select(model.id).where(model.merchant_id==tenant)
+                         .order_by(model.created_at.desc()).limit(10)))
+            for target in targets:
+                _, desired, *_ = await _snapshot(db,model,target)
+                checks.append((kind,desired["id"],desired.get("classId"),desired.get("merchantLocations",[])))
+        pid = await db.scalar(select(WalletPass.id).join(WalletRegistration,
+            WalletRegistration.pass_id==WalletPass.id).where(WalletPass.merchant_id==tenant)
+            .order_by(WalletRegistration.created_at.desc()).limit(1))
+        print(slug,"registered",bool(pid))
+        if pid:
+            content, _ = await _content(db,pid)
+            with zipfile.ZipFile(io.BytesIO(sign_pass(content,load_credentials()))) as archive:
+                card = json.loads(archive.read("pass.json"))
+                print("signed",bool(archive.read("signature")),"max_m",card.get("maxDistance"),
+                      "locations",len(card.get("locations",[])), "coordinates_match",
+                      google_locations(card.get("locations"))==google_locations(content.relevance.get("locations") if content.active else None))
+    client=GoogleWallet(load_google_credentials())
+    try:
+        for kind,ref,cid,expected in checks:
+            remote=await client.request("GET",kind+"/"+ref)
+            actual=remote.get("merchantLocations",[])
+            print(slug,kind,"id_match",remote.get("id")==ref,"locations",len(actual),
+                  "coordinates_match",google_locations(actual)==google_locations(expected))
+            if cid:
+                inherited=remote.get("classReference",{}).get("merchantLocations",[])
+                print("saved",remote.get("hasUsers") is True,"class_match",remote.get("classId")==cid,
+                      "inherited",len(inherited),"overlap",any(p in google_locations(inherited)
+                      for p in google_locations(actual)))
+            else: print("approved",remote.get("reviewStatus")=="APPROVED")
+    finally: await client.aclose()
+async def main():
+    for slug in ("esspreso","vanilla"):
+        try: await check(slug)
+        except Exception as exc: print(slug,type(exc).__name__)
+asyncio.run(main())
+PY
+```
+
 ### Task 06.01.4 notification evidence and acceptance
 
 #### What the providers expose
@@ -233,14 +340,6 @@ On the VPS, run this directly against existing containers. The two-hour window i
 ```bash
 for service in api wallet-worker; do
   container="loyaltysaas-prod-${service}-1"
-  docker inspect --format '{{.Name}} {{.State.Status}} {{.State.StartedAt}}' "$container"
-  docker exec -i "$container" python - <<'PY'
-from app.core.config import settings
-for name in ("APPLE_WALLET_ENABLED", "APPLE_APNS_ENABLED", "GOOGLE_WALLET_ENABLED",
-             "APPLE_PROMOTIONAL_DELIVERY_ENABLED", "GOOGLE_PROMOTIONAL_DELIVERY_ENABLED",
-             "APPLE_WALLET_BALANCE_NOTIFICATIONS", "GOOGLE_WALLET_BALANCE_NOTIFICATIONS"):
-    print(name, getattr(settings, name, None) is True)
-PY
   docker logs --since '2026-12-29T21:00:00+02:00' --until '2026-12-29T23:00:00+02:00' "$container" 2>&1 |
   python3 -c '
 import collections,json,re,sys
@@ -277,56 +376,6 @@ async def check():
         for row in rows: print(dict(row._mapping))
 try: asyncio.run(check())
 except Exception as e: print(type(e).__name__)
-PY
-```
-
-Inspect the latest registered Apple pass per merchant in memory and compare current eligible coordinates with the merchant’s Google classes. This does not issue a card, contact APNs, write a pass file, or print pass contents. A reconstructed package shows what the running API would currently sign. It cannot prove the installed revision.
-
-```bash
-docker exec -i loyaltysaas-prod-api-1 python - <<'PY'
-import asyncio, io, json, zipfile
-from sqlalchemy import select, text
-from app.db.database import SessionLocal
-from app.features.wallet import worker
-from app.features.wallet.google import GoogleWallet, load_google_credentials
-from app.features.wallet.model import GoogleClass, WalletPass, WalletRegistration
-from app.features.wallet.passkit import load_credentials, sign_pass
-from app.features.wallet.service import _content
-from app.features.wallet.proximity import pass_locations, google_locations
-from app.features.merchants.model import Merchant
-async def check(slug):
-    async with SessionLocal.begin() as db:
-        await db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
-        tenant, apple, google = (await db.execute(select(
-            Merchant.id, pass_locations(Merchant.id), pass_locations(Merchant.id,google=True)
-        ).where(Merchant.slug==slug))).one()
-        programs = list(await db.scalars(select(GoogleClass.class_id)
-            .where(GoogleClass.merchant_id==tenant).limit(10)))
-        pid = await db.scalar(select(WalletPass.id).join(WalletRegistration,
-            WalletRegistration.pass_id==WalletPass.id).where(WalletPass.merchant_id==tenant)
-            .order_by(WalletRegistration.created_at.desc()).limit(1))
-        print(slug, "requested_m", [i["radius"] for i in apple or []], "registered", bool(pid))
-        if pid:
-            content, _ = await _content(db,pid)
-            with zipfile.ZipFile(io.BytesIO(sign_pass(content,load_credentials()))) as archive:
-                card = json.loads(archive.read("pass.json"))
-                print("signed",bool(archive.read("signature")),"max_m",card.get("maxDistance"),
-                      "locations",len(card.get("locations",[])), "coordinates_match",
-                      google_locations(card.get("locations"))==google_locations(apple))
-    client=GoogleWallet(load_google_credentials())
-    try:
-        for cid in programs:
-            remote=await client.request("GET","loyaltyClass/"+cid)
-            print(slug,"class_matches",remote.get("id")==cid,
-                  "approved",remote.get("reviewStatus")=="APPROVED",
-                  "locations",len(remote.get("merchantLocations",[])),
-                  "coordinates_match",remote.get("merchantLocations",[])==google_locations(google))
-    finally: await client.aclose()
-async def main():
-    for slug in ("esspreso","vanilla"):
-        try: await check(slug)
-        except Exception as exc: print(slug,type(exc).__name__)
-asyncio.run(main())
 PY
 ```
 

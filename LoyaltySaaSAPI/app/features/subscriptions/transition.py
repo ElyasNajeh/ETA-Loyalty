@@ -24,10 +24,26 @@ def _wallet_work(merchant_id, *, status_changed: bool):
         )
         .exists()
     )
+    overflow = (
+        select(
+            func.coalesce(
+                func.sum(1 + func.jsonb_array_length(Branch.approach_locations)), 0
+            )
+            > 10
+        )
+        .where(
+            Branch.merchant_id == merchant_id,
+            Branch.is_active,
+            Branch.google_proximity_enabled,
+        )
+        .scalar_subquery()
+    )
     apple = func.wallet_queue_updates(merchant_id, None, True)
     return (
         apple if status_changed else case((has_locations, apple)),
-        case((has_locations, func.wallet_queue_google(merchant_id, None, True, False))),
+        case(
+            (has_locations, func.wallet_queue_google(merchant_id, None, True, overflow))
+        ),
     )
 
 

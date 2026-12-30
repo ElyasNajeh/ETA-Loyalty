@@ -82,6 +82,25 @@ test('branch selection scopes reports and persists into branch navigation', asyn
   const request = page.waitForRequest((item) => item.url().includes('preset=THIS_YEAR'))
   await page.getByLabel('Reporting period').selectOption('THIS_YEAR')
   expect(new URL((await request).url()).searchParams.get('branch_id')).toBe(east)
+  const tabs = page.getByRole('navigation', { name: 'Dashboard' })
+  const purchases = tabs.getByRole('link', { name: 'Purchases and transactions' })
+  await purchases.click()
+  await expect(purchases).toHaveAttribute('aria-current', 'page')
+  await page.reload()
+  await expect(purchases).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByLabel('Reporting period')).toHaveValue('THIS_YEAR')
+  await expect(page).toHaveURL(new RegExp(`branch=${east}`))
+  await tabs.getByRole('link', { name: 'Branches and subscriptions' }).click()
+  await expect(
+    page.getByRole('region', { name: 'Subscription alerts' }).getByText('East branch'),
+  ).toBeVisible()
+  await page.goBack()
+  await expect(purchases).toHaveAttribute('aria-current', 'page')
+  await page.goForward()
+  await expect(tabs.getByRole('link', { name: 'Branches and subscriptions' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
   const nav = page.getByRole('navigation', { name: 'Workspace navigation' })
   await expect(nav.getByRole('link', { name: 'Analytics', exact: true })).toBeVisible()
   await nav.getByRole('link', { name: 'Branches', exact: true }).click()
@@ -103,6 +122,50 @@ for (const [width, language, theme] of [
   [1440, 'en', 'light'],
   [1920, 'ar', 'light'],
 ] as const) {
+  test(`owner approach locations at ${width}px in ${language} ${theme}`, async ({ page }) => {
+    await workspace(page, language, theme)
+    await page.setViewportSize({ width, height: 850 })
+    const branch = {
+      id: east,
+      latitude: 31.53,
+      longitude: 35.12,
+      apple_proximity_enabled: true,
+      google_proximity_enabled: true,
+      proximity_radius: 1000,
+      approach_locations: [],
+    }
+    await page.route('**/api/v1/my/merchant/proximity', (route) =>
+      route.fulfill({
+        json: { apple: { eligible_locations: 10 }, google: { eligible_locations: 10 } },
+      }),
+    )
+    await page.route(`**/api/v1/my/branches/${east}`, (route) => route.fulfill({ json: branch }))
+    await page.goto(`/merchant/card?branch=${east}&tab=proximity`)
+    const add = page.getByRole('button', {
+      name: language === 'ar' ? 'إضافة موقع' : 'Add location',
+      exact: true,
+    })
+    await expect(add).toBeEnabled()
+    const second = page.getByRole('group', { name: /2 · (Approach location|نقطة اقتراب)/ })
+    await second.getByRole('textbox').first().fill('31.531')
+    await second.getByRole('textbox').last().fill('35.12')
+    await add.press('Enter')
+    const remove = page.getByRole('button', { name: /Remove location 3|إزالة الموقع 3/ })
+    await expect(remove).toBeVisible()
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width)
+    if (width === 320 || width === 1440) {
+      const result = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+        .analyze()
+      expect(result.violations).toEqual([])
+    }
+    await remove.click()
+    await expect(second.getByRole('textbox').first()).toHaveValue('31.531')
+    await expect(page.locator('input[name=proximity_radius]')).toHaveValue('1000')
+  })
+
   test(`owner dashboard at ${width}px in ${language} ${theme}`, async ({ page }) => {
     await workspace(page, language, theme)
     await page.setViewportSize({ width, height: 880 })
