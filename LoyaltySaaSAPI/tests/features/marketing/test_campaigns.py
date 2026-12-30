@@ -1,5 +1,6 @@
 import asyncio
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from time import perf_counter
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -8,12 +9,11 @@ import pytest
 from sqlalchemy import event, func, select, text
 from sqlalchemy.exc import IntegrityError
 
+from app.core.business_time import BUSINESS_ZONE
 from app.core.config import settings
 from app.features.authorization.registry import RoleName
 from app.features.customers.model import Customer, CustomerMarketingConsent
 from app.features.loyalty.model import EarningMode, LoyaltySettings
-from app.features.rewards.model import Reward, RewardType
-from app.core.business_time import BUSINESS_ZONE
 from app.features.marketing import service, worker
 from app.features.marketing.model import (
     Campaign,
@@ -24,6 +24,7 @@ from app.features.marketing.model import (
 )
 from app.features.marketing.provider import Outcome, send_message
 from app.features.marketing.schema import AudienceFilters, CampaignFilters
+from app.features.rewards.model import Reward, RewardType
 from app.features.wallet.google import GoogleError
 from app.features.wallet.model import GoogleClass, GoogleObject
 
@@ -1242,15 +1243,16 @@ async def test_reward_alert_consolidates_new_eligibility_in_the_earning_branch(
                     language="en",
                 )
             )
-            for cost in (4, 5):
-                db.add(
-                    Reward(
-                        merchant_id=merchant.id,
-                        name=f"Reward {cost}",
-                        points_required=cost,
-                        reward_type=RewardType.FREE_ITEM,
-                    )
+            db.add(
+                Reward(
+                    merchant_id=merchant.id,
+                    name="Voucher",
+                    points_required=100,
+                    reward_type=RewardType.VOUCHER,
+                    reward_value=Decimal("25"),
+                    currency="ILS",
                 )
+            )
 
         async def earn(branch):
             request = {"customer_id": target, "branch_id": str(branch.id)}

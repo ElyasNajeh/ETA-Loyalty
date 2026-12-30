@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from secrets import token_urlsafe
 from uuid import UUID
 
+from anyio import to_thread
 from fastapi import HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,8 +11,9 @@ from app.core.config import settings
 from app.core.security import hash_token
 from app.features.auth.dependency import UserSession
 from app.features.authorization.registry import CUSTOMERS_RECOVER
-from app.features.authorization.tenant import lock_active_scope
 from app.features.authorization.staff import lock_staff_scope
+from app.features.authorization.tenant import lock_active_scope
+from app.features.customers.enrollment import qr_data_uri
 from app.features.customers.model import Customer, CustomerRecoveryToken
 from app.features.customers.schema import RecoveryLink
 from app.features.customers.service import (
@@ -47,8 +49,10 @@ async def issue_recovery_link(
         audit_customer(db, customer, "recovery_issued", staff)
     # The browser fragment is excluded from the page's HTTP request. Clients POST the
     # secret in the body of the consumption endpoint, never in a URL path or query.
+    url = f"{settings.PUBLIC_BASE_URL.rstrip('/')}/recover#token={token}"
     return RecoveryLink(
-        recovery_url=f"{settings.PUBLIC_BASE_URL.rstrip('/')}/recover#token={token}",
+        recovery_url=url,
+        qr_code_data_uri=await to_thread.run_sync(qr_data_uri, url),
         expires_at=expires_at,
     )
 

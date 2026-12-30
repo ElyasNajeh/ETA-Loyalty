@@ -47,6 +47,8 @@ const messages: ReadonlyMap<string, string> = new Map([
   ['BRANCH_NOT_COVERED', 'api.subscription'],
   ['LOYALTY_BALANCES_OUTSTANDING', 'owner.switchBlocked'],
   ['STALE_LOYALTY_SETTINGS', 'owner.staleProgram'],
+  ['ACTIVE_REWARD_CONFLICT', 'owner.activeRewardConflict'],
+  ['VOUCHER_AMOUNT_REQUIRED', 'owner.voucherInvalidAmount'],
   ['LOYALTY_PRODUCT_UNAVAILABLE', 'owner.productUnavailable'],
 ])
 

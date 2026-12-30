@@ -4013,6 +4013,18 @@
             "maximum": 2147483647.0,
             "title": "Settings Version",
             "type": "integer"
+          },
+          "voucher_amount": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voucher Amount"
           }
         },
         "required": [
@@ -4344,6 +4356,20 @@
             "title": "Phone",
             "type": "string"
           },
+          "points_balance": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Points Balance"
+          },
           "registration_branch_id": {
             "format": "uuid",
             "title": "Registration Branch Id",
@@ -4353,6 +4379,16 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "voucher_balance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoucherBalance"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4389,6 +4425,30 @@
               }
             ],
             "title": "Loyalty Code"
+          },
+          "points_balance": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Points Balance"
+          },
+          "voucher_balance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoucherBalance"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4479,6 +4539,16 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "voucher_balance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoucherBalance"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4815,6 +4885,17 @@
             ],
             "title": "Image Url"
           },
+          "maximum_voucher_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum Voucher Amount"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -5087,6 +5168,16 @@
           "qr_code_data_uri": {
             "title": "Qr Code Data Uri",
             "type": "string"
+          },
+          "voucher_balance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoucherBalance"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -13521,6 +13612,10 @@
             "title": "Expires At",
             "type": "string"
           },
+          "qr_code_data_uri": {
+            "title": "Qr Code Data Uri",
+            "type": "string"
+          },
           "recovery_url": {
             "title": "Recovery Url",
             "type": "string"
@@ -13528,6 +13623,7 @@
         },
         "required": [
           "recovery_url",
+          "qr_code_data_uri",
           "expires_at"
         ],
         "title": "RecoveryLink",
@@ -13636,6 +13732,20 @@
             ],
             "title": "Points Balance"
           },
+          "points_to_deduct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Points To Deduct"
+          },
           "program_type": {
             "$ref": "#/components/schemas/ProgramType",
             "default": "POINTS"
@@ -13650,6 +13760,17 @@
               }
             ],
             "title": "Redeemable Balance"
+          },
+          "remaining_voucher_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Voucher Amount"
           },
           "reward_revision": {
             "anyOf": [
@@ -13679,6 +13800,17 @@
           "settings_version": {
             "title": "Settings Version",
             "type": "integer"
+          },
+          "voucher_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voucher Amount"
           }
         },
         "required": [
@@ -13742,6 +13874,18 @@
               }
             ],
             "title": "Reward Id"
+          },
+          "voucher_amount": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voucher Amount"
           }
         },
         "required": [
@@ -14098,6 +14242,18 @@
             ],
             "title": "Points Required"
           },
+          "replace_active_reward_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replace Active Reward Id"
+          },
           "reward_type": {
             "$ref": "#/components/schemas/RewardType"
           },
@@ -14201,6 +14357,17 @@
             "title": "Is Active",
             "type": "boolean"
           },
+          "maximum_voucher_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum Voucher Amount"
+          },
           "merchant_id": {
             "format": "uuid",
             "title": "Merchant Id",
@@ -14246,6 +14413,17 @@
           "program_type": {
             "$ref": "#/components/schemas/ProgramType",
             "default": "POINTS"
+          },
+          "redeemed_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redeemed Value"
           },
           "reward_type": {
             "$ref": "#/components/schemas/RewardType"
@@ -14363,6 +14541,18 @@
               }
             ],
             "title": "Points Required"
+          },
+          "replace_active_reward_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replace Active Reward Id"
           },
           "reward_type": {
             "anyOf": [
@@ -14558,6 +14748,17 @@
             "$ref": "#/components/schemas/ProgramType",
             "default": "POINTS"
           },
+          "redeemed_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redeemed Value"
+          },
           "reward_type": {
             "$ref": "#/components/schemas/RewardType"
           },
@@ -14681,6 +14882,17 @@
           "program_type": {
             "$ref": "#/components/schemas/ProgramType",
             "default": "POINTS"
+          },
+          "redeemed_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redeemed Value"
           },
           "reward_type": {
             "$ref": "#/components/schemas/RewardType"
@@ -16425,6 +16637,63 @@
           "code"
         ],
         "title": "VerifyEmailChange",
+        "type": "object"
+      },
+      "VoucherBalance": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "branch_id": {
+            "format": "uuid",
+            "title": "Branch Id",
+            "type": "string"
+          },
+          "branch_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name"
+          },
+          "branch_name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name Ar"
+          },
+          "branch_name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name En"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "currency",
+          "branch_id"
+        ],
+        "title": "VoucherBalance",
         "type": "object"
       },
       "WalletCapabilities": {
@@ -25116,6 +25385,16 @@
           },
           {
             "in": "query",
+            "name": "include_customer_names",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Customer Names",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
             "name": "include_labels",
             "required": false,
             "schema": {
@@ -31449,6 +31728,16 @@
           },
           {
             "in": "query",
+            "name": "include_customer_names",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Customer Names",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
             "name": "include_labels",
             "required": false,
             "schema": {
@@ -34527,6 +34816,71 @@
           }
         ],
         "summary": "Create Reward",
+        "tags": [
+          "Rewards"
+        ]
+      }
+    },
+    "/api/v1/my/rewards/active": {
+      "get": {
+        "description": "Identify the reward that occupies the merchant's activation slot.",
+        "operationId": "active_reward_api_v1_my_rewards_active_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RewardResponse"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Active Reward Api V1 My Rewards Active Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Active Reward",
         "tags": [
           "Rewards"
         ]

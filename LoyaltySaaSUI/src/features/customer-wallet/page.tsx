@@ -1,3 +1,4 @@
+import { VoucherValue } from '@/components/shared/voucher-value'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Controller } from 'react-hook-form'
@@ -255,6 +256,7 @@ function WalletAccess({ enrolled = false }: { enrolled?: boolean }) {
             {/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(card.qr_code_data_uri) && (
               <img src={card.qr_code_data_uri} alt={t('monitor.cardQr')} width={180} height={180} />
             )}
+            <VoucherValue value={card.voucher_balance} language={language} />
             <CardCode code={card.loyalty_code} />
           </div>
           <WalletButtons merchant={card.merchant_slug} />
@@ -377,6 +379,11 @@ function PrivateRewards({ appearance }: { appearance?: CustomerCard['appearance'
                             language,
                           )}
                           points={reward.points_required}
+                          voucher={
+                            reward.maximum_voucher_amount != null
+                              ? { value: reward.reward_value, currency: reward.currency }
+                              : undefined
+                          }
                           unit={reward.program_type}
                           language={language}
                           image={path && isApiPath(path) ? apiResourceUrl(path) : undefined}
@@ -415,14 +422,14 @@ function PrivateRewards({ appearance }: { appearance?: CustomerCard['appearance'
                                 : undefined
                             }
                           />
-                        ) : (
+                        ) : reward.maximum_voucher_amount == null ? (
                           <progress
                             className="h-2 w-full accent-primary"
                             max={100}
                             value={percent}
                             aria-label={t('monitor.rewardProgress', { reward: reward.name })}
                           />
-                        )}
+                        ) : null}
                       </li>
                     )
                   })}

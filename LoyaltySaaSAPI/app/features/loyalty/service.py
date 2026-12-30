@@ -9,7 +9,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
-
 from app.features.audit.service import record
 from app.features.auth.dependency import UserSession
 from app.features.authorization.registry import LOYALTY_EARN, LOYALTY_REVERSE, RoleName
@@ -20,7 +19,6 @@ from app.features.authorization.staff import (
 )
 from app.features.branches.service import branch_for_merchant
 from app.features.customers.model import Customer
-from app.features.marketing import reward_alerts
 from app.features.customers.phone import normalize_phone
 from app.features.customers.service import scoped_customer
 from app.features.loyalty import history
@@ -35,23 +33,25 @@ from app.features.loyalty.model import (
     LoyaltySettings,
     LoyaltyTransaction,
     LoyaltyTransactionAllocation,
+    TransactionType,
 )
-from app.features.loyalty.model import TransactionType
 from app.features.loyalty.schema import (
     MAX_BALANCE,
     MAX_RULE_POINTS,
     CustomerIdentity,
-    ProgramSwitch,
-    PurchasedProduct,
     EarnInput,
     PreviewInput,
     PreviewResponse,
+    ProgramSwitch,
+    PurchasedProduct,
     ReversalInput,
     SettingsPatch,
     SettingsResponse,
     SettingsSnapshot,
     TransactionResponse,
 )
+from app.features.marketing import reward_alerts
+from app.features.rewards.value import customer_voucher
 from app.features.subscriptions.access import require_coverage
 from app.shared import crud
 
@@ -245,7 +245,13 @@ async def lookup(
     customer = (
         (
             await db.execute(
-                select(Customer.id, Customer.full_name, Customer.loyalty_code).where(
+                select(
+                    Customer.id,
+                    Customer.full_name,
+                    Customer.loyalty_code,
+                    Customer.points_balance,
+                    customer_voucher(scope.branch_id).label("voucher_balance"),
+                ).where(
                     Customer.merchant_id == scope.merchant_id,
                     identity,
                     Customer.is_active.is_(True),

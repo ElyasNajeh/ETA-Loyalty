@@ -135,3 +135,41 @@ async def test_approach_upgrade_preserves_single_location_and_refuses_loss(
     await run_migration(name, "downgrade", previous)
     await run_migration(name, "upgrade", "head")
     assert "No new upgrade operations" in await run_migration(name, "check")
+
+
+async def test_reward_activation_migration_refuses_to_choose_between_conflicts(
+    database, run_migration
+):
+    name, engine = database
+    previous = "0026_branch_approaches"
+    await run_migration(name, "upgrade", previous)
+    tenant = uuid4()
+    async with engine.begin() as db:
+        await db.execute(
+            text(
+                "INSERT INTO merchants(id,name,slug,business_type) VALUES (:id,'Test','voucher-shop','Retail')"
+            ),
+            {"id": tenant},
+        )
+        await db.execute(
+            text("""
+            INSERT INTO rewards(id,merchant_id,name,reward_type,points_required)
+            VALUES (:a,:tenant,'First','FREE_ITEM',25), (:b,:tenant,'Other','FREE_ITEM',50)
+        """),
+            {"tenant": tenant, "a": uuid4(), "b": uuid4()},
+        )
+    assert "multiple active rewards" in await run_migration(
+        name, "upgrade", "head", succeeds=False
+    )
+    async with engine.begin() as db:
+        assert (
+            await db.scalar(text("SELECT count(*) FROM rewards WHERE is_active")) == 2
+        )
+        await db.execute(text("UPDATE rewards SET is_active=false WHERE name='Other'"))
+    await run_migration(name, "upgrade", "head")
+    await run_migration(name, "check")
+    async with engine.connect() as db:
+        assert await db.scalar(text("SELECT count(*) FROM rewards")) == 2
+        assert (
+            await db.scalar(text("SELECT count(*) FROM rewards WHERE is_active")) == 1
+        )

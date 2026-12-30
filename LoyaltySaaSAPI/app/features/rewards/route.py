@@ -103,6 +103,12 @@ async def confirm_redemption(
     return await redemption.confirm(db, actor, data)
 
 
+@router.get("/active")
+async def active_reward(owner: MerchantOwner, db: DB) -> RewardResponse | None:
+    """Identify the reward that occupies the merchant's activation slot."""
+    return await service.active_reward(db, merchant_scope(owner))
+
+
 @router.get("/{reward_id}")
 async def get_reward(reward_id: UUID, actor: ActiveUser, db: DB) -> RewardResponse:
     scope = staff_scope(actor, REWARDS_VIEW)

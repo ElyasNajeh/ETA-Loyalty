@@ -521,5 +521,16 @@
     "loyalty": "Loyalty activity",
     "transactions": "Purchases and transactions",
     "coverage": "Branches and subscriptions"
-  }
+  },
+  "recoveryQr": "Scan this QR code to open the one-time recovery link.",
+  "replaceReward": "Replace active reward",
+  "replaceRewardHelp": "This will deactivate {{name}} and activate the selected reward. Previous redemptions remain in history.",
+  "activeRewardConflict": "Another reward is active. Review it before replacing it.",
+  "voucherAmount": "Voucher amount",
+  "voucherAmountCurrency": "Voucher amount ({{currency}})",
+  "voucherInvalidAmount": "Enter a whole amount from 1 to the available voucher value.",
+  "voucherTooSmall": "The available balance is below one whole currency unit.",
+  "voucherMax": "Max",
+  "voucherPointsCost": "Points deducted: {{points}}",
+  "voucherRemaining": "Remaining voucher value"
 }

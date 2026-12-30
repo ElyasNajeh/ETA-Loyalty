@@ -20,7 +20,7 @@ from app.features.loyalty.model import (
     RoundingMode,
     TransactionType,
 )
-from app.features.rewards.schema import RewardSnapshot
+from app.features.rewards.schema import RewardSnapshot, VoucherBalance
 from app.shared.fields import (
     MAX_BALANCE,
     ExactInteger,
@@ -143,6 +143,12 @@ class CustomerIdentity(BaseModel):
     id: UUID
     full_name: str
     loyalty_code: str | None = Field(default=None, exclude_if=lambda code: code is None)
+    points_balance: ExactInteger | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    voucher_balance: VoucherBalance | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class ProductQuantity(StrictInput):
@@ -263,6 +269,7 @@ class TransactionFilters(StrictInput, CalendarFilters):
         ]
         | None
     ) = None
+    include_customer_names: bool = False
     include_labels: bool = False
     include_summary: bool = False
     transaction_type: TransactionType | None = None

@@ -13,8 +13,10 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    func,
+    text,
+    true,
 )
-from sqlalchemy import func, text, true
 from sqlalchemy.dialects.postgresql import ENUM
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -47,6 +49,12 @@ class Reward(Base):
             "(reward_type IN ('VOUCHER', 'FIXED_DISCOUNT') AND reward_value IS NOT NULL AND reward_value > 0 "
             "AND reward_value <> 'NaN' AND currency IS NOT NULL AND currency ~ '^[A-Z]{3}$')",
             name="ck_rewards_value",
+        ),
+        Index(
+            "uq_rewards_active_merchant",
+            "merchant_id",
+            unique=True,
+            postgresql_where=text("is_active"),
         ),
         Index("ix_rewards_merchant_created", "merchant_id", "created_at", "id"),
         Index(

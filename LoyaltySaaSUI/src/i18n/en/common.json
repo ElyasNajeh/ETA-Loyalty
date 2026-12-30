@@ -269,6 +269,8 @@
     "walletFailure": "Your card could not be opened. Try again or contact the merchant.",
     "walletUnavailable": "Wallet cards are temporarily unavailable.",
     "walletProofRequired": "Ask the merchant for a recovery link to open your card.",
+    "voucherBalance": "Available shopping voucher at the applicable branch",
+    "voucherConversion": "{{points}} points = {{value}} shopping voucher",
     "cardBalance": "Points balance: {{points}}",
     "cardQr": "Loyalty card QR code",
     "cardCode": "Customer card code",

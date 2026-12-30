@@ -56,6 +56,16 @@ export default function RecoveryDialog({
               value={result.recovery_url}
               onFocus={(event) => event.currentTarget.select()}
             />
+            {result.qr_code_data_uri &&
+              /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(result.qr_code_data_uri) && (
+                <img
+                  className="max-w-full rounded-lg"
+                  src={result.qr_code_data_uri}
+                  width={220}
+                  height={220}
+                  alt={t('owner.recoveryQr')}
+                />
+              )}
             <Button
               onClick={async () => {
                 try {

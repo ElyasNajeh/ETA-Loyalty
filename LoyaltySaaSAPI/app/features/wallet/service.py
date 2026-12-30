@@ -11,13 +11,16 @@ from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.logging import log_event
 from app.core.config import settings
+from app.core.logging import log_event
 from app.features.customers.model import Customer
 from app.features.customers.proof import resolve_customer_proof
 from app.features.loyalty.model import LoyaltySettings, ProgramType
 from app.features.marketing.apple import latest_offer
 from app.features.merchants.model import Merchant
+from app.features.rewards.value import customer_voucher
+from app.features.subscriptions.access import covered
+from app.features.subscriptions.model import Subscription
 from app.features.wallet.activity import activity, latest_movement
 from app.features.wallet.model import (
     BRANCH_LOGOS,
@@ -37,8 +40,6 @@ from app.features.wallet.passkit import (
     sign_pass,
 )
 from app.features.wallet.proximity import apple_relevance, pass_locations
-from app.features.subscriptions.access import covered
-from app.features.subscriptions.model import Subscription
 from app.shared.images import read_image
 
 PASS_MEDIA = "application/vnd.apple.pkpass"
@@ -98,6 +99,7 @@ async def _content(db: AsyncSession, pass_id: UUID) -> tuple[PassContent, dateti
         subscribed,
         offer,
         movement,
+        voucher,
     ) = (
         await db.execute(
             select(
@@ -113,6 +115,7 @@ async def _content(db: AsyncSession, pass_id: UUID) -> tuple[PassContent, dateti
                 latest_movement()
                 if settings.APPLE_WALLET_BALANCE_NOTIFICATIONS
                 else None,
+                customer_voucher(),
             )
             .join(
                 Customer,
@@ -158,6 +161,7 @@ async def _content(db: AsyncSession, pass_id: UUID) -> tuple[PassContent, dateti
         merchant_description=merchant.description,
         customer_name=customer.full_name,
         points=customer.points_balance,
+        voucher=voucher,
         activity=activity(movement, program.program_type, customer.points_balance),
         loyalty_code=customer.loyalty_code,
         active=customer.is_active and merchant.is_active and subscribed,

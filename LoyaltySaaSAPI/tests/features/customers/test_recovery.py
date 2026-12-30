@@ -45,7 +45,7 @@ async def issue(client, customer_path):
 
 
 async def test_recovery_reissue_expiration_concurrent_use_and_replay(
-    browser, factory, make_tenant, make_user, login
+    browser, factory, make_tenant, make_user, login, monkeypatch
 ):
     tenant, other = await make_tenant(), await make_tenant()
     merchant, branches = tenant
@@ -66,7 +66,25 @@ async def test_recovery_reissue_expiration_concurrent_use_and_replay(
             )
         assert (await first.post(CONSUME, json={"token": expired})).status_code == 401
         replaced = await issue(staff, path)
-        valid = await issue(staff, path)
+        from app.features.customers import recovery
+
+        encoded = []
+        original = recovery.qr_data_uri
+
+        def capture(url):
+            encoded.append(url)
+            return original(url)
+
+        monkeypatch.setattr(recovery, "qr_data_uri", capture)
+        issued = await staff.post(
+            f"{path}/recovery-links", json={"identity_verified": True}
+        )
+        assert issued.status_code == 201, issued.text
+        assert "no-store" in issued.headers["cache-control"]
+        link = issued.json()
+        assert encoded == [link["recovery_url"]]
+        assert link["qr_code_data_uri"].startswith("data:image/png;base64,")
+        valid = link["recovery_url"].split("#token=")[1]
         assert (await first.post(CONSUME, json={"token": replaced})).status_code == 401
         assert (
             await first.post(

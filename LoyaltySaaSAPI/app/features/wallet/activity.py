@@ -29,6 +29,10 @@ def latest_movement():
                 tx.reward_snapshot["name_en"],
                 "reward_ar",
                 tx.reward_snapshot["name_ar"],
+                "voucher",
+                tx.reward_snapshot["redeemed_value"],
+                "currency",
+                tx.currency,
                 "language",
                 consent.language,
             )
@@ -115,6 +119,10 @@ def activity(row: dict | None, unit: ProgramType, balance: int) -> Activity | No
         arabic = (
             f"تم استبدال مكافأة {row['reward_ar'] or row['reward']} بنجاح! تم خصم {ar}."
         )
+        if row.get("voucher"):
+            value = f"{row['voucher']} {row['currency']}"
+            english = f"{value} voucher. {english}"
+            arabic = f"قسيمة بقيمة {value}. {arabic}"
     else:
         return None
     return Activity(english, arabic, row["language"], balance, stamps)

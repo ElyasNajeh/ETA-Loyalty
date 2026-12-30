@@ -23,6 +23,7 @@ from app.features.marketing.model import (
 )
 from app.features.merchants.model import Merchant
 from app.features.rewards.model import Reward
+from app.features.rewards.value import can_redeem
 from app.features.subscriptions.access import covered
 from app.features.users.model import OWNER_ROLE, User
 
@@ -61,8 +62,8 @@ async def enqueue(
                     Reward.merchant_id == tenant,
                     Reward.is_active,
                     Reward.program_type == transaction.program_type,
-                    Reward.points_required > before,
-                    Reward.points_required <= after,
+                    ~can_redeem(before),
+                    can_redeem(after),
                 )
                 .exists(),
             )
@@ -143,9 +144,9 @@ def still_eligible():
             Branch.is_active,
             covered(Branch.merchant_id, Branch.id),
             Reward.is_active,
-            Reward.points_required > Campaign.reward_floor,
-            Reward.points_required <= Campaign.reward_ceiling,
-            Reward.points_required <= current,
+            ~can_redeem(Campaign.reward_floor),
+            can_redeem(Campaign.reward_ceiling),
+            can_redeem(current),
         )
         .correlate(Campaign, Customer)
         .exists()

@@ -5,9 +5,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.features.rewards.model import RewardType
 from app.features.branches.schema import WorkingHours
 from app.features.loyalty.model import EarningMode, ProgramType, RoundingMode
+from app.features.rewards.model import RewardType
 from app.features.wallet.model import BranchCardDesign, CardDesign
 from app.shared.fields import ExactInteger
 from app.shared.pagination import PaginatedResponse
@@ -180,6 +180,7 @@ class PublicReward(BaseModel):
 
 
 class CustomerRewardProgress(PublicReward):
+    maximum_voucher_amount: str | None = None
     id: UUID
     eligible: bool
     remaining_points: ExactInteger

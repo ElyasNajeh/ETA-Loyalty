@@ -6,8 +6,8 @@ from fastapi import APIRouter, Body, Cookie, Depends, HTTPException, Query, Resp
 from redis.asyncio import Redis
 from sqlalchemy import select
 
-from app.db.database import DB
 from app.core.redis import get_redis
+from app.db.database import DB
 from app.features.auth.cookies import require_trusted_origin
 from app.features.auth.dependency import ActiveUser, UserSession
 from app.features.authorization.dependency import require_roles
@@ -20,14 +20,12 @@ from app.features.authorization.registry import (
 )
 from app.features.authorization.staff import staff_scope
 from app.features.customers import consent, enrollment, recovery, service
-from app.features.wallet.branch_design import effective_design
+from app.features.customers.model import Customer
 from app.features.customers.proof import (
     PROOF_COOKIE,
     set_customer_proof,
     wallet_profile,
 )
-from app.features.customers.model import Customer
-from app.features.loyalty.model import LoyaltySettings
 from app.features.customers.rate_limit import public_limit
 from app.features.customers.schema import (
     CustomerCardAppearance,
@@ -48,7 +46,10 @@ from app.features.customers.schema import (
     RegistrationCode,
     RegistrationLink,
 )
+from app.features.loyalty.model import LoyaltySettings
+from app.features.rewards.value import customer_voucher
 from app.features.users.schema import UserStatus
+from app.features.wallet.branch_design import effective_design
 from app.shared.pagination import Page, PageSize, PaginatedResponse
 
 _STAFF = require_roles(RoleName.MERCHANT_OWNER, RoleName.EMPLOYEE)
@@ -81,7 +82,8 @@ async def list_customers(
         db,
         staff.merchant_id,
         filters,
-        include_balance=actor.profile.role == RoleName.MERCHANT_OWNER,
+        balance_branch_id=staff.branch_id,
+        allow_balance_sort=actor.profile.role == RoleName.MERCHANT_OWNER,
     )
 
 
@@ -113,6 +115,7 @@ async def get_customer(
         redemption_page=redemption_page,
         redemption_page_size=redemption_page_size,
         include_history=include_history,
+        include_balance=True,
     )
 
 
@@ -139,9 +142,14 @@ async def set_customer_status(
 
 @staff_router.post("/{customer_id}/recovery-links", status_code=201, dependencies=WRITE)
 async def issue_recovery_link(
-    customer_id: UUID, data: RecoveryIssue, actor: ActiveUser, db: DB
+    customer_id: UUID,
+    data: RecoveryIssue,
+    actor: ActiveUser,
+    db: DB,
+    response: Response,
 ) -> RecoveryLink:
     """Issue a one-time link after the merchant has verified the customer's identity."""
+    response.headers["Cache-Control"] = "private, no-store"
     return await recovery.issue_recovery_link(db, actor, customer_id)
 
 
@@ -266,9 +274,13 @@ async def customer_wallet_session(
     merchant, customer, promotional_consent = result
     response.headers["Cache-Control"] = "private, no-store"
     async with db.begin():
-        program_type, balance = (
+        program_type, balance, voucher = (
             await db.execute(
-                select(LoyaltySettings.program_type, Customer.points_balance)
+                select(
+                    LoyaltySettings.program_type,
+                    Customer.points_balance,
+                    customer_voucher(),
+                )
                 .join(Customer, Customer.merchant_id == LoyaltySettings.merchant_id)
                 .where(Customer.id == customer.id, Customer.merchant_id == merchant.id)
             )
@@ -298,6 +310,7 @@ async def customer_wallet_session(
         merchant_name_en=merchant.name_en,
         program_type=program_type,
         points=str(balance),
+        voucher_balance=voucher,
         loyalty_code=customer.loyalty_code,
         qr_code_data_uri=await to_thread.run_sync(
             enrollment.qr_data_uri, customer.loyalty_code

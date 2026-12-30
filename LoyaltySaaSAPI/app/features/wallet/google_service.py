@@ -23,14 +23,16 @@ from app.features.customers.model import Customer
 from app.features.customers.proof import resolve_customer_proof
 from app.features.loyalty.model import LoyaltySettings, ProgramType
 from app.features.merchants.model import Merchant
+from app.features.rewards.value import customer_voucher
+from app.features.subscriptions.access import covered, require_coverage
 from app.features.wallet.activity import Activity, activity, latest_movement
 from app.features.wallet.google import (
     AMBIGUOUS_ERRORS,
     GoogleError,
     GoogleWallet,
+    class_review_failure,
     localized_string,
     review_status,
-    class_review_failure,
 )
 from app.features.wallet.identities import ensure_google_class
 from app.features.wallet.model import (
@@ -51,7 +53,6 @@ from app.features.wallet.passkit import (
     stamp_artwork,
 )
 from app.features.wallet.proximity import google_locations, pass_locations
-from app.features.subscriptions.access import covered, require_coverage
 from app.features.wallet.service import STRIPS, _read_asset
 
 ASSET_PATH = "/public/merchants/{slug}/wallet-assets/{kind}/{version}"
@@ -167,6 +168,7 @@ def object_content(
     stamp_image_url: str | None = None,
     event: Activity | None = None,
     locations: list[dict] | None = None,
+    voucher: dict[str, str] | None = None,
 ) -> dict:
     details = []
     if event and active:
@@ -185,6 +187,16 @@ def object_content(
                 event.text("en"), event.text("ar")
             )
         details.append(detail)
+    if active and voucher:
+        details.append(
+            {
+                "id": "voucher-balance",
+                "localizedHeader": localized_string(
+                    "Available shopping voucher", "قسيمة شرائية متاحة"
+                ),
+                "body": f"{voucher['amount']} {voucher['currency']}",
+            }
+        )
     return {
         "id": identity.object_id,
         "merchantLocations": google_locations(locations) if active else [],
@@ -295,6 +307,7 @@ async def _snapshot(
         custom,
         movement,
         locations,
+        voucher,
     ) = (
         await db.execute(
             select(
@@ -315,6 +328,7 @@ async def _snapshot(
                     preferred=GoogleClass.branch_id,
                     overflow_for=Customer.registration_branch_id,
                 ),
+                customer_voucher(),
             )
             .join(GoogleClass, GoogleClass.id == GoogleObject.class_ref)
             .join(
@@ -357,6 +371,7 @@ async def _snapshot(
             artwork,
             activity(movement, unit, customer.points_balance) if subscribed else None,
             locations if subscribed else None,
+            voucher if subscribed else None,
         ),
         program.id,
         subscribed,

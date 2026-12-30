@@ -588,7 +588,15 @@ test('customer listing preserves the exact balance and URL state through details
     http.get(`${base}/my/customers`, ({ request }) => {
       requests.push(new URL(request.url).search)
       return HttpResponse.json({
-        ...fixturePage([phaseTwoCustomer], 10),
+        ...fixturePage(
+          [
+            {
+              ...phaseTwoCustomer,
+              voucher_balance: { amount: '10', currency: 'ILS', branch_id: east },
+            },
+          ],
+          10,
+        ),
         total: 25,
         total_pages: 3,
       })
@@ -603,6 +611,7 @@ test('customer listing preserves the exact balance and URL state through details
       return HttpResponse.json(
         {
           recovery_url: 'https://example.test/recover#token=disposable',
+          qr_code_data_uri: 'data:image/png;base64,VEVTVA==',
           expires_at: '2026-12-27T12:00:00Z',
         },
         { status: 201 },
@@ -616,7 +625,13 @@ test('customer listing preserves the exact balance and URL state through details
   expect(requests[0]).toContain(`registration_branch_id=${east}`)
   expect(requests[0]).toContain('page=2')
   expect(screen.getAllByText('9,007,199,254,740,995').length).toBeGreaterThan(0)
-  await user.click(screen.getByRole('link', { name: 'View customer' }))
+  expect(screen.getByText(/Available shopping voucher/)).toBeVisible()
+  const name = screen.getByRole('link', { name: phaseTwoCustomer.full_name })
+  expect(name).toHaveAttribute(
+    'href',
+    screen.getByRole('link', { name: 'View customer' }).getAttribute('href'),
+  )
+  await user.click(name)
   await user.click(await screen.findByRole('link', { name: 'Points & Balances' }))
   expect(await screen.findByText('Balances by earning branch')).toBeVisible()
   await user.click(
@@ -635,6 +650,10 @@ test('customer listing preserves the exact balance and URL state through details
   expect(await modal.findByText(/link can be used once/)).toBeVisible()
   expect(modal.getByRole('textbox', { name: 'Private recovery link' })).toHaveValue(
     'https://example.test/recover#token=disposable',
+  )
+  expect(modal.getByRole('img', { name: /scan this qr code/i })).toHaveAttribute(
+    'src',
+    'data:image/png;base64,VEVTVA==',
   )
   expect(issueCount).toBe(1)
   await user.click(modal.getByRole('button', { name: 'Copy private recovery link' }))
@@ -2074,4 +2093,100 @@ test('old loyalty bookmarks open General Settings and show only configuration ta
     'aria-current',
     'page',
   )
+})
+
+test('a cashier can quote and confirm a partial voucher or select the server maximum', async () => {
+  const customer = { id: employeeId, full_name: 'Voucher customer' }
+  const reward = {
+    id: west,
+    name: 'Coffee voucher',
+    points_required: 100,
+    reward_value: '4',
+    currency: 'ILS',
+    maximum_voucher_amount: '6',
+    eligible: true,
+    reward_type: 'VOUCHER',
+  }
+  const confirmations: unknown[] = []
+  const { user } = open(`/merchant?branch=${east}`)
+  server.use(
+    http.post(`${base}/my/loyalty/customer-lookup`, () => HttpResponse.json(customer)),
+    http.post(`${base}/my/rewards/redemptions/preview`, async ({ request }) => {
+      const body = (await request.json()) as { voucher_amount?: string }
+      if (body.voucher_amount) expect(body.voucher_amount).toBe('2')
+      return HttpResponse.json({
+        customer,
+        redeemable_balance: 163,
+        rewards: fixturePage([reward]),
+        selected_reward: body.voucher_amount ? reward : null,
+        voucher_amount: body.voucher_amount,
+        expected_remaining_balance: 113,
+        points_to_deduct: 50,
+        remaining_voucher_amount: '4',
+        settings_version: 2,
+        reward_revision: '2026-12-24T12:00:00Z',
+        balance_revision: 'a'.repeat(64),
+      })
+    }),
+    http.post(`${base}/my/rewards/redemptions`, async ({ request }) => {
+      confirmations.push(await request.json())
+      return HttpResponse.json({ balance_after: 113 }, { status: 201 })
+    }),
+  )
+  await user.click(await screen.findByRole('button', { name: 'Redeem points' }))
+  const modal = within(await screen.findByRole('dialog', { name: 'Redeem points' }))
+  await user.type(modal.getByLabelText(/Customer card code/), 'b'.repeat(32))
+  await user.click(modal.getByRole('button', { name: 'Find customer' }))
+  const amount = await modal.findByRole('textbox', { name: /Voucher amount/ })
+  await user.type(amount, '1.5')
+  await user.click(modal.getByRole('button', { name: 'Preview' }))
+  expect(await modal.findByText(/Enter a whole amount/)).toBeVisible()
+  await user.click(modal.getByRole('button', { name: 'Max' }))
+  expect(amount).toHaveValue('6')
+  await user.clear(amount)
+  await user.type(amount, '2')
+  await user.click(modal.getByRole('button', { name: 'Preview' }))
+  expect(await modal.findByText('Points deducted: 50')).toBeVisible()
+  expect(modal.getByText('Balance after confirmation: 113 points')).toBeVisible()
+  await user.click(modal.getByRole('button', { name: 'Confirm' }))
+  await waitFor(() =>
+    expect(confirmations).toEqual([
+      expect.objectContaining({ voucher_amount: '2', reward_id: west }),
+    ]),
+  )
+})
+
+test('reward activation names the current reward and waits for explicit replacement confirmation', async () => {
+  const { user } = open(`/merchant/rewards?branch=${east}`)
+  const prior = { ...phaseThreeReward, id: west, name_en: 'Current voucher' }
+  const candidate = { ...phaseThreeReward, is_active: false }
+  const requests: unknown[] = []
+  server.use(
+    http.get(`${base}/my/rewards`, () =>
+      HttpResponse.json(fixturePage([{ ...candidate, is_active: requests.length > 1 }])),
+    ),
+    http.get(`${base}/my/rewards/active`, () => HttpResponse.json(prior)),
+    http.get(`${base}/analytics/merchant/loyalty`, () => HttpResponse.json(phaseTwoLoyaltyReport)),
+    http.patch(`${base}/my/rewards/${candidate.id}`, async ({ request }) => {
+      requests.push(await request.json())
+      return requests.length === 1
+        ? HttpResponse.json(problem('ACTIVE_REWARD_CONFLICT'), { status: 409 })
+        : HttpResponse.json({ ...candidate, is_active: true })
+    }),
+  )
+  await user.click(await screen.findByRole('button', { name: 'Cards' }))
+  const activate = await screen.findByRole('button', { name: 'Activate reward' })
+  expect(activate).toBeEnabled()
+  await user.click(activate)
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Save changes' }),
+  )
+  const replacement = within(
+    await screen.findByRole('alertdialog', { name: 'Replace active reward' }),
+  )
+  expect(replacement.getByText(/deactivate Current voucher/)).toBeVisible()
+  expect(requests).toEqual([{ is_active: true }])
+  await user.click(replacement.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByRole('button', { name: 'Deactivate reward' })).toBeVisible()
+  expect(requests[1]).toEqual({ is_active: true, replace_active_reward_id: west })
 })

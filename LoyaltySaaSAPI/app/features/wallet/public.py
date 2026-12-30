@@ -1,16 +1,12 @@
 from typing import Literal
 
 from anyio import to_thread
-
 from fastapi import HTTPException
 from sqlalchemy import String, case, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import API_V1_PREFIX
 from app.features.branches.model import Branch
-from app.features.subscriptions.access import covered
-from app.features.wallet.model import CardDesign
-from app.shared.images import read_image
 from app.features.customers.model import Customer
 from app.features.customers.proof import wallet_profile
 from app.features.loyalty.balances import redeemable_balance
@@ -18,14 +14,18 @@ from app.features.loyalty.model import CustomerBranchBalance, LoyaltySettings
 from app.features.merchants.model import Merchant
 from app.features.rewards.model import Reward
 from app.features.rewards.service import read_reward_image
+from app.features.rewards.value import maximum_value, point_cost
+from app.features.subscriptions.access import covered
 from app.features.wallet.branch_design import design_image, effective_design
+from app.features.wallet.model import CardDesign
 from app.features.wallet.schema import (
     CustomerRewardProgress,
     CustomerRewards,
-    PublicReward,
     PublicProgram,
     PublicProgramBranch,
+    PublicReward,
 )
+from app.shared.images import read_image
 from app.shared.pagination import PaginatedResponse, paginate
 
 
@@ -156,6 +156,12 @@ async def customer_rewards(
             page_size=page_size,
             use_mappings=True,
         )
+        for reward in paged.items:
+            maximum = maximum_value(reward, available)
+            if maximum is not None:
+                reward.maximum_voucher_amount = str(maximum)
+                reward.eligible = maximum >= 1
+                reward.remaining_points = max(0, point_cost(reward, 1) - available)
         return CustomerRewards(
             program_type=program_type, redeemable_balance=available, rewards=paged
         )

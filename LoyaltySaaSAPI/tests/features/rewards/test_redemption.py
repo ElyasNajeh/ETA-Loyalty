@@ -13,9 +13,9 @@ from PIL import Image
 from sqlalchemy import event, func, select, text
 from sqlalchemy.exc import IntegrityError
 
-from app.features.audit.model import AuditLog
 from app.core.config import settings
 from app.core.request_limits import MAX_IMAGE_BYTES
+from app.features.audit.model import AuditLog
 from app.features.authorization.registry import (
     CUSTOMERS_VIEW,
     LOYALTY_EARN,
@@ -33,10 +33,11 @@ from app.features.loyalty.model import (
     LoyaltyTransaction,
     LoyaltyTransactionAllocation,
 )
-from app.features.rewards import redemption, service as catalog
+from app.features.rewards import redemption
+from app.features.rewards import service as catalog
 from app.features.subscriptions.model import Subscription
-from app.shared.images import image_path
 from app.shared.fields import MAX_BALANCE
+from app.shared.images import image_path
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 REWARDS = "/api/v1/my/rewards"
@@ -210,8 +211,10 @@ async def earn(client, customer, points, branch=None):
     return result.json()
 
 
-async def prepare(client, customer, reward, *, branch=None):
+async def prepare(client, customer, reward, *, branch=None, voucher_amount=None):
     data = {"customer_id": customer, "reward_id": reward["id"]}
+    if voucher_amount is not None:
+        data["voucher_amount"] = voucher_amount
     if branch is not None:
         data["branch_id"] = branch
     response = await client.post(PREVIEW, json=data)
@@ -442,7 +445,7 @@ async def test_cross_branch_priority_reversals_and_effective_statistics(shop, fa
     current = await snapshot(factory, shop.customer)
     cost = 13
     reward = await make_reward(
-        shop.owner, cost, reward_type="VOUCHER", reward_value="45.1255"
+        shop.owner, cost, reward_type="FIXED_DISCOUNT", reward_value="45.1255"
     )
     assert reward["is_active"] is True and reward["currency"] == "ILS"
     disabled = await shop.owner.patch(
@@ -914,7 +917,12 @@ async def test_independent_permissions_and_cross_tenant_access(
     assert (await shop.clerk.get(f"{CUSTOMERS}/{shop.customer}")).status_code == 403
     lookup = await shop.clerk.post(LOOKUP, json={"loyalty_code": code})
     assert lookup.json()["items"] == [
-        {"id": shop.customer, "full_name": "Redemption Customer", "loyalty_code": code}
+        {
+            "id": shop.customer,
+            "full_name": "Redemption Customer",
+            "loyalty_code": code,
+            "points_balance": 10,
+        }
     ]
     phone = await shop.clerk.post(LOOKUP, json={"search": "+1 (202) 555-0143"})
     name = await shop.clerk.post(LOOKUP, json={"search": "redemption"})
@@ -1332,7 +1340,7 @@ async def test_stamp_switch_preserves_history_and_redeems_whole_units(shop):
             },
         )
     ).status_code == 404
-    new = await make_reward(owner, points=10)
+    new = await make_reward(owner, points=10, replace_active_reward_id=old["id"])
     assert new["program_type"] == "STAMPS"
     _, redemption = await prepare(shop.second, shop.customer, new)
     redeemed = await shop.second.post(CONFIRM, json=redemption)
@@ -1521,3 +1529,99 @@ async def test_manual_stamp_purchase_accepts_zero_only_with_positive_amount(shop
     assert dashboard.is_success, dashboard.text
     [purchase] = dashboard.json()["purchases"]
     assert Decimal(str(purchase["total"]["current"])) == 95
+
+
+async def test_whole_voucher_quote_partial_redemption_and_replacement(shop, factory):
+    await earn(shop.clerk, shop.customer, 163)
+    reward = await make_reward(shop.owner, 100, reward_type="VOUCHER", reward_value="4")
+    data = {"customer_id": shop.customer, "reward_id": reward["id"]}
+    directory = await shop.clerk.get(CUSTOMERS)
+    row = next(
+        item for item in directory.json()["items"] if item["id"] == shop.customer
+    )
+    assert row["points_balance"] == 163 and row["voucher_balance"]["amount"] == "6"
+    assert (await shop.clerk.get(f"{CUSTOMERS}/{shop.customer}")).json()[
+        "voucher_balance"
+    ]["amount"] == "6"
+    for invalid in ("0", "-1", "1.5", "NaN", "7"):
+        request = await shop.clerk.post(
+            PREVIEW, json={**data, "voucher_amount": invalid}
+        )
+        assert request.status_code in {409, 422}
+    quote, payload = await prepare(
+        shop.clerk, shop.customer, reward, voucher_amount="2"
+    )
+    assert quote["points_to_deduct"] == 50
+    assert quote["selected_reward"]["maximum_voucher_amount"] == "6"
+    assert quote["remaining_voucher_amount"] == "4"
+    assert (
+        await shop.clerk.post(CONFIRM, json={**payload, "voucher_amount": "3"})
+    ).status_code == 409
+    snapshot_before = await snapshot(factory, shop.customer)
+    results = await asyncio.gather(
+        *(shop.clerk.post(CONFIRM, json=payload) for _ in range(2))
+    )
+    assert all(response.status_code == 201 for response in results), [
+        r.text for r in results
+    ]
+    tx = results[0].json()
+    assert results[1].json() == tx
+    assert (tx["points_delta"], tx["balance_after"], tx["purchase_amount"]) == (
+        -50,
+        113,
+        None,
+    )
+    assert (
+        tx["reward_snapshot"]["redeemed_value"] == "2"
+        and tx["reward_snapshot"]["reward_value"] == "4.0000"
+    )
+    assert (await snapshot(factory, shop.customer))[2] == snapshot_before[2] + 1
+
+    _, stale = await prepare(shop.clerk, shop.customer, reward, voucher_amount="1")
+    replacement = await make_reward(
+        shop.owner, 100, reward_type="VOUCHER", reward_value="8", is_active=False
+    )
+    path = f"{REWARDS}/{replacement['id']}"
+    conflict = await shop.owner.patch(path, json={"is_active": True})
+    assert (
+        conflict.status_code == 409
+        and conflict.json()["code"] == "ACTIVE_REWARD_CONFLICT"
+    )
+    assert (await shop.owner.get(f"{REWARDS}/active")).json()["id"] == reward["id"]
+    other = await make_reward(
+        shop.owner, 100, reward_type="VOUCHER", reward_value="8", is_active=False
+    )
+    responses = await asyncio.gather(
+        *(
+            shop.owner.patch(
+                target,
+                json={"is_active": True, "replace_active_reward_id": reward["id"]},
+            )
+            for target in (path, f"{REWARDS}/{other['id']}")
+        )
+    )
+    assert sorted(item.status_code for item in responses) == [200, 409]
+    assert (await shop.owner.get(REWARDS, params={"is_active": True})).json()[
+        "total"
+    ] == 1
+    assert not (await shop.owner.get(f"{REWARDS}/{reward['id']}")).json()["is_active"]
+    assert (await shop.clerk.post(CONFIRM, json=stale)).status_code == 409
+    assert (await shop.clerk.get(f"{CUSTOMERS}/{shop.customer}")).json()[
+        "voucher_balance"
+    ]["amount"] == "9"
+    assert (await shop.clerk.get(f"{TRANSACTIONS}/{tx['id']}")).json()[
+        "reward_snapshot"
+    ] == tx["reward_snapshot"]
+    reversal = await shop.owner.post(
+        reverse_path(tx),
+        json={
+            "branch_id": shop.branch,
+            "reason": "Returned voucher",
+            "idempotency_key": str(uuid4()),
+            "benefit_reversed_confirmed": True,
+        },
+    )
+    assert reversal.status_code == 201, reversal.text
+    assert reversal.json()["balance_after"] == 163
+    report = (await shop.owner.get("/api/v1/analytics/merchant/loyalty")).json()
+    assert report["activity"]["visits"]["current"] == 1

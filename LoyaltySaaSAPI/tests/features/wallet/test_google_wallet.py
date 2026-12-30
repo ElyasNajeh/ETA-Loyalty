@@ -17,8 +17,8 @@ from app.core.config import Settings, settings
 from app.features.authorization.registry import RoleName
 from app.features.customers.model import Customer
 from app.features.customers.proof import PROOF_COOKIE, _cipher
-from app.features.merchants.model import Merchant
 from app.features.marketing.model import Campaign
+from app.features.merchants.model import Merchant
 from app.features.subscriptions.model import Subscription
 from app.features.subscriptions.transition import process_expirations
 from app.features.wallet import google_service, worker
@@ -928,6 +928,95 @@ async def test_two_providers_follow_ledger_and_worker_claims_are_isolated(
             len(google_provider.balance_alerts) == 3
         )  # Fourth update synchronized silently.
 
+        if program_type == "POINTS":
+            preview = (await staff.post(f"{loyalty}/earn/preview", json=amount)).json()
+            paid = await staff.post(
+                f"{loyalty}/transactions",
+                json={
+                    **amount,
+                    "settings_version": preview["settings_version"],
+                    "expected_balance_before": preview["balance_before"],
+                    "idempotency_key": str(uuid4()),
+                },
+            )
+            assert paid.is_success
+            await sync_balance(10)
+            created = await staff.post(
+                rewards,
+                json={
+                    "name_ar": "قسيمة",
+                    "name_en": "Voucher",
+                    "reward_type": "VOUCHER",
+                    "points_required": 10,
+                    "reward_value": "4",
+                    "replace_active_reward_id": reward["id"],
+                },
+            )
+            assert created.status_code == 201, created.text
+            await sync_balance(10)
+            assert len(google_provider.balance_alerts) == 3
+            assert any(
+                item.get("id") == "voucher-balance" and item["body"].startswith("4 ")
+                for item in google_provider.objects[object_id]["textModulesData"]
+            )
+            response = await member.get(
+                f"/apple-wallet/v1/passes/{original['passTypeIdentifier']}/{original['serialNumber']}",
+                headers={
+                    "Authorization": f"ApplePass {original['authenticationToken']}"
+                },
+            )
+            with ZipFile(BytesIO(response.content)) as archive:
+                updated = json.loads(archive.read("pass.json"))
+                field = next(
+                    row
+                    for row in updated["storeCard"]["backFields"]
+                    if row["key"] == "voucher-balance"
+                )
+                assert field["value"].startswith("4 ") and "changeMessage" not in field
+                assert updated["serialNumber"] == original["serialNumber"]
+            browser_card = await member.get(f"{API}/public/customers/wallet-session")
+            assert browser_card.json()["voucher_balance"]["amount"] == "4"
+            voucher = {**pick, "reward_id": created.json()["id"], "voucher_amount": "2"}
+            quoted = (
+                await staff.post(f"{rewards}/redemptions/preview", json=voucher)
+            ).json()
+            assert quoted["points_to_deduct"] == 5
+            redemption = await staff.post(
+                f"{rewards}/redemptions",
+                json={
+                    **voucher,
+                    **{
+                        key: quoted[key]
+                        for key in (
+                            "settings_version",
+                            "reward_revision",
+                            "balance_revision",
+                        )
+                    },
+                    "idempotency_key": str(uuid4()),
+                },
+            )
+            assert redemption.status_code == 201, redemption.text
+            await sync_balance(5)
+            detail = next(
+                item
+                for item in google_provider.objects[object_id]["textModulesData"]
+                if item["id"] == "latest-transaction"
+            )
+            assert "2 " in detail["body"] and "5 points deducted" in detail["body"]
+            assert "Balance: 5 points" in detail["body"]
+            final_pass = await member.get(
+                f"/apple-wallet/v1/passes/{original['passTypeIdentifier']}/{original['serialNumber']}",
+                headers={
+                    "Authorization": f"ApplePass {original['authenticationToken']}"
+                },
+            )
+            with ZipFile(BytesIO(final_pass.content)) as archive:
+                assert "voucher" in archive.read("en.lproj/pass.strings").decode(
+                    "utf-16"
+                )
+            assert len(google_provider.balance_alerts) == 3
+
 
 @pytest.mark.integration
 @pytest.mark.asyncio
@@ -1082,6 +1171,7 @@ async def test_google_wallet_issuance_distinguishes_rejection_provider_access_an
     google_browser, google_provider, make_tenant, monkeypatch
 ):
     from google.auth import jwt as google_jwt
+
     from app.features.wallet import route as wallet_route
 
     merchant, branches = await make_tenant()

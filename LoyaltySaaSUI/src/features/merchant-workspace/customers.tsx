@@ -1,3 +1,4 @@
+import { VoucherValue } from '@/components/shared/voucher-value'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -55,7 +56,15 @@ function Customers() {
     {
       accessorKey: 'full_name',
       header: t('owner.customer'),
-      cell: ({ row }) => <bdi>{row.original.full_name}</bdi>,
+      cell: ({ row }) => (
+        <Link
+          className="text-link underline"
+          to={branch.link(`${directory}/${row.original.id}`)}
+          state={{ listSearch: state.params.toString() }}
+        >
+          <bdi>{row.original.full_name}</bdi>
+        </Link>
+      ),
     },
     {
       accessorKey: 'phone',
@@ -70,10 +79,16 @@ function Customers() {
     {
       accessorKey: 'points_balance',
       header: t(api.programType === 'STAMPS' ? 'owner.totalStampBalance' : 'owner.totalBalance'),
-      cell: ({ row }) =>
-        row.original.points_balance == null
-          ? '—'
-          : formatInteger(row.original.points_balance, api.language),
+      cell: ({ row }) => (
+        <>
+          {row.original.points_balance == null ? (
+            '—'
+          ) : (
+            <bdi>{formatInteger(row.original.points_balance, api.language)}</bdi>
+          )}
+          <VoucherValue value={row.original.voucher_balance} language={api.language} />
+        </>
+      ),
     },
     {
       accessorKey: 'created_at',
@@ -102,11 +117,6 @@ function Customers() {
       ),
     },
   ]
-  const visibleColumns = api.employee
-    ? columns.filter(
-        (column) => !('accessorKey' in column) || column.accessorKey !== 'points_balance',
-      )
-    : columns
   const filtered = state.filtered || Boolean(dates.date_from || branch.branchId)
   return (
     <div className="grid min-w-0 gap-4">
@@ -167,7 +177,7 @@ function Customers() {
         </div>
         <BillingTable
           query={query}
-          columns={visibleColumns}
+          columns={columns}
           state={state}
           label={t('workspace.ownerCustomers')}
           filtered={filtered}
@@ -175,7 +185,11 @@ function Customers() {
       </section>
       {recovery && canRecover && (
         <Suspense fallback={<AsyncContent state="loading" />}>
-          <RecoveryDialog customer={recovery} close={() => setRecovery(undefined)} />
+          <RecoveryDialog
+            key={recovery.id}
+            customer={recovery}
+            close={() => setRecovery(undefined)}
+          />
         </Suspense>
       )}
     </div>

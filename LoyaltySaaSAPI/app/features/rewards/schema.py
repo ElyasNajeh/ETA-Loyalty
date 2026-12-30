@@ -63,9 +63,12 @@ class RewardCreate(StrictInput):
     points_required: RewardPoints
     reward_value: PositiveMoney | None = None
     is_active: StrictBool = True
+    replace_active_reward_id: UUID | None = None
 
     @model_validator(mode="after")
     def validate_value(self) -> Self:
+        if self.replace_active_reward_id is not None and not self.is_active:
+            raise ValueError("Replacement requires activation.")
         validate_optional_pairs(self, ("description",))
         validate_reward_value(self.reward_type, self.reward_value)
         return self
@@ -80,9 +83,12 @@ class RewardPatch(StrictInput):
     points_required: RewardPoints | None = None
     reward_value: PositiveMoney | None = None
     is_active: StrictBool | None = None
+    replace_active_reward_id: UUID | None = None
 
     @model_validator(mode="after")
     def validate_changes(self) -> Self:
+        if self.replace_active_reward_id is not None and self.is_active is not True:
+            raise ValueError("Replacement requires explicit activation.")
         required = self.model_fields_set & {
             "reward_type",
             "points_required",
@@ -95,6 +101,15 @@ class RewardPatch(StrictInput):
                 "Provide changes and keep required reward fields non-null."
             )
         return self
+
+
+class VoucherBalance(BaseModel):
+    amount: str
+    currency: str
+    branch_id: UUID
+    branch_name: str | None = None
+    branch_name_ar: str | None = None
+    branch_name_en: str | None = None
 
 
 class RewardSnapshot(BaseModel):
@@ -111,6 +126,7 @@ class RewardSnapshot(BaseModel):
     points_required: ExactInteger
     reward_value: Decimal | None
     currency: str | None
+    redeemed_value: Decimal | None = None
 
 
 class RewardResponse(RewardSnapshot):

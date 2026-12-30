@@ -339,3 +339,81 @@ test('employee quick service uses the redemption grant and only the assigned bra
   await page.goto('/employee/service?branch=8e8e293e-8aaa-4c5c-b332-f556ebc9e7f7')
   await expect(page.locator('input[name=loyalty_code]')).toHaveCount(0)
 })
+
+test('employee tables show customer balances, linked names and receipt references in details', async ({
+  page,
+}) => {
+  const identity = fixtureIdentity('EMPLOYEE')
+  await workspaceFixture(page, 'EMPLOYEE', 'en', ['customers.view', 'loyalty.transactions.view'])
+  const id = 'b84ad03d-83be-4bd6-9ec1-8141ba7952b7'
+  const ref = 'b284a80f-3da1-4c6e-bf4f-b8b5528414da'
+  const date = '2026-12-28T09:00:00Z'
+  const customer = {
+    id,
+    full_name: 'Voucher Customer',
+    phone: '+12025550134',
+    points_balance: 163,
+    voucher_balance: { amount: '6', currency: 'ILS', branch_id: identity.branch_id },
+    is_active: true,
+    registration_branch_id: identity.branch_id,
+    branch_name: 'Counter',
+    created_at: date,
+  }
+  const paged = (items: unknown[]) => ({
+    items,
+    total: items.length,
+    total_pages: 1,
+    page: 1,
+    page_size: 20,
+  })
+  await page.route(
+    (url) => url.pathname === '/api/v1/my/customers',
+    (route) => route.fulfill({ json: paged([customer]) }),
+  )
+  await page.route(
+    (url) => url.pathname === `/api/v1/my/customers/${id}`,
+    (route) => route.fulfill({ json: customer }),
+  )
+  await page.route(
+    (url) => url.pathname === '/api/v1/my/loyalty/transactions',
+    (route) => {
+      expect(new URL(route.request().url()).searchParams.get('include_customer_names')).toBe('true')
+      return route.fulfill({
+        json: paged([
+          {
+            id: ref,
+            customer_id: id,
+            customer_name: customer.full_name,
+            branch_id: identity.branch_id,
+            created_at: date,
+            points_delta: 163,
+            balance_before: 0,
+            balance_after: 163,
+            transaction_type: 'EARN',
+            program_type: 'POINTS',
+            currency: 'ILS',
+            allocations: [],
+          },
+        ]),
+      })
+    },
+  )
+  await page.goto('/employee/customers?search=Voucher')
+  const name = page.getByRole('link', { name: customer.full_name })
+  await expect(name).toBeVisible()
+  await expect(page.getByText('163', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Available shopping voucher/)).toBeVisible()
+  await expect(page.getByRole('link', { name: 'View customer' })).toHaveAttribute(
+    'href',
+    new RegExp(id),
+  )
+  await name.click()
+  await expect(page.getByRole('heading', { name: customer.full_name })).toBeVisible()
+  await page.getByRole('link', { name: 'Back to customers' }).click()
+  await expect(page).toHaveURL(/search=Voucher/)
+  await page.goto('/employee/transactions')
+  await expect(page.getByRole('cell', { name: customer.full_name })).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'Reference' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Details' }).click()
+  await expect(page.getByRole('dialog')).toContainText(ref)
+})

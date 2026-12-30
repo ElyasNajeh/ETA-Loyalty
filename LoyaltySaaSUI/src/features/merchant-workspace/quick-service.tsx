@@ -1,3 +1,4 @@
+import { VoucherValue } from '@/components/shared/voucher-value'
 import { useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -82,7 +83,29 @@ function Service({ branchId }: { branchId: string }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<ApiError>()
   const lock = useSubmissionLock()
-  const detail = useCustomerDetail(canView && !customer?.loyalty_code ? customer?.id : undefined)
+  const detail = useCustomerDetail(
+    canView && (!redeem || !customer?.loyalty_code) ? customer?.id : undefined,
+    branchId,
+  )
+  const code = customer?.loyalty_code
+  const lookup = useQuery<Customer, ApiError>({
+    queryKey: [...api.key, 'customers', 'service-balance', branchId, customer?.id],
+    enabled: !redeem && !canView && earn && Boolean(code),
+    initialData: customer,
+    queryFn: ({ signal }) =>
+      api.request('/my/loyalty/customer-lookup', {
+        method: 'POST',
+        data: { loyalty_code: code },
+        signal,
+      }),
+  })
+  const points =
+    detail.data?.points_balance ?? lookup.data?.points_balance ?? customer?.points_balance
+  const voucher = detail.data
+    ? detail.data.voucher_balance
+    : lookup.data
+      ? lookup.data.voucher_balance
+      : customer?.voucher_balance
   const heading = useRef<HTMLHeadingElement>(null)
   const { link } = useOwnerBranch()
   function select(next?: Customer) {
@@ -102,6 +125,19 @@ function Service({ branchId }: { branchId: string }) {
               customer.loyalty_code ?? (detail.isSuccess ? detail.data.loyalty_code : undefined)
             }
           />
+          {!redeem && (
+            <>
+              {points != null && (
+                <p>
+                  {t(
+                    api.programType === 'STAMPS' ? 'owner.totalStampBalance' : 'owner.totalBalance',
+                  )}{' '}
+                  <bdi>{formatInteger(points, api.language)}</bdi>
+                </p>
+              )}
+              <VoucherValue value={voucher} language={api.language} />
+            </>
+          )}
           {redeem && <Balance key={customer.id} customer={customer} branchId={branchId} />}
           <ContextActions actions={redeem ? ['earn'] : ['earn', 'redeem']} customer={customer} />
           <div className="flex flex-wrap gap-2">
@@ -208,6 +244,16 @@ function Balance({ customer, branchId }: { customer: Customer; branchId: string 
               )}{' '}
               <bdi>{formatInteger(data.redeemable_balance, api.language)}</bdi>
             </p>
+            <VoucherValue
+              value={
+                data.rewards.items.flatMap((reward) =>
+                  reward.maximum_voucher_amount != null && reward.currency
+                    ? [{ amount: reward.maximum_voucher_amount, currency: reward.currency }]
+                    : [],
+                )[0]
+              }
+              language={api.language}
+            />
             {eligible.length > 0 && (
               <ul>
                 {eligible.map((item) => (

@@ -1,3 +1,4 @@
+import { VoucherValue } from '@/components/shared/voucher-value'
 import { useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -114,6 +115,16 @@ function CustomerDetails({ customerId }: { customerId: string }) {
                             label={t('owner.customerStatus')}
                             value={t(data.is_active ? 'owner.enabled' : 'owner.disabled')}
                           />
+                          {data.points_balance != null && !data.loyalty && (
+                            <Detail
+                              label={t(
+                                api.programType === 'STAMPS'
+                                  ? 'owner.totalStampBalance'
+                                  : 'owner.totalBalance',
+                              )}
+                              value={formatInteger(data.points_balance, api.language)}
+                            />
+                          )}
                           {data.loyalty && (
                             <>
                               <Detail
@@ -131,6 +142,7 @@ function CustomerDetails({ customerId }: { customerId: string }) {
                             </>
                           )}
                         </dl>
+                        <VoucherValue value={data.voucher_balance} language={api.language} />
                         {data.is_active && (
                           <ContextActions actions={['earn', 'redeem']} customer={data} />
                         )}
@@ -202,7 +214,7 @@ function CustomerDetails({ customerId }: { customerId: string }) {
             </WorkspaceTabs>
             {recovery && canRecover && (
               <Suspense fallback={<AsyncContent state="loading" />}>
-                <RecoveryDialog customer={data} close={() => setRecovery(false)} />
+                <RecoveryDialog key={data.id} customer={data} close={() => setRecovery(false)} />
               </Suspense>
             )}
           </>

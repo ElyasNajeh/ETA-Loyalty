@@ -159,7 +159,7 @@ async def test_owner_customer_and_ledger_lists_use_scoped_filters_and_exact_tota
         and row["points_balance"] == second["points_delta"]
     )
     by_employee = await shop.employee.get(CUSTOMERS)
-    assert by_employee.json()["items"][0]["points_balance"] is None
+    assert by_employee.json()["items"][0]["points_balance"] == 3
     assert (
         await shop.employee.get(CUSTOMERS, params={"sort_by": "points_balance"})
     ).status_code == 403

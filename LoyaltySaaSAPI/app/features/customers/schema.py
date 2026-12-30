@@ -17,6 +17,7 @@ from app.features.customers.phone import normalize_phone
 from app.features.loyalty.model import ProgramType
 from app.features.loyalty.schema import CustomerLoyaltyDetails
 from app.features.merchants.schema import WorkspaceDisplayName
+from app.features.rewards.schema import VoucherBalance
 from app.features.wallet.schema import StampStyle
 from app.shared.fields import ExactInteger, Name, StrictBool, StrictInput
 from app.shared.pagination import CalendarFilters, ListFilters
@@ -94,6 +95,7 @@ class CustomerResponse(StrictInput):
 
 
 class CustomerListRow(CustomerResponse):
+    voucher_balance: VoucherBalance | None = None
     points_balance: ExactInteger | None
     branch_name: str
     branch_name_ar: str | None
@@ -101,6 +103,8 @@ class CustomerListRow(CustomerResponse):
 
 
 class CustomerDetail(CustomerResponse):
+    points_balance: ExactInteger | None = None
+    voucher_balance: VoucherBalance | None = None
     loyalty: CustomerLoyaltyDetails | None = None
     loyalty_code: str | None = None
     branch_names: dict[UUID, WorkspaceDisplayName] | None = None
@@ -148,6 +152,7 @@ class CustomerCardAppearance(StrictInput):
 
 
 class CustomerWalletSession(StrictInput):
+    voucher_balance: VoucherBalance | None = None
     program_type: ProgramType = ProgramType.POINTS
     merchant_slug: str
     merchant_name: str
@@ -179,6 +184,7 @@ class RecoveryIssue(StrictInput):
 
 class RecoveryLink(StrictInput):
     recovery_url: str
+    qr_code_data_uri: str
     expires_at: datetime
 
 

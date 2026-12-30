@@ -45,10 +45,21 @@ class RedemptionLookup(StrictInput):
         return self
 
 
+WholeVoucherAmount = Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{0,32}$")]
+
+
 class RedemptionPreviewInput(StrictInput):
     customer_id: UUID
     branch_id: UUID | None = None
     reward_id: UUID | None = None
+    voucher_amount: WholeVoucherAmount | None = None
+
+    @model_validator(mode="after")
+    def validate_voucher(self) -> Self:
+        if self.voucher_amount is not None and self.reward_id is None:
+            raise ValueError("Select a reward before requesting a voucher quote.")
+        return self
+
     page: Page = 1
     page_size: PageSize = 20
 
@@ -56,6 +67,9 @@ class RedemptionPreviewInput(StrictInput):
 class ConfirmRedemption(StrictInput):
     customer_id: UUID
     reward_id: UUID
+    voucher_amount: WholeVoucherAmount | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     branch_id: UUID | None = None
     settings_version: Annotated[int, Field(strict=True, gt=0, le=MAX_RULE_POINTS)]
     reward_revision: AwareDatetime
@@ -72,6 +86,7 @@ class ConfirmRedemption(StrictInput):
 
 class RewardEligibility(RewardResponse):
     eligible: bool
+    maximum_voucher_amount: str | None = None
 
 
 class RedemptionPreview(BaseModel):
@@ -82,6 +97,9 @@ class RedemptionPreview(BaseModel):
     redeemable_balance: ExactInteger
     rewards: PaginatedResponse[RewardEligibility]
     selected_reward: RewardEligibility | None
+    voucher_amount: str | None = None
+    points_to_deduct: ExactInteger | None = None
+    remaining_voucher_amount: str | None = None
     expected_remaining_balance: ExactInteger | None
     settings_version: int
     reward_revision: AwareDatetime | None

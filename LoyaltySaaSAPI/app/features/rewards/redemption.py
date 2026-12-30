@@ -1,3 +1,4 @@
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import select, text
@@ -5,7 +6,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
-
 from app.core.security import scoped_digest
 from app.features.auth.dependency import UserSession
 from app.features.authorization.registry import REWARDS_REDEEM
@@ -33,6 +33,7 @@ from app.features.rewards.redemption_schema import (
     RewardEligibility,
 )
 from app.features.rewards.schema import RewardFilters, RewardResponse, RewardSnapshot
+from app.features.rewards.value import maximum_value, point_cost
 from app.shared.pagination import PaginatedResponse, paginate
 
 
@@ -69,7 +70,9 @@ async def find_customer(
     )
 
 
-def _balance_revision(customer: Customer, balances: dict[UUID, int]) -> str:
+def _balance_revision(
+    customer: Customer, balances: dict[UUID, int], amount: str | None = None
+) -> str:
     # Bind the preview to the source balances without disclosing those balances to other branches.
     branches = ",".join(
         f"{branch}:{points}" for branch, points in sorted(balances.items()) if points
@@ -77,7 +80,37 @@ def _balance_revision(customer: Customer, balances: dict[UUID, int]) -> str:
     payload = (
         f"{customer.merchant_id}:{customer.id}:{customer.points_balance}:{branches}"
     )
+    if amount is not None:
+        payload += f":voucher:{amount}"
     return scoped_digest("loyalty/redemption-balance/v1", payload.encode()).hex()
+
+
+def _eligibility(reward, available: int) -> RewardEligibility:
+    maximum = maximum_value(reward, available)
+    return RewardEligibility(
+        **RewardResponse.model_validate(reward).model_dump(),
+        eligible=maximum >= 1
+        if maximum is not None
+        else reward.points_required <= available,
+        maximum_voucher_amount=str(maximum) if maximum is not None else None,
+    )
+
+
+def _quote_cost(reward, amount: str | None, available: int) -> int:
+    maximum = maximum_value(reward, available)
+    if maximum is None and amount is None:
+        return reward.points_required
+    if maximum is None or amount is None:
+        raise APIError(
+            422,
+            "VOUCHER_AMOUNT_REQUIRED",
+            "Choose a whole amount for a points voucher.",
+        )
+    if int(amount) > maximum:
+        raise APIError(
+            409, "INSUFFICIENT_POINTS", "Insufficient points available at this branch."
+        )
+    return point_cost(reward, int(amount))
 
 
 async def preview(
@@ -97,6 +130,8 @@ async def preview(
             settings.allow_cross_branch_redemption,
         )
         selected = None
+        points = None
+        remaining_value = None
         if data.reward_id is not None:
             reward = await service.scoped_reward(
                 db,
@@ -105,10 +140,16 @@ async def preview(
                 active_only=True,
                 program_type=settings.program_type,
             )
-            selected = RewardEligibility(
-                **RewardResponse.model_validate(reward).model_dump(),
-                eligible=reward.points_required <= available,
-            )
+            selected = _eligibility(reward, available)
+            if (
+                data.voucher_amount is not None
+                or selected.maximum_voucher_amount is None
+            ):
+                points = _quote_cost(reward, data.voucher_amount, available)
+                if points > available:
+                    points = None
+                elif data.voucher_amount is not None:
+                    remaining_value = str(maximum_value(reward, available - points))
         page = await service.list_rewards(
             db,
             scope.merchant_id,
@@ -126,21 +167,18 @@ async def preview(
             redeemable_balance=available,
             rewards=PaginatedResponse(
                 **page.model_dump(exclude={"items"}),
-                items=[
-                    RewardEligibility(
-                        **item.model_dump(), eligible=item.points_required <= available
-                    )
-                    for item in page.items
-                ],
+                items=[_eligibility(item, available) for item in page.items],
             ),
             selected_reward=selected,
             settings_version=settings.version,
             reward_revision=selected.updated_at if selected is not None else None,
-            expected_remaining_balance=customer.points_balance
-            - selected.points_required
-            if selected and selected.eligible
+            voucher_amount=data.voucher_amount,
+            points_to_deduct=points,
+            remaining_voucher_amount=remaining_value,
+            expected_remaining_balance=customer.points_balance - points
+            if points is not None
             else None,
-            balance_revision=_balance_revision(customer, balances),
+            balance_revision=_balance_revision(customer, balances, data.voucher_amount),
             allow_cross_branch_redemption=settings.allow_cross_branch_redemption,
         )
 
@@ -201,19 +239,22 @@ async def confirm(
                     "Reward or loyalty settings changed. Request a new preview.",
                 )
             balances = await branch_balances(db, scope.merchant_id, customer.id)
-            if data.balance_revision != _balance_revision(customer, balances):
+            if data.balance_revision != _balance_revision(
+                customer, balances, data.voucher_amount
+            ):
                 raise APIError(
                     409,
                     "STALE_PREVIEW",
                     "Loyalty balance changed. Request a new preview.",
                 )
-            points = reward.points_required
-            if points > redeemable_balance(
+            available = redeemable_balance(
                 customer.points_balance,
                 balances,
                 branch_id,
                 settings.allow_cross_branch_redemption,
-            ):
+            )
+            points = _quote_cost(reward, data.voucher_amount, available)
+            if points > available:
                 raise APIError(
                     409,
                     "INSUFFICIENT_POINTS",
@@ -240,8 +281,18 @@ async def confirm(
                         settings
                     ).model_dump(mode="json"),
                     reward_id=reward.id,
-                    reward_snapshot=RewardSnapshot.model_validate(reward).model_dump(
-                        mode="json"
+                    reward_snapshot=RewardSnapshot.model_validate(reward)
+                    .model_copy(
+                        update={"redeemed_value": Decimal(data.voucher_amount)}
+                        if data.voucher_amount
+                        else {}
+                    )
+                    .model_dump(
+                        mode="json",
+                        exclude_none=False,
+                        exclude={"redeemed_value"}
+                        if data.voucher_amount is None
+                        else None,
                     ),
                     idempotency_key=data.idempotency_key,
                     request_hash=fingerprint,

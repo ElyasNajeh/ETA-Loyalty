@@ -71,13 +71,16 @@ export function useOwnerBranch() {
   }
 }
 
-export function useCustomerDetail(customerId?: string) {
+export function useCustomerDetail(customerId?: string, redemptionBranch?: string) {
   const api = useOwnerApi()
   return useQuery<Schema['CustomerDetail'], ApiError>({
-    queryKey: [...api.key, 'customers', 'detail', customerId],
+    queryKey: [...api.key, 'customers', 'detail', customerId, redemptionBranch],
     enabled: Boolean(customerId),
     queryFn: ({ signal }) =>
-      api.request(`/my/customers/${customerId}`, { signal, params: { include_history: false } }),
+      api.request(`/my/customers/${customerId}`, {
+        signal,
+        params: { include_history: false, redemption_branch_id: redemptionBranch },
+      }),
   })
 }
 

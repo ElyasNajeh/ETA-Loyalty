@@ -152,6 +152,7 @@ class PassContent:
     stamp_image: bytes | None = field(default=None, repr=False)
     earning_rules_ar: str | None = None
     activity: Activity | None = None
+    voucher: dict[str, str] | None = None
 
 
 def earning_rules(program: LoyaltySettings) -> str:
@@ -350,6 +351,18 @@ def _metadata(
                     "value": offer["link"],
                 }
             )
+    if content.active and content.voucher:
+        fields["backFields"].append(
+            {
+                "key": "voucher-balance",
+                "label": localized(
+                    "voucher_balance",
+                    "Available shopping voucher",
+                    "قسيمة شرائية متاحة",
+                ),
+                "value": f"{content.voucher['amount']} {content.voucher['currency']}",
+            }
+        )
     relevance = dict(content.relevance) if content.active else {}
     if "locations" in relevance:
         fallback = f"{merchant} is nearby."

@@ -10,7 +10,7 @@ from app.features.authorization.registry import PERMISSIONS, ROLE_IDS
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 REVISION = "0002_administrative_identity"
-HEAD = "0026_branch_approaches"
+HEAD = "0027_one_active_reward"
 
 
 async def test_fresh_upgrade_metadata_and_empty_downgrade(database, run_migration):

@@ -11,6 +11,7 @@ from app.core.logging import log_event
 from app.db.database import SessionLocal
 from app.features.branches.model import Branch
 from app.features.merchants.model import Merchant
+from app.features.rewards.value import has_active_voucher
 from app.features.subscriptions.model import Subscription
 
 
@@ -38,11 +39,17 @@ def _wallet_work(merchant_id, *, status_changed: bool):
         )
         .scalar_subquery()
     )
+    voucher = has_active_voucher(merchant_id)
     apple = func.wallet_queue_updates(merchant_id, None, True)
     return (
         apple if status_changed else case((has_locations, apple)),
         case(
-            (has_locations, func.wallet_queue_google(merchant_id, None, True, overflow))
+            (
+                has_locations | voucher,
+                func.wallet_queue_google(
+                    merchant_id, None, has_locations, overflow | voucher
+                ),
+            ),
         ),
     )
 

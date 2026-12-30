@@ -1,3 +1,4 @@
+import { VoucherConversion } from '@/components/shared/voucher-value'
 import { Gift } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,6 +9,7 @@ export function RewardCard({
   name,
   description,
   points,
+  voucher,
   unit,
   image,
   status,
@@ -17,6 +19,7 @@ export function RewardCard({
   name: string
   description?: string | null
   points?: string | number
+  voucher?: { value?: string | null; currency?: string | null }
   unit?: 'POINTS' | 'STAMPS'
   image?: string
   status: ReactNode
@@ -54,9 +57,18 @@ export function RewardCard({
       )}
       {points !== undefined && (
         <p className="text-sm font-semibold">
-          {t(unit === 'STAMPS' ? 'monitor.stampsRequired' : 'monitor.pointsRequired', {
-            points: formatInteger(points, language),
-          })}
+          {voucher?.value && voucher.currency ? (
+            <VoucherConversion
+              points={points}
+              value={voucher.value}
+              currency={voucher.currency}
+              language={language}
+            />
+          ) : (
+            t(unit === 'STAMPS' ? 'monitor.stampsRequired' : 'monitor.pointsRequired', {
+              points: formatInteger(points, language),
+            })
+          )}
         </p>
       )}
       {actions}

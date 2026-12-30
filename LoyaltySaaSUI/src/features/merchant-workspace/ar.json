@@ -525,5 +525,16 @@
     "loyalty": "نشاط الولاء",
     "transactions": "المشتريات والمعاملات",
     "coverage": "الفروع والاشتراكات"
-  }
+  },
+  "recoveryQr": "امسح رمز الاستجابة السريعة لفتح رابط الاسترداد لمرة واحدة.",
+  "replaceReward": "استبدال المكافأة النشطة",
+  "replaceRewardHelp": "سيتم تعطيل {{name}} وتفعيل المكافأة المحددة. تبقى عمليات الاستبدال السابقة في السجل.",
+  "activeRewardConflict": "هناك مكافأة نشطة أخرى. راجعها قبل الاستبدال.",
+  "voucherAmount": "قيمة القسيمة",
+  "voucherAmountCurrency": "قيمة القسيمة ({{currency}})",
+  "voucherInvalidAmount": "أدخل مبلغًا صحيحًا من 1 حتى قيمة القسيمة المتاحة.",
+  "voucherTooSmall": "الرصيد المتاح أقل من وحدة نقدية كاملة.",
+  "voucherMax": "الحد الأقصى",
+  "voucherPointsCost": "النقاط المخصومة: {{points}}",
+  "voucherRemaining": "قيمة القسيمة المتبقية"
 }

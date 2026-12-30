@@ -12,8 +12,8 @@ from app.features.loyalty.balances import show_allocations, transaction_allocati
 from app.features.loyalty.model import (
     LoyaltySettings,
     LoyaltyTransaction,
-    ProgramType,
     LoyaltyTransactionAllocation,
+    ProgramType,
     TransactionType,
 )
 from app.features.loyalty.schema import (
@@ -22,8 +22,8 @@ from app.features.loyalty.schema import (
     RecordedPurchases,
     TransactionFilters,
     TransactionResponse,
-    TransactionSummary,
     TransactionsPage,
+    TransactionSummary,
 )
 from app.features.users.model import User
 from app.shared.pagination import paginate
@@ -167,6 +167,21 @@ async def list_transactions(
             show_allocations(item, grouped[item.id], branch_id)
         if filters.include_labels:
             await add_labels(db, merchant_id, page.items)
+        elif filters.include_customer_names:
+            names = dict(
+                (
+                    await db.execute(
+                        select(Customer.id, Customer.full_name).where(
+                            Customer.merchant_id == merchant_id,
+                            Customer.id.in_({item.customer_id for item in page.items}),
+                        )
+                    )
+                )
+                .tuples()
+                .all()
+            )
+            for item in page.items:
+                item.customer_name = names.get(item.customer_id)
     return TransactionsPage(**page.model_dump(), summary=summary)
 
 

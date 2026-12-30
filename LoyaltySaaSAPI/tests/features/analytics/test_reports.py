@@ -194,6 +194,7 @@ async def test_reports_use_effective_transactions_execution_branch_and_attributi
                 json={
                     "name_ar": "اسم تجريبي",
                     "name_en": "Sample",
+                    "replace_active_reward_id": reward["id"],
                     "points_required": 2,
                     "reward_type": "FREE_ITEM",
                 },

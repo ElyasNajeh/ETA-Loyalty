@@ -608,3 +608,34 @@ Revision `0016_customer_enrollment` adds nullable historical birth dates and a t
 Revision `0014_branch_subscriptions` copies the exact dates from each period into its existing branch allocations. It preserves historical receipts and payments. Revision `0015_subscription_batches` links new independent payment rows to an immutable batch identifier. Financial totals aggregate those existing payment rows once. Historical shared payments appear at merchant level and belong to a branch only when the allocation can be determined from recorded data.
 
 Inventory multi-branch periods and review suspicious dates against the contemporaneous quotes, receipts and payment ledger. Reconcile ambiguous records through separately authorized, audited corrections. The migration preserves their recorded dates and amounts. A downgrade can refuse coverage that exceeds the legacy merchant-wide overlap constraint.
+
+
+## Flexible voucher release preflight
+
+Before deploying revision `0027_one_active_reward`, check whether the production database already contains multiple active rewards for the same merchant. This query returns only the number of affected merchants and the largest conflict. It reads no customer data.
+
+```bash
+docker exec -i loyaltysaas-prod-api-1 python - <<'PY'
+import asyncio
+from sqlalchemy import text
+from app.db.database import SessionLocal
+
+async def check():
+    async with SessionLocal.begin() as db:
+        await db.execute(text("SET TRANSACTION READ ONLY"))
+        count, largest = (await db.execute(text(
+            "SELECT count(*), coalesce(max(active_count), 0) FROM "
+            "(SELECT count(*) AS active_count FROM rewards WHERE is_active "
+            "GROUP BY merchant_id HAVING count(*) > 1) conflicts"
+        ))).one()
+        print("merchants_with_conflicts", count, "largest_conflict", largest)
+
+asyncio.run(check())
+PY
+```
+
+If the count is positive, pause this release. Ask each affected owner which reward should remain active. With explicit authorization, deactivate the other offers through the current reward editor. Keep their identifiers and transaction history. Repeat the check before applying the migration. The migration aborts if any conflict remains. It queues refreshes for existing active points vouchers when the constraint is installed.
+
+Point balances remain integers. Voucher value is rounded down to a whole currency unit. The points charged for a chosen whole amount are rounded up. The receipt's reward snapshot stores the chosen value, currency and original rate. Program changes can leave a reward in the activation slot even when its program is inactive. The owner can replace it explicitly when activating a reward for the new program.
+
+After authorized deployment, check the same customer and branch in Quick Customer Service, the browser card and both installed Wallet cards. Confirm a partial voucher, check the actual amount and remaining points, and verify the two providers update the existing card. Repeat with an active reward rate change and check that it refreshes the displayed voucher value without issuing a balance alert.

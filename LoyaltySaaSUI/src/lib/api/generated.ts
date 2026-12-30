@@ -2230,6 +2230,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/my/rewards/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Active Reward
+         * @description Identify the reward that occupies the merchant's activation slot.
+         */
+        get: operations["active_reward_api_v1_my_rewards_active_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/my/rewards/customer-lookup": {
         parameters: {
             query?: never;
@@ -4309,6 +4329,8 @@ export interface components {
             reward_revision: string;
             /** Settings Version */
             settings_version: number;
+            /** Voucher Amount */
+            voucher_amount?: string | null;
         };
         /** ConfirmUpgrade */
         ConfirmUpgrade: {
@@ -4432,6 +4454,8 @@ export interface components {
             merchant_id: string;
             /** Phone */
             phone: string;
+            /** Points Balance */
+            points_balance?: number | string | null;
             /**
              * Registration Branch Id
              * Format: uuid
@@ -4442,6 +4466,7 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            voucher_balance?: components["schemas"]["VoucherBalance"] | null;
         };
         /** CustomerIdentity */
         CustomerIdentity: {
@@ -4454,6 +4479,9 @@ export interface components {
             id: string;
             /** Loyalty Code */
             loyalty_code?: string | null;
+            /** Points Balance */
+            points_balance?: number | string | null;
+            voucher_balance?: components["schemas"]["VoucherBalance"] | null;
         };
         /** CustomerListRow */
         CustomerListRow: {
@@ -4496,6 +4524,7 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            voucher_balance?: components["schemas"]["VoucherBalance"] | null;
         };
         /** CustomerLookup */
         CustomerLookup: {
@@ -4591,6 +4620,8 @@ export interface components {
             id: string;
             /** Image Url */
             image_url: string | null;
+            /** Maximum Voucher Amount */
+            maximum_voucher_amount?: string | null;
             /** Name */
             name: string;
             /** Name Ar */
@@ -4673,6 +4704,7 @@ export interface components {
             promotional_consent: boolean;
             /** Qr Code Data Uri */
             qr_code_data_uri: string;
+            voucher_balance?: components["schemas"]["VoucherBalance"] | null;
         };
         /** CustomersReport */
         CustomersReport: {
@@ -7422,6 +7454,8 @@ export interface components {
              * Format: date-time
              */
             expires_at: string;
+            /** Qr Code Data Uri */
+            qr_code_data_uri: string;
             /** Recovery Url */
             recovery_url: string;
         };
@@ -7460,16 +7494,22 @@ export interface components {
             expected_remaining_balance: number | string | null;
             /** Points Balance */
             points_balance: number | string;
+            /** Points To Deduct */
+            points_to_deduct?: number | string | null;
             /** @default POINTS */
             program_type: components["schemas"]["ProgramType"];
             /** Redeemable Balance */
             redeemable_balance: number | string;
+            /** Remaining Voucher Amount */
+            remaining_voucher_amount?: string | null;
             /** Reward Revision */
             reward_revision: string | null;
             rewards: components["schemas"]["PaginatedResponse_RewardEligibility_"];
             selected_reward: components["schemas"]["RewardEligibility"] | null;
             /** Settings Version */
             settings_version: number;
+            /** Voucher Amount */
+            voucher_amount?: string | null;
         };
         /** RedemptionPreviewInput */
         RedemptionPreviewInput: {
@@ -7492,6 +7532,8 @@ export interface components {
             page_size: number;
             /** Reward Id */
             reward_id?: string | null;
+            /** Voucher Amount */
+            voucher_amount?: string | null;
         };
         /** RegistrationLink */
         RegistrationLink: {
@@ -7614,6 +7656,8 @@ export interface components {
             name_en: string;
             /** Points Required */
             points_required: number | string;
+            /** Replace Active Reward Id */
+            replace_active_reward_id?: string | null;
             reward_type: components["schemas"]["RewardType"];
             /** Reward Value */
             reward_value?: number | string | null;
@@ -7644,6 +7688,8 @@ export interface components {
             image_path: string | null;
             /** Is Active */
             is_active: boolean;
+            /** Maximum Voucher Amount */
+            maximum_voucher_amount?: string | null;
             /**
              * Merchant Id
              * Format: uuid
@@ -7659,6 +7705,8 @@ export interface components {
             points_required: number | string;
             /** @default POINTS */
             program_type: components["schemas"]["ProgramType"];
+            /** Redeemed Value */
+            redeemed_value?: string | null;
             reward_type: components["schemas"]["RewardType"];
             /** Reward Value */
             reward_value: string | null;
@@ -7682,6 +7730,8 @@ export interface components {
             name_en?: string | null;
             /** Points Required */
             points_required?: number | string | null;
+            /** Replace Active Reward Id */
+            replace_active_reward_id?: string | null;
             reward_type?: components["schemas"]["RewardType"] | null;
             /** Reward Value */
             reward_value?: number | string | null;
@@ -7741,6 +7791,8 @@ export interface components {
             points_required: number | string;
             /** @default POINTS */
             program_type: components["schemas"]["ProgramType"];
+            /** Redeemed Value */
+            redeemed_value?: string | null;
             reward_type: components["schemas"]["RewardType"];
             /** Reward Value */
             reward_value: string | null;
@@ -7770,6 +7822,8 @@ export interface components {
             points_required: number | string;
             /** @default POINTS */
             program_type: components["schemas"]["ProgramType"];
+            /** Redeemed Value */
+            redeemed_value?: string | null;
             reward_type: components["schemas"]["RewardType"];
             /** Reward Value */
             reward_value: string | null;
@@ -8402,6 +8456,24 @@ export interface components {
              * Format: email
              */
             email: string;
+        };
+        /** VoucherBalance */
+        VoucherBalance: {
+            /** Amount */
+            amount: string;
+            /**
+             * Branch Id
+             * Format: uuid
+             */
+            branch_id: string;
+            /** Branch Name */
+            branch_name?: string | null;
+            /** Branch Name Ar */
+            branch_name_ar?: string | null;
+            /** Branch Name En */
+            branch_name_en?: string | null;
+            /** Currency */
+            currency: string;
         };
         /** WalletCapabilities */
         WalletCapabilities: {
@@ -12624,6 +12696,7 @@ export interface operations {
                 customer_search?: string | null;
                 actor_search?: string | null;
                 search?: string | null;
+                include_customer_names?: boolean;
                 include_labels?: boolean;
                 include_summary?: boolean;
                 transaction_type?: components["schemas"]["TransactionType"] | null;
@@ -16501,6 +16574,7 @@ export interface operations {
                 customer_search?: string | null;
                 actor_search?: string | null;
                 search?: string | null;
+                include_customer_names?: boolean;
                 include_labels?: boolean;
                 include_summary?: boolean;
                 transaction_type?: components["schemas"]["TransactionType"] | null;
@@ -18507,6 +18581,53 @@ export interface operations {
             };
             /** @description Validation Error */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    active_reward_api_v1_my_rewards_active_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewardResponse"] | null;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

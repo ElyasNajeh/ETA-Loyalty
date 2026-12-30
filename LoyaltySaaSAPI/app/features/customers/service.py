@@ -17,7 +17,6 @@ from app.features.authorization.staff import StaffScope, lock_staff_scope
 from app.features.branches.model import Branch
 from app.features.branches.service import branch_for_merchant
 from app.features.customers.model import Customer, CustomerRecoveryToken
-from app.features.subscriptions.access import require_coverage
 from app.features.customers.phone import normalize_phone
 from app.features.customers.schema import (
     CustomerCount,
@@ -25,9 +24,10 @@ from app.features.customers.schema import (
     CustomerFilters,
     CustomerListRow,
     CustomerPatch,
+    CustomerRegistration,
     CustomerResponse,
+    ManualRegistration,
 )
-from app.features.customers.schema import CustomerRegistration, ManualRegistration
 from app.features.loyalty import history
 from app.features.loyalty.balances import branch_balances, redeemable_balance
 from app.features.loyalty.model import LoyaltySettings, TransactionType
@@ -38,6 +38,8 @@ from app.features.loyalty.schema import (
 )
 from app.features.merchants.model import Merchant
 from app.features.merchants.schema import WorkspaceDisplayName
+from app.features.rewards.value import customer_voucher
+from app.features.subscriptions.access import require_coverage
 from app.shared import crud
 from app.shared.pagination import PaginatedResponse, paginate
 
@@ -115,9 +117,13 @@ async def list_customers(
     filters: CustomerFilters,
     *,
     include_balance: bool = True,
+    balance_branch_id: UUID | None = None,
+    allow_balance_sort: bool = True,
 ) -> PaginatedResponse[CustomerListRow]:
     customer = Customer.__table__.c
-    if filters.sort_by == "points_balance" and not include_balance:
+    if filters.sort_by == "points_balance" and (
+        not include_balance or not allow_balance_sort
+    ):
         raise HTTPException(403, "Insufficient authorization.")
     sort = customer[filters.sort_by]
     ordering = sort.desc() if filters.sort_direction == "desc" else sort.asc()
@@ -131,6 +137,11 @@ async def list_customers(
             (customer.points_balance if include_balance else literal(None)).label(
                 "points_balance"
             ),
+            (
+                customer_voucher(balance_branch_id or filters.registration_branch_id)
+                if include_balance
+                else literal(None)
+            ).label("voucher_balance"),
             customer.is_active,
             customer.created_at,
             customer.updated_at,
@@ -331,6 +342,7 @@ async def customer_detail(
     redemption_page: int = 1,
     redemption_page_size: int = 20,
     include_history: bool = True,
+    include_balance: bool = False,
 ) -> CustomerDetail:
     async with db.begin():
         if include_loyalty:
@@ -345,6 +357,34 @@ async def customer_detail(
             if include_loyalty
             else {}
         )
+        if include_balance:
+            if branch_id is not None and redemption_branch_id not in (None, branch_id):
+                raise HTTPException(
+                    403, "Use your assigned branch for redemption balances."
+                )
+            from app.features.rewards.schema import VoucherBalance
+
+            amount = await db.scalar(
+                select(
+                    customer_voucher(
+                        branch_id or redemption_branch_id,
+                        branch_points=balances.get(
+                            branch_id
+                            or redemption_branch_id
+                            or customer.registration_branch_id,
+                            0,
+                        )
+                        if include_loyalty
+                        else None,
+                    )
+                )
+                .select_from(Customer)
+                .where(Customer.id == customer_id, Customer.merchant_id == merchant_id)
+            )
+            result.points_balance = customer.points_balance
+            result.voucher_balance = (
+                VoucherBalance.model_validate(amount) if amount else None
+            )
         if not include_history:
             names = (
                 await db.execute(

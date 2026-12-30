@@ -2,12 +2,12 @@ import logging
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.features.audit.service import record
 from app.core.logging import log_event
 from app.core.security import TokenClaims
+from app.features.audit.service import record
 from app.features.auth.dependency import UserSession
 from app.features.auth.sessions import revoke_scope_sessions
 from app.features.authorization.registry import RoleName
@@ -22,8 +22,8 @@ from app.features.branches.schema import (
     BranchUpdate,
     validate_locations,
 )
-from app.features.subscriptions.access import require_coverage
-from app.features.subscriptions.access import SubscriptionRule
+from app.features.rewards.value import has_active_voucher
+from app.features.subscriptions.access import SubscriptionRule, require_coverage
 from app.shared import crud
 from app.shared.bilingual import bilingual_values, translated_search, translated_sort
 from app.shared.pagination import PaginatedResponse, paginate
@@ -262,10 +262,18 @@ async def set_branch_status(
         await lock_role_session(db, admin, RoleName.SUPER_ADMIN)
         await lock_merchant(db, merchant_id, exclusive=True, active_only=False)
         branch = await branch_for_merchant(db, merchant_id, branch_id, lock=True)
-        proximity_changed = branch.is_active != active and branch.proximity_enabled
+        status_changed = branch.is_active != active
+        proximity_changed = status_changed and branch.proximity_enabled
         await crud.update(
             db, branch, {"is_active": active}, allowed_fields={"is_active"}
         )
+        if status_changed and await db.scalar(select(has_active_voucher(merchant_id))):
+            await db.execute(
+                select(
+                    func.wallet_queue_updates(merchant_id, None, True),
+                    func.wallet_queue_google(merchant_id, None, False, True),
+                )
+            )
         if proximity_changed:
             record(
                 db,

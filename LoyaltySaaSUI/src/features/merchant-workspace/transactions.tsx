@@ -79,6 +79,7 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
     customer_search: customerId || api.employee ? undefined : customer || undefined,
     actor_search: api.employee ? undefined : actor || undefined,
     include_labels: !api.employee,
+    include_customer_names: api.employee || undefined,
     include_summary: !customerId,
   }
   const query = useQuery<Schema['TransactionsPage'], ApiError>({
@@ -90,24 +91,31 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
   const [selected, setSelected] = useState<Transaction>()
   const count = (value: number | string) => formatInteger(value, api.language)
   const columns: DataColumn<Transaction>[] = [
-    {
-      accessorKey: 'id',
-      header: t('owner.reference'),
-      cell: ({ row }) => <bdi title={row.original.id}>{row.original.id.slice(0, 8)}</bdi>,
-    },
-    ...(!customerId && !api.employee
+    ...(!api.employee
+      ? [
+          {
+            accessorKey: 'id',
+            header: t('owner.reference'),
+            cell: ({ row }) => <bdi title={row.original.id}>{row.original.id.slice(0, 8)}</bdi>,
+          } satisfies DataColumn<Transaction>,
+        ]
+      : []),
+    ...(!customerId
       ? [
           {
             accessorKey: 'customer_name',
             header: t('owner.customer'),
-            cell: ({ row }) => (
-              <Link
-                className="text-link underline"
-                to={branch.link(`/merchant/customers/${row.original.customer_id}`)}
-              >
-                <bdi>{row.original.customer_name}</bdi>
-              </Link>
-            ),
+            cell: ({ row }) =>
+              api.employee ? (
+                <bdi>{row.original.customer_name ?? '—'}</bdi>
+              ) : (
+                <Link
+                  className="text-link underline"
+                  to={branch.link(`/merchant/customers/${row.original.customer_id}`)}
+                >
+                  <bdi>{row.original.customer_name}</bdi>
+                </Link>
+              ),
           } satisfies DataColumn<Transaction>,
         ]
       : []),
@@ -380,6 +388,15 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
                 <dt>{t('owner.reward')}</dt>
                 <dd>
                   <bdi>{selected.reward_snapshot.name}</bdi>
+                  {selected.reward_snapshot.redeemed_value && (
+                    <bdi className="block">
+                      {formatCurrency(
+                        selected.reward_snapshot.redeemed_value,
+                        selected.currency,
+                        api.language,
+                      )}
+                    </bdi>
+                  )}
                 </dd>
               </div>
             )}

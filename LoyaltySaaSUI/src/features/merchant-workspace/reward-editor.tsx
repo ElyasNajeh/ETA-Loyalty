@@ -1,3 +1,4 @@
+import { ConfirmDialog } from '@/components/ui/alert-dialog'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useState } from 'react'
 import { useWatch } from 'react-hook-form'
@@ -20,7 +21,7 @@ import { mapFieldErrors, useSubmissionLock, useValidatedForm } from '@/lib/forms
 import { hasCoverage, useOwnerApi, useOwnerEntitlement, type Schema } from './api'
 import { amountUnits, validPurchaseAmount } from './loyalty-input'
 import { RewardCard } from './reward-catalog'
-import { rewardImage, rewardTypes } from './reward-model'
+import { rewardImage, rewardName, rewardTypes } from './reward-model'
 
 type Reward = Schema['RewardResponse']
 const positivePoints = (value: string) =>
@@ -143,6 +144,7 @@ function Editor({ existing, readOnly }: { existing?: Reward; readOnly: boolean }
   const form = useValidatedForm(rewardSchema(existing), toDraft(existing))
   const value = useWatch({ control: form.control })
   const { errors, dirtyFields, isDirty, isSubmitting } = form.formState
+  const [replacement, setReplacement] = useState<{ draft: Draft; previous: Reward }>()
   const [persisted, setPersisted] = useState(existing)
   const [file, setFile] = useState<File | null>(null)
   const [remove, setRemove] = useState(false)
@@ -157,7 +159,7 @@ function Editor({ existing, readOnly }: { existing?: Reward; readOnly: boolean }
   const lock = useSubmissionLock()
   const changed = isDirty || Boolean(file) || remove || (!persisted && !readOnly)
 
-  async function save(draft: Draft) {
+  async function save(draft: Draft, previousId?: string) {
     if (readOnly || creationUncertain) return
     await lock(async () => {
       setError(undefined)
@@ -186,13 +188,14 @@ function Editor({ existing, readOnly }: { existing?: Reward; readOnly: boolean }
           }
           reward = await api.request<Reward>(reward ? `/my/rewards/${reward.id}` : '/my/rewards', {
             method: reward ? 'PATCH' : 'POST',
-            data: reward ? patch : data,
+            data: { ...(reward ? patch : data), replace_active_reward_id: previousId },
           })
           setPersisted(reward)
           form.reset(toDraft(reward))
           void cache.invalidateQueries({ queryKey: [...api.key, 'rewards'] })
           void cache.invalidateQueries({ queryKey: [...api.key, 'analytics'] })
           void cache.invalidateQueries({ queryKey: [...api.key, 'reward-preview'] })
+          void cache.invalidateQueries({ queryKey: [...api.key, 'customers'] })
         }
         if (file) {
           const data = new FormData()
@@ -210,6 +213,19 @@ function Editor({ existing, readOnly }: { existing?: Reward; readOnly: boolean }
         if (issue.kind === 'cancelled') return
         if (!reward && (issue.kind !== 'http' || (issue.info.status ?? 0) >= 500))
           setCreationUncertain(true)
+        if (issue.info.code === 'ACTIVE_REWARD_CONFLICT') {
+          try {
+            const active = await api.request<Reward | null>('/my/rewards/active')
+            const previous = active?.id !== reward?.id ? active : undefined
+            if (previous) {
+              setReplacement({ draft, previous })
+              return
+            }
+          } catch (fetchError) {
+            setError(normalizeApiError(fetchError))
+            return
+          }
+        }
         if (!mapFieldErrors(issue, fields, form.setError)) setError(issue)
         return
       }
@@ -225,6 +241,21 @@ function Editor({ existing, readOnly }: { existing?: Reward; readOnly: boolean }
       <h1 className="text-2xl font-bold">
         {t(existing ? 'owner.rewardEdit' : 'owner.rewardCreate')}
       </h1>
+      {replacement && (
+        <ConfirmDialog
+          open
+          title={t('owner.replaceReward')}
+          description={t('owner.replaceRewardHelp', {
+            name: rewardName(replacement.previous, api.language),
+          })}
+          confirmLabel={t('owner.replaceReward')}
+          onCancel={() => setReplacement(undefined)}
+          onConfirm={() => {
+            setReplacement(undefined)
+            void save(replacement.draft, replacement.previous.id)
+          }}
+        />
+      )}
       {readOnly && <p role="status">{t('owner.readOnly')}</p>}
       <UnsavedChanges
         dirty={!saved && (isDirty || Boolean(file) || remove || isSubmitting)}
@@ -235,7 +266,7 @@ function Editor({ existing, readOnly }: { existing?: Reward; readOnly: boolean }
         <form
           noValidate
           className="workspace-panel grid min-w-0 gap-4"
-          onSubmit={form.handleSubmit(save)}
+          onSubmit={form.handleSubmit((draft) => save(draft))}
         >
           <fieldset
             className="grid min-w-0 gap-4 sm:grid-cols-2"

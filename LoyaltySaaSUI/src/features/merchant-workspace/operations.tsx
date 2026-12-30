@@ -1,3 +1,4 @@
+import { VoucherValue, VoucherConversion } from '@/components/shared/voucher-value'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -683,6 +684,29 @@ function Redeem({
         signal,
       }),
   })
+  function quote(id: string, amount?: string) {
+    return run(async () => {
+      const result = await api.request<Schema['RedemptionPreview']>(`${endpoint}/preview`, {
+        method: 'POST',
+        data: { ...data, reward_id: id, voucher_amount: amount },
+      })
+      if (!result.selected_reward?.eligible || !result.reward_revision)
+        throw new ApiError('unknown', 'owner.rewardUnavailable')
+      setPreview({
+        result,
+        confirm: {
+          customer_id: customer.id,
+          branch_id: branchId,
+          reward_id: id,
+          voucher_amount: amount,
+          settings_version: result.settings_version,
+          reward_revision: result.reward_revision,
+          balance_revision: result.balance_revision,
+          idempotency_key: crypto.randomUUID(),
+        },
+      })
+    })
+  }
   if (preview)
     return (
       <div className="grid gap-2">
@@ -696,6 +720,35 @@ function Redeem({
             },
           )}
         </p>
+        {preview.result.voucher_amount && preview.result.selected_reward?.currency && (
+          <div className="grid gap-1" aria-live="polite">
+            <p>
+              {t('owner.voucherAmount')}{' '}
+              <bdi>
+                {formatCurrency(
+                  preview.result.voucher_amount,
+                  preview.result.selected_reward.currency,
+                  api.language,
+                )}
+              </bdi>
+            </p>
+            <p>
+              {t('owner.voucherPointsCost', {
+                points: formatInteger(preview.result.points_to_deduct ?? 0, api.language),
+              })}
+            </p>
+            <p>
+              {t('owner.voucherRemaining')}{' '}
+              <bdi>
+                {formatCurrency(
+                  preview.result.remaining_voucher_amount ?? '0',
+                  preview.result.selected_reward.currency,
+                  api.language,
+                )}
+              </bdi>
+            </p>
+          </div>
+        )}
         <LoadingButton
           pending={pending}
           onClick={() =>
@@ -737,62 +790,47 @@ function Redeem({
               })}
             </p>
             {!offered.length && <p>{t('owner.noRewards')}</p>}
-            {offered.map((reward) => (
-              <Button
-                key={reward.id}
-                variant="outline"
-                className="h-auto min-h-11 justify-between whitespace-normal"
-                disabled={!reward.eligible || pending}
-                onClick={() =>
-                  void run(async () => {
-                    const result = await api.request<Schema['RedemptionPreview']>(
-                      `${endpoint}/preview`,
-                      {
-                        method: 'POST',
-                        data: { ...data, reward_id: reward.id },
-                      },
-                    )
-                    if (!result.selected_reward?.eligible || !result.reward_revision)
-                      throw new ApiError('unknown', 'owner.rewardUnavailable')
-                    setPreview({
-                      result,
-                      confirm: {
-                        customer_id: customer.id,
-                        branch_id: branchId,
-                        reward_id: reward.id,
-                        settings_version: result.settings_version,
-                        reward_revision: result.reward_revision,
-                        balance_revision: result.balance_revision,
-                        idempotency_key: crypto.randomUUID(),
-                      },
-                    })
-                  })
-                }
-              >
-                <bdi>
-                  {businessText(
-                    { ar: reward.name_ar, en: reward.name_en, legacy: reward.name },
-                    api.language,
-                  )?.text ?? reward.name}
-                </bdi>
-                <span>
-                  {program_type === 'STAMPS'
-                    ? t('owner.stampsValue', {
-                        points: formatInteger(reward.points_required, api.language),
-                      })
-                    : formatInteger(reward.points_required, api.language)}
-                  {!reward.eligible && (
-                    <span className="block text-xs">
-                      {t(
-                        program_type === 'STAMPS'
-                          ? 'owner.insufficientStamps'
-                          : 'owner.insufficientRewardBalance',
-                      )}
-                    </span>
-                  )}
-                </span>
-              </Button>
-            ))}
+            {offered.map((reward) =>
+              reward.maximum_voucher_amount != null && reward.currency ? (
+                <VoucherQuote
+                  key={reward.id}
+                  reward={reward}
+                  pending={pending}
+                  onQuote={(amount) => quote(reward.id, amount)}
+                />
+              ) : (
+                <Button
+                  key={reward.id}
+                  variant="outline"
+                  className="h-auto min-h-11 justify-between whitespace-normal"
+                  disabled={!reward.eligible || pending}
+                  onClick={() => void quote(reward.id)}
+                >
+                  <bdi>
+                    {businessText(
+                      { ar: reward.name_ar, en: reward.name_en, legacy: reward.name },
+                      api.language,
+                    )?.text ?? reward.name}
+                  </bdi>
+                  <span>
+                    {program_type === 'STAMPS'
+                      ? t('owner.stampsValue', {
+                          points: formatInteger(reward.points_required, api.language),
+                        })
+                      : formatInteger(reward.points_required, api.language)}
+                    {!reward.eligible && (
+                      <span className="block text-xs">
+                        {t(
+                          program_type === 'STAMPS'
+                            ? 'owner.insufficientStamps'
+                            : 'owner.insufficientRewardBalance',
+                        )}
+                      </span>
+                    )}
+                  </span>
+                </Button>
+              ),
+            )}
             {!rewardId && (page > 1 || rewards.total_pages > 1) && (
               <div className="flex gap-2">
                 <Button
@@ -815,5 +853,77 @@ function Redeem({
         )
       }}
     </QuerySection>
+  )
+}
+
+function VoucherQuote({
+  reward,
+  pending,
+  onQuote,
+}: {
+  reward: Schema['RewardEligibility']
+  pending: boolean
+  onQuote: (amount: string) => Promise<void>
+}) {
+  const { t } = useTranslation()
+  const { language } = useOwnerApi()
+  const max = reward.maximum_voucher_amount ?? '0'
+  const currency = reward.currency ?? ''
+  const name =
+    businessText({ ar: reward.name_ar, en: reward.name_en, legacy: reward.name }, language)?.text ??
+    reward.name
+  const schema = z.object({
+    amount: z
+      .string()
+      .check(
+        z.refine(
+          (value) => /^[1-9][0-9]{0,32}$/.test(value) && BigInt(value) <= BigInt(max),
+          'owner.voucherInvalidAmount',
+        ),
+      ),
+  })
+  const form = useValidatedForm(schema, { amount: '' })
+  return (
+    <form
+      noValidate
+      className="grid min-w-0 gap-2"
+      onSubmit={form.handleSubmit(({ amount }) => onQuote(amount))}
+    >
+      <bdi className="font-semibold">{name}</bdi>
+      <VoucherConversion
+        points={reward.points_required}
+        value={reward.reward_value}
+        currency={currency}
+        language={language}
+      />
+      <VoucherValue value={{ amount: max, currency }} language={language} />
+      {max === '0' ? (
+        <p>{t('owner.voucherTooSmall')}</p>
+      ) : (
+        <>
+          <TextField
+            label={t('owner.voucherAmountCurrency', { currency })}
+            field={form.register('amount')}
+            error={form.formState.errors.amount?.message}
+            inputMode="numeric"
+            required
+            dir="ltr"
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending}
+              onClick={() => form.setValue('amount', max, { shouldValidate: true })}
+            >
+              {t('owner.voucherMax')}
+            </Button>
+            <LoadingButton type="submit" pending={pending}>
+              {t('owner.preview')}
+            </LoadingButton>
+          </div>
+        </>
+      )}
+    </form>
   )
 }

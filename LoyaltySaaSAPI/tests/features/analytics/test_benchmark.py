@@ -357,6 +357,7 @@ async def test_analytics_and_operational_workload(
                 json={
                     "name_ar": "اسم تجريبي",
                     "name_en": "Cross-branch benchmark",
+                    "replace_active_reward_id": reward["id"],
                     "reward_type": "FREE_ITEM",
                     "points_required": 5,
                 },
@@ -364,6 +365,15 @@ async def test_analytics_and_operational_workload(
         ).json()
         cross = await redemption(cross_reward["id"])
         assert cross.status_code == 201 and len(cross.json()["allocations"]) == 2
+        assert (
+            await staff.patch(
+                f"{ROOT}/my/rewards/{reward['id']}",
+                json={
+                    "is_active": True,
+                    "replace_active_reward_id": cross_reward["id"],
+                },
+            )
+        ).status_code == 200
         operational = {
             "lookup": lookup,
             "earning_flow": earning,

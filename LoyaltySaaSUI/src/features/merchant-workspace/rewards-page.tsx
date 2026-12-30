@@ -1,3 +1,4 @@
+import { VoucherConversion } from '@/components/shared/voucher-value'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -84,7 +85,7 @@ function Rewards() {
       }),
   })
   const [pending, setPending] = useState(false)
-  const [confirmation, setConfirmation] = useState<Reward>()
+  const [confirmation, setConfirmation] = useState<{ row: Reward; previous?: Reward }>()
   const [reward, setReward] = useState<string>()
   const [error, setError] = useState<ApiError>()
   const lock = useSubmissionLock()
@@ -107,7 +108,7 @@ function Rewards() {
           </Button>
         )}
         {editable && (
-          <Button variant="ghost" disabled={pending} onClick={() => setConfirmation(row)}>
+          <Button variant="ghost" disabled={pending} onClick={() => setConfirmation({ row })}>
             {t(row.is_active ? 'owner.rewardDeactivate' : 'owner.rewardActivate')}
           </Button>
         )}
@@ -123,15 +124,40 @@ function Rewards() {
     {
       accessorKey: 'name',
       header: t('owner.rewardName'),
-      cell: ({ row }) => <bdi>{rewardName(row.original, api.language)}</bdi>,
+      cell: ({ row }) => (
+        <>
+          <bdi>{rewardName(row.original, api.language)}</bdi>
+          <p className="text-xs text-muted-foreground wrap-anywhere" dir="auto">
+            {
+              businessText(
+                {
+                  ar: row.original.description_ar,
+                  en: row.original.description_en,
+                  legacy: row.original.description,
+                },
+                api.language,
+              )?.text
+            }
+          </p>
+        </>
+      ),
     },
     {
       accessorKey: 'points_required',
       header: t(api.programType === 'STAMPS' ? 'owner.rewardStampCost' : 'owner.rewardCost'),
       cell: ({ row }) =>
-        row.original.program_type === 'STAMPS'
-          ? t('owner.stampsValue', { points: count(row.original.points_required) })
-          : count(row.original.points_required),
+        row.original.reward_type === 'VOUCHER' && row.original.program_type !== 'STAMPS' ? (
+          <VoucherConversion
+            points={row.original.points_required}
+            value={row.original.reward_value}
+            currency={row.original.currency}
+            language={api.language}
+          />
+        ) : row.original.program_type === 'STAMPS' ? (
+          t('owner.stampsValue', { points: count(row.original.points_required) })
+        ) : (
+          count(row.original.points_required)
+        ),
     },
     {
       accessorKey: 'reward_type',
@@ -275,6 +301,11 @@ function Rewards() {
                       )?.text
                     }
                     points={row.points_required}
+                    voucher={
+                      row.reward_type === 'VOUCHER' && row.program_type !== 'STAMPS'
+                        ? { value: row.reward_value, currency: row.currency }
+                        : undefined
+                    }
                     unit={row.program_type}
                     image={rewardImage(row)}
                     status={status(row)}
@@ -296,12 +327,24 @@ function Rewards() {
       {confirmation && (
         <ConfirmDialog
           open
-          title={t(confirmation.is_active ? 'owner.rewardDeactivate' : 'owner.rewardActivate')}
-          description={t('owner.rewardToggleHelp')}
+          title={t(
+            confirmation.previous
+              ? 'owner.replaceReward'
+              : confirmation.row.is_active
+                ? 'owner.rewardDeactivate'
+                : 'owner.rewardActivate',
+          )}
+          description={
+            confirmation.previous
+              ? t('owner.replaceRewardHelp', {
+                  name: rewardName(confirmation.previous, api.language),
+                })
+              : t('owner.rewardToggleHelp')
+          }
           confirmLabel={t('owner.saveLoyalty')}
           onCancel={() => setConfirmation(undefined)}
           onConfirm={() => {
-            const row = confirmation
+            const { row, previous } = confirmation
             setConfirmation(undefined)
             void lock(async () => {
               setPending(true)
@@ -309,14 +352,28 @@ function Rewards() {
               try {
                 await api.request(`/my/rewards/${row.id}`, {
                   method: 'PATCH',
-                  data: { is_active: !row.is_active },
+                  data: { is_active: !row.is_active, replace_active_reward_id: previous?.id },
                 })
                 void cache.invalidateQueries({ queryKey: [...api.key, 'rewards'] })
                 void cache.invalidateQueries({ queryKey: [...api.key, 'analytics'] })
                 void cache.invalidateQueries({ queryKey: [...api.key, 'reward-preview'] })
+                void cache.invalidateQueries({ queryKey: [...api.key, 'customers'] })
                 toast.success(t('owner.rewardSaved'))
               } catch (cause) {
                 const issue = normalizeApiError(cause)
+                if (issue.info.code === 'ACTIVE_REWARD_CONFLICT') {
+                  try {
+                    const active = await api.request<Reward | null>('/my/rewards/active')
+                    const current = active?.id !== row.id ? active : undefined
+                    if (current) {
+                      setConfirmation({ row, previous: current })
+                      return
+                    }
+                  } catch (fetchError) {
+                    setError(normalizeApiError(fetchError))
+                    return
+                  }
+                }
                 if (issue.kind !== 'cancelled') setError(issue)
               } finally {
                 setPending(false)
