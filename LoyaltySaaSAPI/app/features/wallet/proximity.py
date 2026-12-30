@@ -219,41 +219,39 @@ async def coverage(
             .where(WalletPass.merchant_id == merchant_id)
         )
     ).one()
-    program = (
+    # Installed cards may still reference older default or branch classes.
+    latest_job = (
+        select(WalletJob.status)
+        .where(WalletJob.google_class_id == GoogleClass.id)
+        .order_by(WalletJob.created_at.desc(), WalletJob.id.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    expiration_due = (
+        select(Subscription.id)
+        .where(
+            Subscription.merchant_id == merchant_id,
+            Subscription.expiration_processed_at.is_(None),
+            Subscription.expires_at <= func.statement_timestamp(),
+        )
+        .exists()
+    )
+    current = (
+        (GoogleClass.review_status == "APPROVED")
+        & (GoogleClass.update_tag == GoogleClass.synced_tag)
+        & ~expiration_due
+    ).is_(True)
+    classes, synchronized, google_failed = (
         await db.execute(
             select(
-                GoogleClass.review_status,
-                GoogleClass.update_tag,
-                GoogleClass.synced_tag,
-                (
-                    select(WalletJob.status)
-                    .where(WalletJob.google_class_id == GoogleClass.id)
-                    .order_by(WalletJob.created_at.desc(), WalletJob.id.desc())
-                    .limit(1)
-                    .scalar_subquery()
-                ).label("job"),
-                select(Subscription.id)
-                .where(
-                    Subscription.merchant_id == merchant_id,
-                    Subscription.expiration_processed_at.is_(None),
-                    Subscription.expires_at <= func.statement_timestamp(),
-                )
-                .exists()
-                .label("expiration_due"),
-            ).where(
-                GoogleClass.merchant_id == merchant_id, GoogleClass.branch_id.is_(None)
+                func.count(),
+                func.count().filter(current),
+                func.count().filter(~current, latest_job == JobStatus.FAILED),
             )
+            .select_from(GoogleClass)
+            .where(GoogleClass.merchant_id == merchant_id)
         )
-    ).one_or_none()
-    google_current = bool(
-        program
-        and program.review_status == "APPROVED"
-        and program.update_tag == program.synced_tag
-        and not program.expiration_due
-    )
-    google_failed = bool(
-        program and program.job == JobStatus.FAILED and not google_current
-    )
+    ).one()
     apple_enabled = settings.APPLE_WALLET_ENABLED
     google_enabled = settings.GOOGLE_WALLET_ENABLED
     return ProximityStatus(
@@ -287,11 +285,11 @@ async def coverage(
             selected_locations=google_location_count,
             radius="google_controlled",
             custom_message=False,
-            resources=int(program is not None),
-            pending_resources=int(
-                bool(program and not google_current and not google_failed)
-            ),
-            failed_resources=int(google_failed),
-            synchronized_locations=google_location_count if google_current else None,
+            resources=classes,
+            pending_resources=classes - synchronized - google_failed,
+            failed_resources=google_failed,
+            synchronized_locations=google_location_count
+            if classes and synchronized == classes
+            else None,
         ),
     )

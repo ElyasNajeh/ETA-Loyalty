@@ -365,3 +365,65 @@ test('birthday campaign reviews the backend audience and preserves a draft while
   expect(saves).toBe(1)
   expect(attemptedDelivery).toBe(false)
 })
+
+test('Arabic notification history separates provider acceptance from device delivery and quota limits', async ({
+  page,
+}) => {
+  await workspace(page, 'ar', 'dark')
+  await page.setViewportSize({ width: 320, height: 720 })
+  await page.route('**/api/v1/my/marketing/policy', (route) =>
+    route.fulfill({
+      json: {
+        marketing_enabled: true,
+        apple_balance_notifications: true,
+        google_balance_notifications: true,
+      },
+    }),
+  )
+  await page.route('**/api/v1/analytics/merchant/marketing*', (route) =>
+    route.fulfill({
+      json: {
+        total_campaigns: 1,
+        distinct_targeted_customers: 1,
+        statuses: { COMPLETED: 1 },
+        google: { accepted: 0, failed: 0, skipped: 1, pending: 0 },
+        apple: { accepted: 1, failed: 0, skipped: 0, pending: 0 },
+      },
+    }),
+  )
+  const stamp = '2026-12-27T09:00:00Z'
+  const base = {
+    campaign_id: east,
+    customer_id: phaseTwoCustomer.id,
+    branch_id: east,
+    name: 'عرض',
+    title: 'مكافأة',
+    title_ar: null,
+    title_en: null,
+    updated_at: stamp,
+    attempt_count: 0,
+  }
+  await page.route('**/api/v1/my/marketing/notifications*', (route) =>
+    route.fulfill({
+      json: fixturePage([
+        {
+          ...base,
+          provider: 'GOOGLE',
+          status: 'SKIPPED',
+          reason: 'GOOGLE_NOTIFICATION_QUOTA',
+          accepted_at: null,
+        },
+        { ...base, provider: 'APPLE', status: 'ACCEPTED', reason: null, accepted_at: stamp },
+      ]),
+    }),
+  )
+  await page.goto('/merchant/marketing?tab=notifications')
+  await expect(page.getByText(/لا يؤكد أي منهما/)).toBeVisible()
+  await expect(page.getByText(/حد التنبيهات خلال/)).toBeVisible()
+  await expect(page.getByRole('img', { name: 'تُسجَّل المحاولات لكل تحديث للبطاقة' })).toBeAttached()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  expect(
+    (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+      .violations,
+  ).toEqual([])
+})

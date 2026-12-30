@@ -3,7 +3,7 @@ from uuid import UUID
 
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.branches.model import Branch
@@ -48,7 +48,8 @@ async def review_targets(db: AsyncSession, tenant: UUID, audience) -> list:
                 covered(tenant, Branch.id),
                 has_promotional_consent(tenant, Customer.id),
             )
-            .order_by(GoogleObject.issued_at.desc(), GoogleObject.id)
+            # Rotate bounded reviews so the same unsaved cards cannot starve older ones.
+            .order_by(GoogleObject.updated_at, GoogleObject.id)
             .limit(8)
         )
     ).all()
@@ -74,10 +75,10 @@ async def refresh_saved(
         if (
             current.get("id") == object_id
             and current.get("classId") == class_id
-            and current.get("hasUsers") is True
+            and type(current.get("hasUsers")) is bool
             and str(current.get("state")).upper() == "ACTIVE"
         ):
-            return identifier, revision, snapshot_at
+            return identifier, revision, snapshot_at, current["hasUsers"]
         return None
 
     observations = [
@@ -88,7 +89,7 @@ async def refresh_saved(
     if not observations:
         return False
     async with db.begin():
-        for identifier, revision, snapshot_at in observations:
+        for identifier, revision, snapshot_at, saved in observations:
             await db.execute(
                 update(GoogleObject)
                 .where(
@@ -98,6 +99,6 @@ async def refresh_saved(
                     GoogleObject.synced_tag == revision,
                     GoogleObject.updated_at == snapshot_at,
                 )
-                .values(has_users=True)
+                .values(has_users=saved, updated_at=func.clock_timestamp())
             )
-    return True
+    return any(saved for *_, saved in observations)

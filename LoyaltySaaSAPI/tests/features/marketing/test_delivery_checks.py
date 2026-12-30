@@ -84,3 +84,34 @@ async def test_google_send_stops_before_post_when_preflight_blocks_it(
     assert (outcome.status, outcome.reason) == (status, reason)
     client.request.assert_awaited_once_with("GET", f"loyaltyObject/{object_id}")
     assert authorize.await_count == int(scenario == "quota")
+
+
+@pytest.mark.asyncio
+async def test_explicit_google_quota_rejection_is_terminal_without_resend(monkeypatch):
+    monkeypatch.setattr(settings, "GOOGLE_WALLET_ISSUER_ID", "123")
+    obj = f"123.object-{uuid4().hex}"
+    program = f"123.class-{uuid4().hex}"
+    client = Mock(
+        request=AsyncMock(
+            side_effect=[
+                {"id": obj, "classId": program, "state": "ACTIVE", "hasUsers": True},
+                GoogleError("GOOGLE_NOTIFICATION_QUOTA", status=429),
+            ]
+        )
+    )
+    result = await send_message(
+        client,
+        class_id=program,
+        object_id=obj,
+        campaign_id=uuid4(),
+        title="Offer",
+        body="Member update",
+        link=None,
+        allow_send=AsyncMock(return_value=True),
+    )
+    assert result.status == RecipientStatus.SKIPPED and result.retry_after is None
+    assert result.reason == "GOOGLE_NOTIFICATION_QUOTA"
+    assert client.request.await_count == 2
+    assert (
+        client.request.await_args.args[2]["message"]["messageType"] == "TEXT_AND_NOTIFY"
+    )

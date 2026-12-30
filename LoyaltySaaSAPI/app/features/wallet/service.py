@@ -18,6 +18,7 @@ from app.features.customers.proof import resolve_customer_proof
 from app.features.loyalty.model import LoyaltySettings, ProgramType
 from app.features.marketing.apple import latest_offer
 from app.features.merchants.model import Merchant
+from app.features.wallet.activity import activity, latest_movement
 from app.features.wallet.model import (
     BRANCH_LOGOS,
     BRANCH_STAMPS,
@@ -96,6 +97,7 @@ async def _content(db: AsyncSession, pass_id: UUID) -> tuple[PassContent, dateti
         locations,
         subscribed,
         offer,
+        movement,
     ) = (
         await db.execute(
             select(
@@ -108,6 +110,9 @@ async def _content(db: AsyncSession, pass_id: UUID) -> tuple[PassContent, dateti
                 pass_locations(Merchant.id),
                 covered(Merchant.id),
                 latest_offer(Customer.merchant_id, Customer.id),
+                latest_movement()
+                if settings.APPLE_WALLET_BALANCE_NOTIFICATIONS
+                else None,
             )
             .join(
                 Customer,
@@ -153,6 +158,7 @@ async def _content(db: AsyncSession, pass_id: UUID) -> tuple[PassContent, dateti
         merchant_description=merchant.description,
         customer_name=customer.full_name,
         points=customer.points_balance,
+        activity=activity(movement, program.program_type, customer.points_balance),
         loyalty_code=customer.loyalty_code,
         active=customer.is_active and merchant.is_active and subscribed,
         title=design.card_title,

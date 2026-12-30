@@ -107,6 +107,13 @@ async def test_merchant_wide_location_cap_jobs_and_no_identity_change(
         await cover_trial_branches(db, merchant.id, configured_branches)
         await cover_trial_branches(db, other.id, [outside])
         db.add(GoogleClass(merchant_id=merchant.id, class_id="12.class-" + "f" * 32))
+        db.add(
+            GoogleClass(
+                merchant_id=merchant.id,
+                branch_id=existing[0].id,
+                class_id="12.class-" + "e" * 32,
+            )
+        )
     async with (
         browser() as member,
         browser() as staff,
@@ -144,6 +151,9 @@ async def test_merchant_wide_location_cap_jobs_and_no_identity_change(
             assert not list(await db.scalars(select(WalletJob)))
         status_url = f"{API}/my/merchant/proximity"
         status = (await staff.get(status_url)).json()
+        assert (
+            status["google"]["resources"] == status["google"]["pending_resources"] == 2
+        )
         assert status["configured_branches"] == 11 and status["omitted_branches"] == 1
         assert [
             UUID(item["branch_id"]) for item in status["selected_branches"]
@@ -193,8 +203,11 @@ async def test_merchant_wide_location_cap_jobs_and_no_identity_change(
         assert changed["locations"][-1]["latitude"] == 61
         async with factory() as db:
             jobs = list(await db.scalars(select(WalletJob)))
-            assert len(jobs) == 2 and any(
-                job.google_class_id is not None for job in jobs
+            assert len(jobs) == 3
+            assert {job.google_class_id for job in jobs if job.google_class_id} == set(
+                await db.scalars(
+                    select(GoogleClass.id).where(GoogleClass.merchant_id == merchant.id)
+                )
             )
             assert len(list(await db.scalars(select(WalletPass)))) == 1
 
@@ -231,4 +244,4 @@ async def test_merchant_wide_location_cap_jobs_and_no_identity_change(
         assert inactive["voided"] and "locations" not in inactive
         async with factory() as db:
             jobs = list(await db.scalars(select(WalletJob)))
-            assert len(jobs) == 2
+            assert len(jobs) == 3

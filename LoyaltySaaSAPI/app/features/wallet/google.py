@@ -20,6 +20,7 @@ from google.auth.transport.urllib3 import Request
 from google.oauth2.service_account import Credentials
 
 from app.core.config import Settings, settings
+from app.core.logging import log_event
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 WALLET_URL = "https://walletobjects.googleapis.com/walletobjects/v1/"
@@ -27,6 +28,20 @@ WALLET_SCOPE = "https://www.googleapis.com/auth/wallet_object.issuer"
 AMBIGUOUS_ERRORS = frozenset(
     {"GOOGLE_TRANSPORT", "GOOGLE_UNAVAILABLE", "GOOGLE_INVALID_RESPONSE"}
 )
+
+
+def _notification_quota(response: httpx.Response) -> bool:
+    # Generic rate limits and project quota failures must keep their normal backoff.
+    try:
+        error = response.json()["error"]
+        return error.get("status") == "QuotaExceededException" or any(
+            entry.get("reason") == "QuotaExceededException"
+            for group in ("errors", "details")
+            for entry in error.get(group, [])
+            if isinstance(entry, dict)
+        )
+    except (ValueError, KeyError, AttributeError, TypeError):
+        return False
 
 
 def localized_string(english: str, arabic: str) -> dict:
@@ -196,6 +211,15 @@ class GoogleWallet:
             except httpx.TransportError:
                 raise GoogleError("GOOGLE_TRANSPORT", retry_after=30) from None
         status = response.status_code
+        if (
+            status in {400, 403, 429}
+            and (
+                message
+                or (payload and payload.get("notifyPreference") == "notifyOnUpdate")
+            )
+            and _notification_quota(response)
+        ):
+            raise GoogleError("GOOGLE_NOTIFICATION_QUOTA", status=status)
         if status == 429 or status >= 500:
             raise GoogleError(
                 "GOOGLE_RATE_LIMIT" if status == 429 else "GOOGLE_UNAVAILABLE",
@@ -252,6 +276,7 @@ class GoogleWallet:
         allow_create: bool = True,
         before_write: Callable[[], Awaitable[None]] | None = None,
         notify_balance: bool = False,
+        reserve_alert: Callable[[], Awaitable[int]] | None = None,
     ) -> dict:
         resource_path = f"{collection}/{desired['id']}"
         try:
@@ -276,6 +301,17 @@ class GoogleWallet:
                 current = await self.request("GET", resource_path)
 
         self._validate_identity(collection, current, desired)
+        if collection == "loyaltyObject" and "textModulesData" in desired:
+            # PATCH replaces arrays. Preserve modules outside ETA's activity field.
+            others = [
+                item
+                for item in current.get("textModulesData") or []
+                if isinstance(item, dict) and item.get("id") != "latest-transaction"
+            ]
+            desired = {
+                **desired,
+                "textModulesData": others + desired["textModulesData"],
+            }
         changes = _differences(collection, current, desired)
         if collection == "loyaltyClass":
             review = review_status(current)
@@ -302,17 +338,42 @@ class GoogleWallet:
                 notify_balance
                 and collection == "loyaltyObject"
                 and desired.get("state") == "ACTIVE"
+                and str(current.get("state")).upper() == "ACTIVE"
                 and current.get("hasUsers") is True
                 and isinstance(current_points, dict)
                 and isinstance(updated_points, dict)
-                and not _matches(
+                and not _loyalty_balance_matches(
                     current_points.get("balance"), updated_points.get("balance")
                 )
             ):
-                changes["notifyPreference"] = "notifyOnUpdate"
+                if reserve_alert and await reserve_alert():
+                    log_event(
+                        logging.INFO,
+                        "google_balance_alert_skipped",
+                        reason="GOOGLE_NOTIFICATION_QUOTA",
+                    )
+                else:
+                    changes["notifyPreference"] = "notifyOnUpdate"
             if before_write is not None:
                 await before_write()
-            current = await self.request("PATCH", resource_path, changes)
+            try:
+                current = await self.request("PATCH", resource_path, changes)
+            except GoogleError as exc:
+                if (
+                    exc.code != "GOOGLE_NOTIFICATION_QUOTA"
+                    or "notifyPreference" not in changes
+                ):
+                    raise
+                log_event(
+                    logging.WARNING,
+                    "google_balance_alert_skipped",
+                    reason=exc.code,
+                    provider_status=exc.status,
+                )
+                del changes["notifyPreference"]
+                if before_write is not None:
+                    await before_write()
+                current = await self.request("PATCH", resource_path, changes)
             self._validate_identity(collection, current, desired)
             remaining = _differences(collection, current, desired)
             if remaining:
@@ -325,6 +386,18 @@ class GoogleWallet:
                         retry_after=30,
                         differing_fields=tuple(remaining),
                     )
+            if "notifyPreference" in changes:
+                log_event(
+                    logging.INFO,
+                    "google_balance_update_accepted",
+                    notification_requested=True,
+                )
+            if "merchantLocations" in changes:
+                log_event(
+                    logging.INFO,
+                    "google_locations_reconciled",
+                    location_count=len(changes["merchantLocations"]),
+                )
         return current
 
     @staticmethod

@@ -337,7 +337,11 @@ export function Notifications({ campaignId }: { campaignId?: string }) {
       header: t('marketingOwner.statusLabel'),
       cell: ({ row }) => (
         <div>
-          {t(`marketingOwner.delivery.${row.original.status}`)}
+          {row.original.status === 'PENDING' && row.original.reason
+            ? t('marketingOwner.retryQueued')
+            : row.original.reason === 'GOOGLE_OUTCOME_UNKNOWN'
+              ? t('marketingOwner.unconfirmed')
+              : t(`marketingOwner.delivery.${row.original.status}`)}
           {row.original.reason && (
             <p className="text-xs text-muted-foreground">
               {t(`marketingOwner.reason.${row.original.reason}`, {
@@ -351,7 +355,18 @@ export function Notifications({ campaignId }: { campaignId?: string }) {
     {
       accessorKey: 'attempt_count',
       header: t('marketingOwner.attempts'),
-      cell: ({ row }) => formatInteger(row.original.attempt_count, api.language),
+      cell: ({ row }) =>
+        row.original.provider === 'APPLE' ? (
+          <span
+            aria-label={t('marketingOwner.attemptsUnavailable')}
+            title={t('marketingOwner.attemptsUnavailable')}
+            role="img"
+          >
+            —
+          </span>
+        ) : (
+          formatInteger(row.original.attempt_count, api.language)
+        ),
     },
     {
       accessorKey: 'updated_at',
@@ -372,6 +387,7 @@ export function Notifications({ campaignId }: { campaignId?: string }) {
       )}
       <section className="workspace-panel grid min-w-0 gap-3">
         <h2 className="font-semibold">{t('marketingOwner.history')}</h2>
+        <p className="text-sm text-muted-foreground">{t('marketingOwner.deliveryNote')}</p>
         <div className="flex flex-wrap items-end gap-3">
           <SearchInput
             label={t('marketingOwner.search')}

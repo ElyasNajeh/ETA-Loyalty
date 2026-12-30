@@ -200,6 +200,154 @@ When switching back to Points, the API explicitly clears the old localized stamp
 
 ## Accept Wallet campaigns and proximity on devices
 
+### Task 06.01.4 notification evidence and acceptance
+
+#### What the providers expose
+
+* **Apple store cards on iPhone.** [Pass updates](https://developer.apple.com/documentation/walletpasses/adding-a-web-service-to-update-passes) use a signed pass, registration, an empty JSON push over APNs, a changed serial list and authenticated download. The existing offer field and the numeric balance use [changeMessage](https://developer.apple.com/documentation/walletpasses/passfieldcontent). The localized balance format supplies the actual movement and passes the new field value through `%@`. A push alone cannot change that value. The [app APNs alert payload](https://developer.apple.com/documentation/usernotifications/generating-a-remote-notification) with sound and interruption level belongs to an app with permission. Pass issuers have no equivalent sound, haptic, wake, or critical-alert entitlement for this flow. The field format is unused on watchOS. [Apple DTS discussion](https://developer.apple.com/forums/thread/792314) illustrates the gap between a successful HTTP response and a device processing a pass. No relevant release note identified an issuer sound option for store cards. [Flight-specific live updates](https://developer.apple.com/documentation/walletpasses/creating-dynamic-airline-boarding-passes-by-using-semantic-tags) require a different pass use case.
+* **Apple relevance.** [Pass properties](https://developer.apple.com/documentation/walletpasses/pass) and [lock-screen suggestions](https://developer.apple.com/documentation/walletpasses/showing-a-pass-on-the-lock-screen) allow up to ten locations and localized text. One pass-wide maximum uses the smallest configured included radius. Two 500 m settings request 500 m, while iOS can choose less. Relevance is a local suggestion. No issuer API controls sound, time on screen, dwell or re-entry. A date restriction would narrow store availability. Beacons require real hardware.
+* **Google Wallet REST v1 on Android.** [Loyalty notification rules](https://developers.google.com/wallet/retail/loyalty-cards/use-cases/trigger-push-notifications) support `merchantLocations` on class and object (ten each). The [object](https://developers.google.com/wallet/reference/rest/v1/loyaltyobject) reflects shared locations via `classReference`. Duplicating locations on each object adds no documented reliability benefit. Use a class for shared locations, a saved active object for consented individual messages and the same balance field for real transactions. Google controls nearby distance, dwell, wording and dismissal after departure. There is no radius parameter. `TEXT_AND_NOTIFY` asks Google to show an issuer message. `notifyPreference: notifyOnUpdate` applies only to that eligible field update. Google controls the push wording. The [text module](https://developers.google.com/wallet/reference/rest/v1/TextModuleData) on the individual card carries the localized amount, reward and new balance. No channel, sound, vibration or wake control is exposed to the issuer.
+* **Other evidence.** [PassKit's comparison](https://help.passkit.com/en/articles/12441270-gps-location-notifications-google-wallet-vs-apple-wallet), [Airship triggers](https://www.airship.com/docs/guides/wallet/user-guide/notifications/triggers/), [WalletThat](https://www.walletthat.com/help/pass-notifications/) and [Loopy Loyalty](https://docs.loopyloyalty.com/en/articles/984908-how-push-messages-work) describe location suggestions and pass changes. [Historical PassKit issue](https://github.com/alexandercerutti/passkit-generator/issues/53), [developer discussion](https://stackoverflow.com/questions/53532114/passbook-wallet-how-are-notification-warnings-working) and [public demo material](https://passkit.com/downloads/doc/mobile-wallet-101.pdf) do not establish current device behavior. No competitor card was installed. No app, new permission, paid provider or device workaround was added.
+
+The worker uses HTTP/2 with the existing pass certificate, pass type as topic and production APNs endpoint. No application alert push type or priority override was added. Neither changes the Wallet refresh contract. [APNs request headers](https://developer.apple.com/documentation/usernotifications/sending-notification-requests-to-apns) address transport and scheduling. They do not grant the issuer control of the Wallet app.
+
+#### Delivery interpretation
+
+The merchant allowance remains three campaigns per business day for the two test merchants. Marketing, birthdays and reward-eligibility campaigns still require consent, active coverage and provider eligibility. Balance changes do not consume a campaign. Google documents up to three push messages and three push-triggering updates per pass in 24 hours and may throttle further. Do not count on six presentations. The existing campaign ledger guards messages. A rolling Redis reservation guards updates, including uncertain requests. A specific notification quota rejection allows a silent balance PATCH after a fresh revision check. General rate limits retain backoff. Do not replay an ambiguous message submission or purge old messages to evade capacity limits. The ten-message storage limit is separate. Apple publishes no equivalent guaranteed alert allocation. Preserve local rate limits.
+
+Owner notification settings show the API's balance request configuration. Both flags default off. Compare worker and API values below. The Super Admin console cannot override those process settings. The latest committed nonzero movement supplies the copy. The recorded language wins, with Wallet localization for older records. Updates can coalesce. If several changes occur before a pull or sync, the card shows the current balance and describes the latest movement. No intermediate balance is replayed. A net unchanged number may generate no field alert. An accepted campaign means a refresh was accepted or the Google message was observed on the object. Device delivery and audible presentation are unknown.
+
+#### Read-only production check for December 29
+
+Read-only Google API observations on December 30, 2026 are shown in Asia/Hebron time. Both classes were approved. Each returned one valid location, inherited unchanged by all associated objects. Each object was active with zero object-level locations. No Google message had an end time. The display start is a provider field, independent of Android notification presentation.
+
+| Merchant | Objects currently saved / active | December 29 display starts for TEXT_AND_NOTIFY |
+|---|---|---|
+| esspreso | 1 / 2 | 21:50:30 and 21:52:05 on the currently saved object, 22:01:42 on the other |
+| vanilla | 0 / 5 | 21:28:52, 21:30:27 and 21:32:33 on one object |
+
+Current save flags cannot identify a specific handset or establish the historical save state. Compare the campaign start, provider acceptance and message display interval with the device notification history. The third Vanilla message reaches the documented three-message threshold within 24 hours for that object. It does not prove a quota rejection or delay.
+
+On the VPS, run this directly against existing containers. The two-hour window is in Asia/Hebron. Worker logs are platform-wide. Use the grouped database results for merchant attribution. A missing log line may reflect retention or a previous container.
+
+```bash
+for service in api wallet-worker; do
+  container="loyaltysaas-prod-${service}-1"
+  docker inspect --format '{{.Name}} {{.State.Status}} {{.State.StartedAt}}' "$container"
+  docker exec -i "$container" python - <<'PY'
+from app.core.config import settings
+for name in ("APPLE_WALLET_ENABLED", "APPLE_APNS_ENABLED", "GOOGLE_WALLET_ENABLED",
+             "APPLE_PROMOTIONAL_DELIVERY_ENABLED", "GOOGLE_PROMOTIONAL_DELIVERY_ENABLED",
+             "APPLE_WALLET_BALANCE_NOTIFICATIONS", "GOOGLE_WALLET_BALANCE_NOTIFICATIONS"):
+    print(name, getattr(settings, name, None) is True)
+PY
+  docker logs --since '2026-12-29T21:00:00+02:00' --until '2026-12-29T23:00:00+02:00' "$container" 2>&1 |
+  python3 -c '
+import collections,json,re,sys
+counts=collections.Counter()
+for line in sys.stdin:
+    try: row=json.loads(line)
+    except ValueError: continue
+    if not isinstance(row,dict): continue
+    event=str(row.get("event",""))
+    if not re.fullmatch(r"(wallet|marketing|google|apple)_[a-z_]{1,64}",event): continue
+    reason=str(row.get("reason") or row.get("error") or "")
+    counts[event,reason if re.fullmatch(r"[A-Za-z_]{1,64}",reason) else "-"]+=1
+for key,n in counts.most_common(30): print(*key,n)'
+done
+
+docker exec -i loyaltysaas-prod-api-1 python - <<'PY'
+import asyncio
+from sqlalchemy import text
+from app.db.database import SessionLocal
+async def check():
+    async with SessionLocal.begin() as db:
+        await db.execute(text("SET TRANSACTION READ ONLY"))
+        rows = await db.execute(text("""
+        SELECT m.slug, to_char(c.started_at AT TIME ZONE 'Asia/Hebron','HH24:MI:SS') AS started,
+          to_char(r.accepted_at AT TIME ZONE 'Asia/Hebron','HH24:MI:SS') AS accepted,
+          r.google_status, CASE WHEN r.last_error ~ '^[A-Z_]{1,64}$' THEN r.last_error END AS reason,
+          r.attempt_count, count(*) AS recipients
+        FROM marketing_campaigns c JOIN merchants m ON m.id=c.merchant_id
+        JOIN marketing_campaign_recipients r ON r.campaign_id=c.id AND r.merchant_id=m.id
+        WHERE m.slug IN ('esspreso','vanilla') AND r.google_status IS NOT NULL
+        AND c.started_at BETWEEN '2026-12-29 21:00+02' AND '2026-12-29 23:00+02'
+        GROUP BY 1,2,3,4,5,6 ORDER BY 2 LIMIT 30
+        """))
+        for row in rows: print(dict(row._mapping))
+try: asyncio.run(check())
+except Exception as e: print(type(e).__name__)
+PY
+```
+
+Inspect the latest registered Apple pass per merchant in memory and compare current eligible coordinates with the merchant’s Google classes. This does not issue a card, contact APNs, write a pass file, or print pass contents. A reconstructed package shows what the running API would currently sign. It cannot prove the installed revision.
+
+```bash
+docker exec -i loyaltysaas-prod-api-1 python - <<'PY'
+import asyncio, io, json, zipfile
+from sqlalchemy import select, text
+from app.db.database import SessionLocal
+from app.features.wallet import worker
+from app.features.wallet.google import GoogleWallet, load_google_credentials
+from app.features.wallet.model import GoogleClass, WalletPass, WalletRegistration
+from app.features.wallet.passkit import load_credentials, sign_pass
+from app.features.wallet.service import _content
+from app.features.wallet.proximity import pass_locations, google_locations
+from app.features.merchants.model import Merchant
+async def check(slug):
+    async with SessionLocal.begin() as db:
+        await db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+        tenant, apple, google = (await db.execute(select(
+            Merchant.id, pass_locations(Merchant.id), pass_locations(Merchant.id,google=True)
+        ).where(Merchant.slug==slug))).one()
+        programs = list(await db.scalars(select(GoogleClass.class_id)
+            .where(GoogleClass.merchant_id==tenant).limit(10)))
+        pid = await db.scalar(select(WalletPass.id).join(WalletRegistration,
+            WalletRegistration.pass_id==WalletPass.id).where(WalletPass.merchant_id==tenant)
+            .order_by(WalletRegistration.created_at.desc()).limit(1))
+        print(slug, "requested_m", [i["radius"] for i in apple or []], "registered", bool(pid))
+        if pid:
+            content, _ = await _content(db,pid)
+            with zipfile.ZipFile(io.BytesIO(sign_pass(content,load_credentials()))) as archive:
+                card = json.loads(archive.read("pass.json"))
+                print("signed",bool(archive.read("signature")),"max_m",card.get("maxDistance"),
+                      "locations",len(card.get("locations",[])), "coordinates_match",
+                      google_locations(card.get("locations"))==google_locations(apple))
+    client=GoogleWallet(load_google_credentials())
+    try:
+        for cid in programs:
+            remote=await client.request("GET","loyaltyClass/"+cid)
+            print(slug,"class_matches",remote.get("id")==cid,
+                  "approved",remote.get("reviewStatus")=="APPROVED",
+                  "locations",len(remote.get("merchantLocations",[])),
+                  "coordinates_match",remote.get("merchantLocations",[])==google_locations(google))
+    finally: await client.aclose()
+async def main():
+    for slug in ("esspreso","vanilla"):
+        try: await check(slug)
+        except Exception as exc: print(slug,type(exc).__name__)
+asyncio.run(main())
+PY
+```
+
+#### Physical acceptance checklist
+
+Record a separate result per row for both iPhone and Samsung. Keep a blank when no observation is possible.
+
+| Test | Device and versions | Settings and quota | Action / accepted / first visible / opened | Locked / closed | Sound / vibration / wake | Content / balance / distance |
+|---|---|---|---|---|---|---|
+| Consented promotion | | | | | | |
+| Points earned | | | | | | |
+| Stamps earned | | | | | | |
+| Reward redeemed with points | | | | | | |
+| Reward redeemed with stamps | | | | | | |
+| Proximity approach, exit and re-entry | | | | | | |
+
+1. After an authorized rollout, record release, merchant, branch, device model, iOS or Android/One UI version, Wallet and Play services versions, language and network. Verify the intended card and Google account, automatic updates, allowed notifications, lock-screen visibility, sound volume, haptics, Focus/Do Not Disturb and Apple Watch routing. On iPhone check Suggest on Lock Screen and Location Services. On Samsung check [Wallet controls](https://support.google.com/wallet/answer/14775537), precise Always location, location accuracy, [Play services](https://support.google.com/android/answer/13136019), [notification categories](https://www.samsung.com/us/support/answer/ANS10002521/) set to Alert with sound if available, background data and [sleeping app restrictions](https://www.samsung.com/us/support/troubleshoot/TSG10001486/). Compare the current configuration first and then one permission change at a time.
+2. Use authorized test accounts on both phones. Leave Wallet closed normally, screen locked, with connectivity. Record Asia/Hebron times for merchant action, worker start, provider acceptance, alert and first app opening. Record sound, vibration, wake, lock-screen presentation, notification history, pass details and whether opening Wallet was required separately. Never record codes, signed links or customer details.
+3. On each provider test one real points earn, stamp earn and redemption in each program in separate quota windows as necessary. Exercise owner and employee roles and both languages. Check the amount, actual reward name, current balance, stamp art and stable identity. Verify a duplicate submit and a zero earn cause no new alert. With separate authorization and remaining quota, test one consented promotion and verify only one provider message per card. Compare with a revoked-consent control. Do not activate recurring campaigns for diagnosis.
+4. At each location, verify the saved pass and coordinates first. Start well beyond 500 m. With Wallet closed, approach the branch, pause outside and inside, record first presentation distance, dwell, persistence and removal after departure. Leave fully and re-enter. Repeat for each merchant on each phone. Compare the same Google card on another supported device if possible. Separate notification history from in-app message display. Provider timestamps alone cannot measure device latency.
+
 ### Task 06.01.3 notification diagnosis and acceptance
 
 The reported production test verified installation on iPhone and Samsung, Apple promotional screen wake and Apple lock-screen proximity. The test did not establish audible Apple delivery or Google promotional and proximity delivery. A subsequent read-only Google check found one valid location on Vanilla's approved class and zero provider-reported saved cards among three sampled objects. Use the stored campaign recipient reasons to diagnose the earlier skips. If the local saved flag is stale, audience review can recheck a bounded set of eligible cards. Delivery always rechecks Google on the existing object before Add Message.

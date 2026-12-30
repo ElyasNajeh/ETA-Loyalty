@@ -17,11 +17,13 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import API_V1_PREFIX, settings
+from app.core.redis import reserve_daily_slot
 from app.features.branches.model import Branch
 from app.features.customers.model import Customer
 from app.features.customers.proof import resolve_customer_proof
 from app.features.loyalty.model import LoyaltySettings, ProgramType
 from app.features.merchants.model import Merchant
+from app.features.wallet.activity import Activity, activity, latest_movement
 from app.features.wallet.google import (
     AMBIGUOUS_ERRORS,
     GoogleError,
@@ -163,9 +165,28 @@ def object_content(
     active: bool,
     unit: ProgramType = ProgramType.POINTS,
     stamp_image_url: str | None = None,
+    event: Activity | None = None,
 ) -> dict:
+    details = []
+    if event and active:
+        # Google chooses the push copy. Keep the exact movement on the object only.
+        detail = {"id": "latest-transaction"}
+        if event.language:
+            detail["header"] = (
+                "آخر معاملة" if event.language == "ar" else "Latest transaction"
+            )
+            detail["body"] = event.text(event.language)
+        else:
+            detail["localizedHeader"] = localized_string(
+                "Latest transaction", "آخر معاملة"
+            )
+            detail["localizedBody"] = localized_string(
+                event.text("en"), event.text("ar")
+            )
+        details.append(detail)
     return {
         "id": identity.object_id,
+        "textModulesData": details,
         "classId": program.class_id,
         "state": "ACTIVE" if active else "INACTIVE",
         "accountName": customer.full_name,
@@ -259,7 +280,17 @@ async def _snapshot(
             subscribed,
             subscribed and merchant.is_active,
         )
-    identity, program, customer, merchant, subscribed, unit, default, custom = (
+    (
+        identity,
+        program,
+        customer,
+        merchant,
+        subscribed,
+        unit,
+        default,
+        custom,
+        movement,
+    ) = (
         await db.execute(
             select(
                 GoogleObject,
@@ -270,6 +301,9 @@ async def _snapshot(
                 LoyaltySettings.program_type,
                 CardDesign,
                 BranchCardDesign,
+                latest_movement()
+                if settings.GOOGLE_WALLET_BALANCE_NOTIFICATIONS
+                else None,
             )
             .join(GoogleClass, GoogleClass.id == GoogleObject.class_ref)
             .join(
@@ -303,7 +337,15 @@ async def _snapshot(
         )
     return (
         identity,
-        object_content(identity, program, customer, active, unit, artwork),
+        object_content(
+            identity,
+            program,
+            customer,
+            active,
+            unit,
+            artwork,
+            activity(movement, unit, customer.points_balance) if subscribed else None,
+        ),
         program.id,
         subscribed,
         active and subscribed,
@@ -394,6 +436,9 @@ async def sync_resource(
                 if current is None or tuple(current) != (tag, subscribed):
                     raise GoogleError("GOOGLE_NEWER_REVISION", retry_after=0)
 
+            async def reserve_alert() -> int:
+                return await reserve_daily_slot(redis, f"{key}:balance-alerts", 3)
+
             try:
                 async with asyncio.timeout(50):
                     remote = await client.synchronize(
@@ -401,6 +446,7 @@ async def sync_resource(
                         desired,
                         allow_create=operational,
                         before_write=check_revision,
+                        reserve_alert=reserve_alert,
                         notify_balance=operational
                         and not issuing
                         and settings.GOOGLE_WALLET_BALANCE_NOTIFICATIONS,

@@ -166,6 +166,7 @@ class Provider:
         self.normalize_class = False
         self.legacy_barcode = False
         self.normalize_object_label = False
+        self.balance_alerts = []
 
     def response_resource(self, kind, resource):
         if kind == "loyaltyObject":
@@ -222,6 +223,10 @@ class Provider:
             rows[payload["id"]] = payload
             return httpx.Response(201, json=self.response_resource(kind, payload))
         assert request.method == "PATCH"
+        if payload.pop("notifyPreference", None) == "notifyOnUpdate":
+            self.balance_alerts.append(
+                (resource_id, payload["loyaltyPoints"]["balance"])
+            )
         if kind == "loyaltyClass" and payload.get("reviewStatus") == "UNDER_REVIEW":
             payload["reviewStatus"] = "APPROVED"
         if kind == "loyaltyObject" and "loyaltyPoints" in payload:

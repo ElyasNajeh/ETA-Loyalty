@@ -457,6 +457,25 @@ async def test_approved_synthetic_recipient_and_abandoned_attempt_reconcile(
                 assert (await db.get(GoogleObject, obj.id)).has_users is True
         assert [method for method, _ in calls] == ["GET"]
         calls.clear()
+    else:
+        async with factory() as db:
+            async with db.begin():
+                candidates = await observations.review_targets(
+                    db, merchant.id, select(Customer.id).where(Customer.id == person.id)
+                )
+            [candidate] = candidates
+            remote["hasUsers"] = False
+            assert not await observations.refresh_saved(
+                db, redis, SimpleNamespace(request=request), merchant.id, candidates
+            )
+            async with db.begin():
+                checked = await db.get(GoogleObject, obj.id)
+                assert (
+                    checked.has_users is False
+                    and checked.updated_at > candidate.updated_at
+                )
+            remote["hasUsers"] = True
+        calls.clear()
 
     await worker.process(
         original, SimpleNamespace(request=request), redis, asyncio.Semaphore(1)
@@ -494,6 +513,36 @@ async def test_approved_synthetic_recipient_and_abandoned_attempt_reconcile(
         "عرض &lt;خاص&gt;" if language == "ar" else "Synthetic message"
     )
     assert "localizedHeader" not in notification and "localizedBody" not in notification
+
+    # A removal between campaigns must clear the cached positive and never POST.
+    remote["hasUsers"] = False
+    calls.clear()
+    async with factory.begin() as db:
+        assert (await db.get(GoogleObject, obj.id)).has_users is True
+        db.add(
+            Campaign(
+                merchant_id=merchant.id,
+                created_by_user_id=owner.id,
+                title="Second offer",
+                message="Synthetic update",
+                target_type=TargetType.ALL_CUSTOMERS,
+                status=CampaignStatus.SCHEDULED,
+                execution_key=uuid4(),
+            )
+        )
+    async with factory.begin() as db:
+        assert await worker.start_due(db)
+    async with factory.begin() as db:
+        [removed], _ = await worker.claim_recipients(db, True)
+    await worker.process(
+        removed, SimpleNamespace(request=request), redis, asyncio.Semaphore(1)
+    )
+    async with factory() as db:
+        row = await db.get(CampaignRecipient, (removed.campaign_id, person.id))
+        assert row.google_status == RecipientStatus.SKIPPED
+        assert row.last_error == "GOOGLE_PASS_NOT_SAVED_OR_ACTIVE"
+        assert (await db.get(GoogleObject, obj.id)).has_users is None
+    assert [method for method, _ in calls] == ["GET"]
 
 
 async def test_scheduled_campaign_checks_real_enrollment_consent_again_after_claim(

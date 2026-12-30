@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from urllib.parse import urlsplit
 from uuid import uuid4
+from zipfile import ZipFile
 
 import httpx
 import jwt
@@ -17,6 +18,7 @@ from app.features.authorization.registry import RoleName
 from app.features.customers.model import Customer
 from app.features.customers.proof import PROOF_COOKIE, _cipher
 from app.features.merchants.model import Merchant
+from app.features.marketing.model import Campaign
 from app.features.subscriptions.model import Subscription
 from app.features.subscriptions.transition import process_expirations
 from app.features.wallet import google_service, worker
@@ -34,11 +36,12 @@ PROJECT = "wallet-fixture"
 API = "/api/v1"
 
 
-async def enroll(client, branch, phone="+12025550143"):
+async def enroll(client, branch, phone="+12025550143", *, language="ar"):
     return await client.post(
         f"{API}/public/customers/enroll/{branch.registration_code}",
         json={
             "full_name": "Fixture Cardholder",
+            "consent_language": language,
             "date_of_birth": "1990-02-28",
             "phone": phone,
         },
@@ -717,6 +720,9 @@ async def test_two_providers_follow_ledger_and_worker_claims_are_isolated(
     monkeypatch,
     program_type,
 ):
+    monkeypatch.setattr(settings, "APPLE_WALLET_BALANCE_NOTIFICATIONS", True)
+    monkeypatch.setattr(settings, "GOOGLE_WALLET_BALANCE_NOTIFICATIONS", True)
+    language = "en" if program_type == "POINTS" else "ar"
     tenant = await make_tenant()
     merchant, branches = tenant
     owner = await make_user("dual-owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
@@ -733,7 +739,7 @@ async def test_two_providers_follow_ledger_and_worker_claims_are_isolated(
                 json={"program_type": program_type, "expected_version": version},
             )
             assert switched.status_code == 200, switched.text
-        await enroll(member, branches[0])
+        await enroll(member, branches[0], language=language)
         await reviewed(member, google_provider, merchant)
         object_id = decode(
             await member.post(issue_path(merchant)), google_configuration
@@ -747,6 +753,44 @@ async def test_two_providers_follow_ledger_and_worker_claims_are_isolated(
             f"{API}/public/customers/apple-wallet/{merchant.slug}"
         )
         assert apple.status_code == 200
+        google_provider.objects[object_id]["hasUsers"] = True
+        with ZipFile(BytesIO(apple.content)) as package:
+            original = json.loads(package.read("pass.json"))
+
+        async def check_alert(expected, *parts):
+            assert google_provider.balance_alerts[-1] == (
+                object_id,
+                {"string": str(expected)},
+            )
+            [detail] = google_provider.objects[object_id]["textModulesData"]
+            response = await member.get(
+                f"/apple-wallet/v1/passes/{original['passTypeIdentifier']}/{original['serialNumber']}",
+                headers={
+                    "Authorization": f"ApplePass {original['authenticationToken']}"
+                },
+            )
+            assert response.is_success
+            with ZipFile(BytesIO(response.content)) as package:
+                metadata = json.loads(package.read("pass.json"))
+                assert metadata["serialNumber"] == original["serialNumber"]
+                field = metadata["storeCard"]["headerFields"][0]
+                assert field["value"] == expected
+                for locale in ("ar", "en"):
+                    strings = package.read(f"{locale}.lproj/pass.strings").decode(
+                        "utf-16"
+                    )
+                    message = next(
+                        line
+                        for line in strings.splitlines()
+                        if field["changeMessage"] in line
+                    )
+                    assert message.count("%@") == 1
+                    for part in parts:
+                        assert part in message and part in detail["body"]
+                    assert str(expected) in detail["body"]
+            async with factory() as db:
+                assert await db.scalar(select(func.count()).select_from(Campaign)) == 0
+
         async with factory.begin() as db:
             customer = (await db.scalars(select(Customer))).one()
             jobs = await worker._claim_jobs(db, google=True)
@@ -786,6 +830,10 @@ async def test_two_providers_follow_ledger_and_worker_claims_are_isolated(
         earned = await staff.post(f"{loyalty}/transactions", json=earning_body)
         assert earned.status_code == 201, earned.text
         await sync_balance(10)
+        assert len(google_provider.balance_alerts) == 1
+        await check_alert(
+            10, "You earned 10 points" if language == "en" else "تمت إضافة 10 أختام"
+        )
         assert (
             await staff.post(f"{loyalty}/transactions", json=earning_body)
         ).status_code == 201
@@ -825,6 +873,11 @@ async def test_two_providers_follow_ledger_and_worker_claims_are_isolated(
         )
         assert redeemed.status_code == 201, redeemed.text
         await sync_balance(6)
+        assert len(google_provider.balance_alerts) == 2
+        if language == "en":
+            await check_alert(6, "Coffee", "4 points deducted")
+        else:
+            await check_alert(6, "اسم تجريبي", "خصم 4 أختام")
         for transaction, expected in ((redeemed, 10), (earned, 0)):
             reversal = await staff.post(
                 f"{loyalty}/transactions/{transaction.json()['id']}/reversals",
@@ -841,6 +894,10 @@ async def test_two_providers_follow_ledger_and_worker_claims_are_isolated(
             )
             assert reversal.status_code == 201, reversal.text
             await sync_balance(expected)
+            assert not google_provider.objects[object_id]["textModulesData"]
+        assert (
+            len(google_provider.balance_alerts) == 3
+        )  # Fourth update synchronized silently.
 
 
 @pytest.mark.integration
@@ -1285,5 +1342,74 @@ async def test_google_patch_readback_checks_persisted_state_without_a_second_wri
                 await client.synchronize("loyaltyClass", desired)
             assert rejected.value.differing_fields == ("programName", "textModulesData")
         assert sent == ["GET", "PATCH", "GET"]
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("explicit", [True, False])
+async def test_google_alert_quota_fallback_preserves_modules_and_respects_other_throttling(
+    google_configuration, explicit
+):
+    current = {
+        "id": f"{ISSUER}.object-" + "c" * 32,
+        "classId": f"{ISSUER}.class-" + "d" * 32,
+        "state": "ACTIVE",
+        "hasUsers": True,
+        "barcode": {"type": "QR_CODE", "value": "fixture"},
+        "textModulesData": [{"id": "other", "body": "Keep"}],
+        "loyaltyPoints": {"balance": {"string": "0"}},
+    }
+    desired = {
+        **current,
+        "textModulesData": [{"id": "latest-transaction", "body": "Earned one point"}],
+        "loyaltyPoints": {"balance": {"string": "1"}},
+    }
+    calls = []
+    checks = []
+
+    async def check():
+        checks.append(True)
+
+    def endpoint(request):
+        if request.method == "PATCH":
+            patch = json.loads(request.content)
+            calls.append(patch)
+            if "notifyPreference" in patch:
+                reason = "QuotaExceededException" if explicit else "rateLimitExceeded"
+                return httpx.Response(
+                    429,
+                    json={"error": {"errors": [{"reason": reason}]}},
+                    headers={"Retry-After": "123"},
+                )
+            current.update(patch)
+        return httpx.Response(200, json=current)
+
+    credentials = load_google_credentials()
+    credentials.token = "synthetic"
+    credentials.expiry = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(
+        hours=1
+    )
+    client = GoogleWallet(credentials, transport=httpx.MockTransport(endpoint))
+    try:
+        if explicit:
+            for _ in range(2):
+                await client.synchronize(
+                    "loyaltyObject", desired, notify_balance=True, before_write=check
+                )
+            assert len(calls) == len(checks) == 2
+            assert "notifyPreference" not in calls[-1]
+            assert current["loyaltyPoints"] == desired["loyaltyPoints"]
+            assert current["textModulesData"][0]["body"] == "Keep"
+        else:
+            with pytest.raises(GoogleError) as info:
+                await client.synchronize(
+                    "loyaltyObject", desired, notify_balance=True, before_write=check
+                )
+            assert (
+                info.value.code == "GOOGLE_RATE_LIMIT" and info.value.retry_after == 123
+            )
+            assert len(calls) == 1
+        assert calls[0]["notifyPreference"] == "notifyOnUpdate"
     finally:
         await client.aclose()

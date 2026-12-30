@@ -193,7 +193,7 @@
   "birthdayTitleAr": "العنوان بالعربية",
   "birthdayTitleEn": "العنوان بالإنجليزية",
   "titleLength": "استخدم ما يصل إلى ٨٠ حرفًا.",
-  "reasonUnavailable": "افتح الحملة لمراجعة النتيجة.",
+  "reasonUnavailable": "لا تتوفر تفاصيل إضافية.",
   "reason": {
     "GOOGLE_PASS_NOT_REPORTED_SAVED": "لم يؤكد Google حفظ هذه البطاقة.",
     "GOOGLE_PASS_NOT_SAVED_OR_ACTIVE": "بطاقة Google غير محفوظة أو لم تعد نشطة.",
@@ -209,7 +209,7 @@
     "BRANCH_COVERAGE_ENDED": "فرع التسجيل غير نشط أو انتهت تغطيته.",
     "SUBSCRIPTION_COVERAGE_ENDED": "انتهت تغطية الاشتراك.",
     "DAILY_LIMIT_REACHED": "تم بلوغ الحد اليومي للحملات.",
-    "GOOGLE_NOTIFICATION_QUOTA": "بلغت البطاقة حد الإشعارات اليومي.",
+    "GOOGLE_NOTIFICATION_QUOTA": "بلغت البطاقة حد التنبيهات خلال 24 ساعة.",
     "GOOGLE_MESSAGE_CAPACITY": "بلغت محفظة Google حد رسائل البطاقة.",
     "GOOGLE_RATE_LIMIT": "تحدّ Google مؤقتًا من إرسال الإشعارات.",
     "APPLE_PASS_LIMIT_REACHED": "بلغت البطاقة حد الإشعارات اليومي.",
@@ -217,6 +217,27 @@
     "MARKETING_DISABLED": "الإرسال الترويجي معطّل لهذا التاجر.",
     "CUSTOMER_INACTIVE": "هذا العميل غير نشط.",
     "BIRTHDAY_AUTOMATION_DISABLED": "تم إيقاف إشعارات أعياد الميلاد التلقائية.",
-    "REWARD_NO_LONGER_ELIGIBLE": "لم يعد العميل مؤهلًا لهذه المكافأة."
-  }
+    "REWARD_NO_LONGER_ELIGIBLE": "لم يعد العميل مؤهلًا لهذه المكافأة.",
+    "GOOGLE_RECONCILIATION_PENDING": "يجري التحقق من قبول Google للرسالة.",
+    "GOOGLE_SEND_STARTED": "بانتظار رد Google.",
+    "GOOGLE_ATTEMPTS_EXHAUSTED": "بلغت المحاولات الحد الأقصى.",
+    "GOOGLE_LINK_NOT_PASS_RELATED": "استخدم رابطًا من موقع الولاء.",
+    "GOOGLE_ACCESS_DENIED": "رفضت Google الوصول. تواصل مع دعم المنصة.",
+    "GOOGLE_RESOURCE_MISMATCH": "لم تتطابق بيانات البطاقة. تواصل مع دعم المنصة.",
+    "APNS_CREDENTIAL_REJECTED": "رفضت Apple بيانات الاتصال. تواصل مع دعم المنصة.",
+    "APNS_RATE_LIMITED": "قيّدت Apple طلبات التحديث.",
+    "APNS_REQUEST_REJECTED": "رفضت Apple طلب تحديث البطاقة.",
+    "GOOGLE_UNAVAILABLE": "تعذّر الاتصال بخدمة Google مؤقتًا.",
+    "GOOGLE_TRANSPORT": "تعذّر الاتصال بخدمة Google.",
+    "GOOGLE_COORDINATION_UNAVAILABLE": "كانت الخدمة مشغولة.",
+    "GOOGLE_REQUEST_REJECTED": "رفضت Google الرسالة.",
+    "APNS_SERVER_ERROR": "تعذّر الاتصال بخدمة Apple مؤقتًا.",
+    "APNS_TRANSPORT_ERROR": "تعذّر الاتصال بخدمة Apple."
+  },
+  "deliveryNote": "تقبل Apple طلب تحديث البطاقة وتقبل Google رسالة على البطاقة. لا يؤكد أي منهما ظهور التنبيه على الجهاز أو صدور صوت أو اهتزاز.",
+  "retryQueued": "في انتظار إعادة المحاولة",
+  "unconfirmed": "النتيجة غير مؤكدة",
+  "attemptsUnavailable": "تُسجَّل المحاولات لكل تحديث للبطاقة",
+  "balanceRequests": "طلبات التنبيه بتغيّر الرصيد",
+  "balanceLimits": "تخضع تنبيهات الكسب والاستبدال لحدود المحفظة وإعدادات الجهاز، ولا تُحتسب ضمن حد الحملات اليومي."
 }

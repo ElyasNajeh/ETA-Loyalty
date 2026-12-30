@@ -58,7 +58,27 @@ export function NotificationSettings() {
         {t('marketingOwner.notificationSettings')}
       </summary>
       <QuerySection query={policy}>
-        {(data) => <RewardAlerts enabled={data.reward_alerts_enabled ?? false} />}
+        {(data) => (
+          <>
+            <div className="grid gap-1 py-3 text-sm">
+              <p className="font-semibold">{t('marketingOwner.balanceRequests')}</p>
+              {(['APPLE', 'GOOGLE'] as const).map((provider) => {
+                const enabled =
+                  provider === 'APPLE'
+                    ? data.apple_balance_notifications
+                    : data.google_balance_notifications
+                return (
+                  <p key={provider}>
+                    {t(`marketingOwner.provider.${provider}`)} ·{' '}
+                    {t(enabled ? 'owner.enabled' : 'owner.disabled')}
+                  </p>
+                )
+              })}
+              <p className="text-muted-foreground">{t('marketingOwner.balanceLimits')}</p>
+            </div>
+            <RewardAlerts enabled={data.reward_alerts_enabled ?? false} />
+          </>
+        )}
       </QuerySection>
     </details>
   )

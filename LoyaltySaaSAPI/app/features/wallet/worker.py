@@ -332,6 +332,14 @@ async def _finish(
             else:
                 row.apple_status = RecipientStatus.SKIPPED
                 row.apple_skip_reason = "APPLE_PASS_NOT_REGISTERED"
+            log_event(
+                logging.INFO,
+                "apple_campaign_recipient_result",
+                campaign_id=str(row.campaign_id),
+                status=row.apple_status.value,
+                reason=row.apple_skip_reason,
+                attempt=claim.attempts,
+            )
 
 
 async def _process(

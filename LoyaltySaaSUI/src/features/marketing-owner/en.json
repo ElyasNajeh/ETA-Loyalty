@@ -193,7 +193,7 @@
   "birthdayTitleAr": "Arabic heading",
   "birthdayTitleEn": "English heading",
   "titleLength": "Use up to 80 characters.",
-  "reasonUnavailable": "Open the campaign to review this result.",
+  "reasonUnavailable": "No further details are available.",
   "reason": {
     "GOOGLE_PASS_NOT_REPORTED_SAVED": "Google has not reported this card as saved.",
     "GOOGLE_PASS_NOT_SAVED_OR_ACTIVE": "The Google card is not saved or is no longer active.",
@@ -209,7 +209,7 @@
     "BRANCH_COVERAGE_ENDED": "The registration branch is inactive or its coverage ended.",
     "SUBSCRIPTION_COVERAGE_ENDED": "Subscription coverage ended.",
     "DAILY_LIMIT_REACHED": "The daily campaign allowance was reached.",
-    "GOOGLE_NOTIFICATION_QUOTA": "The card has reached its daily notification allowance.",
+    "GOOGLE_NOTIFICATION_QUOTA": "The notification limit for this card was reached within 24 hours.",
     "GOOGLE_MESSAGE_CAPACITY": "Google Wallet has reached the card's message limit.",
     "GOOGLE_RATE_LIMIT": "Google is temporarily limiting notification delivery.",
     "APPLE_PASS_LIMIT_REACHED": "The card has reached its daily notification allowance.",
@@ -217,6 +217,27 @@
     "MARKETING_DISABLED": "Promotional delivery is disabled for this merchant.",
     "CUSTOMER_INACTIVE": "This customer is inactive.",
     "BIRTHDAY_AUTOMATION_DISABLED": "Automatic birthday notifications were paused.",
-    "REWARD_NO_LONGER_ELIGIBLE": "The customer is no longer eligible for this reward."
-  }
+    "REWARD_NO_LONGER_ELIGIBLE": "The customer is no longer eligible for this reward.",
+    "GOOGLE_RECONCILIATION_PENDING": "Checking whether Google accepted the message.",
+    "GOOGLE_SEND_STARTED": "Awaiting Google’s response.",
+    "GOOGLE_ATTEMPTS_EXHAUSTED": "The retry limit was reached.",
+    "GOOGLE_LINK_NOT_PASS_RELATED": "Use a link on the loyalty site.",
+    "GOOGLE_ACCESS_DENIED": "Google denied access. Contact platform support.",
+    "GOOGLE_RESOURCE_MISMATCH": "The card details did not match. Contact platform support.",
+    "APNS_CREDENTIAL_REJECTED": "Apple rejected the connection credentials. Contact platform support.",
+    "APNS_RATE_LIMITED": "Apple limited the update requests.",
+    "APNS_REQUEST_REJECTED": "Apple rejected the pass update request.",
+    "GOOGLE_UNAVAILABLE": "Google was temporarily unavailable.",
+    "GOOGLE_TRANSPORT": "Could not reach Google.",
+    "GOOGLE_COORDINATION_UNAVAILABLE": "The service was busy.",
+    "GOOGLE_REQUEST_REJECTED": "Google rejected the message.",
+    "APNS_SERVER_ERROR": "Apple was temporarily unavailable.",
+    "APNS_TRANSPORT_ERROR": "Could not reach Apple."
+  },
+  "deliveryNote": "Apple accepts a pass refresh request. Google accepts a message on the card. Neither confirms that the device displayed an alert, played a sound or vibrated.",
+  "retryQueued": "Queued for retry",
+  "unconfirmed": "Outcome unknown",
+  "attemptsUnavailable": "Attempts tracked per pass update",
+  "balanceRequests": "Balance alert requests",
+  "balanceLimits": "Earning and redemption alerts depend on Wallet limits and device settings. They do not use the daily campaign allowance."
 }

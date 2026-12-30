@@ -125,6 +125,8 @@ async def send_message(
             "POST", f"{path}/addMessage", {"message": message}
         )
     except GoogleError as exc:
+        if exc.code == "GOOGLE_NOTIFICATION_QUOTA":
+            return Outcome(RecipientStatus.SKIPPED, exc.code)
         if exc.status == 429:
             return _retryable(exc)
         if exc.retry_after is None and exc.status != 409:

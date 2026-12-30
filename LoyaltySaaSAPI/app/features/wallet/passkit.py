@@ -24,6 +24,7 @@ from app.features.loyalty.model import (
     ProgramType,
     RoundingMode,
 )
+from app.features.wallet.activity import Activity
 from app.features.wallet.stamp_artwork import stamp_artwork
 
 
@@ -150,6 +151,7 @@ class PassContent:
     stamp_style: dict | None = None
     stamp_image: bytes | None = field(default=None, repr=False)
     earning_rules_ar: str | None = None
+    activity: Activity | None = None
 
 
 def earning_rules(program: LoyaltySettings) -> str:
@@ -249,8 +251,12 @@ def _metadata(
     if content.active and settings.APPLE_WALLET_BALANCE_NOTIFICATIONS:
         points["changeMessage"] = localized(
             "balance_changed",
-            f"{source['en']}: Your loyalty balance is now %@ {'stamps' if stamps else 'points'}.",
-            f"{source['ar']}: رصيد الولاء الآن %@ {'ختم' if stamps else 'نقطة'}.",
+            content.activity.change_message(source, "en")
+            if content.activity
+            else f"{source['en'].replace('%', '%%')}: Your loyalty balance is now %@ {'stamps' if stamps else 'points'}.",
+            content.activity.change_message(source, "ar")
+            if content.activity
+            else f"{source['ar'].replace('%', '%%')}: رصيد الولاء الآن %@ {'ختم' if stamps else 'نقطة'}.",
         )
     fields = {
         "headerFields": [points],

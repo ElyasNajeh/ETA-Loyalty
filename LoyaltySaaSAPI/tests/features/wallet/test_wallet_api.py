@@ -17,6 +17,7 @@ from sqlalchemy import event, func, select, update
 
 from app.core.config import settings
 from app.features.audit.model import AuditLog
+from app.features.branches.model import Branch
 from app.features.authorization.registry import CUSTOMERS_VIEW, RoleName
 from app.features.customers.model import Customer
 from app.features.customers.proof import PROOF_COOKIE, _cipher
@@ -1214,3 +1215,42 @@ async def test_stamp_branch_art_and_public_program_preserve_wallet_identity(
         with Image.open(BytesIO(assets["strip@3x.png"])) as art:
             assert art.size == (1125, 369)
         assert updated["storeCard"]["headerFields"][0]["label"] == "wallet.stamps"
+
+
+async def test_signed_new_and_registered_pass_use_both_configured_500m_branches(
+    wallet_browser, factory, make_tenant
+):
+    merchant, branches = await make_tenant()
+    async with wallet_browser() as member, wallet_browser() as second:
+        await enroll(member, branches[0])
+        initial, _ = package(await issue(member, merchant))
+        poll, registration, download, auth = paths(initial)
+        assert (
+            await member.post(registration, json={"pushToken": "ab" * 32}, headers=auth)
+        ).status_code == 201
+        tag = (await member.get(poll)).json()["lastUpdated"]
+        async with factory.begin() as db:
+            for i, branch in enumerate(branches):
+                await db.execute(
+                    update(Branch)
+                    .where(Branch.id == branch.id)
+                    .values(
+                        latitude=31 + i,
+                        longitude=35,
+                        proximity_enabled=True,
+                        proximity_radius=500,
+                    )
+                )
+        updated = await member.get(poll, params={"passesUpdatedSince": tag})
+        assert updated.json()["serialNumbers"] == [initial["serialNumber"]]
+        await enroll(second, branches[1], "+12025550144")
+        for response in (
+            await member.get(download, headers=auth),
+            await issue(second, merchant),
+        ):
+            data, files = package(response)
+            assert files["signature"]
+            assert data["maxDistance"] == 500
+            assert {
+                (loc["latitude"], loc["longitude"]) for loc in data["locations"]
+            } == {(31, 35), (32, 35)}

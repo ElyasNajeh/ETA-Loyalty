@@ -1395,6 +1395,7 @@ test('campaign cards preserve filters through history and cancel a scheduled cam
   let cancelled = 0
   const { user, router } = open('/merchant/marketing?tab=campaigns&view=cards&status=SCHEDULED')
   server.use(
+    http.get(`${base}/my/marketing/birthday`, () => HttpResponse.json(null)),
     http.get(`${base}/my/marketing/campaigns`, ({ request }) => {
       const params = new URL(request.url).searchParams
       expect(params.get('status')).toBe('SCHEDULED')
@@ -1606,13 +1607,49 @@ test('notification history shows the Google skip reason and exposes reward alert
     http.get(`${base}/my/marketing/notifications`, ({ request }) => {
       const state = new URL(request.url).searchParams.get('status')
       states.push(state)
-      return HttpResponse.json(fixturePage(state === 'FAILED' ? [] : [row]))
+      return HttpResponse.json(
+        fixturePage(
+          state === 'FAILED'
+            ? []
+            : [
+                row,
+                {
+                  ...row,
+                  provider: 'APPLE',
+                  status: 'ACCEPTED',
+                  reason: null,
+                  name: 'Apple update',
+                },
+                {
+                  ...row,
+                  campaign_id: east,
+                  status: 'PENDING',
+                  reason: 'GOOGLE_RATE_LIMIT',
+                  name: 'Retry',
+                },
+                {
+                  ...row,
+                  campaign_id: west,
+                  status: 'SKIPPED',
+                  reason: 'GOOGLE_NOTIFICATION_QUOTA',
+                  name: 'Limited',
+                },
+              ],
+        ),
+      )
     }),
   )
   await waitFor(() =>
     expect(screen.getByText('The Google card is not saved or is no longer active.')).toBeVisible(),
   )
+  expect(screen.getByText(/Neither confirms/)).toBeVisible()
+  expect(screen.getByText('Queued for retry')).toBeVisible()
+  expect(screen.getByText(/Google is temporarily limiting/)).toBeVisible()
+  expect(screen.getByText(/notification limit for this card/)).toBeVisible()
+  expect(screen.getByRole('img', { name: 'Attempts tracked per pass update' })).toBeVisible()
   await user.click(screen.getByText('Notification settings'))
+  expect(screen.getByText('Apple Wallet · Active')).toBeVisible()
+  expect(screen.getByText('Google Wallet · Inactive')).toBeVisible()
   expect(
     screen.getByRole('checkbox', { name: 'Automatic reward eligibility alerts' }),
   ).toBeVisible()
@@ -1875,4 +1912,90 @@ test('birthday settings validate the local schedule and save both language messa
       message_en: 'Happy birthday!',
     },
   ])
+})
+
+test('reward alert changes keep the draft after a failed save and refresh only policy on success', async () => {
+  const { user } = open('/merchant/marketing?tab=notifications')
+  let writes = 0
+  let reads = 0
+  let reports = 0
+  server.use(
+    http.get(`${base}/my/marketing/policy`, () => {
+      reads++
+      return HttpResponse.json({
+        marketing_enabled: true,
+        reward_alerts_enabled: writes === 2,
+        apple_balance_notifications: false,
+        google_balance_notifications: true,
+      })
+    }),
+    http.get(`${base}/analytics/merchant/marketing`, () => {
+      reports++
+      return HttpResponse.json({
+        total_campaigns: 0,
+        distinct_targeted_customers: 0,
+        statuses: {},
+        google: { accepted: 0, failed: 0, skipped: 0, pending: 0 },
+        apple: { accepted: 0, failed: 0, skipped: 0, pending: 0 },
+      })
+    }),
+    http.get(`${base}/my/marketing/notifications`, () => HttpResponse.json(fixturePage([]))),
+    http.put(`${base}/my/marketing/reward-alerts`, async ({ request }) => {
+      expect(await request.json()).toEqual({ enabled: true })
+      writes++
+      if (writes === 1) return HttpResponse.json(problem('SERVICE_UNAVAILABLE'), { status: 503 })
+      return HttpResponse.json({ reward_alerts_enabled: true })
+    }),
+  )
+  await user.click(await screen.findByText('Notification settings'))
+  const toggle = await screen.findByRole('checkbox', {
+    name: 'Automatic reward eligibility alerts',
+  })
+  expect(screen.getByText('Google Wallet · Active')).toBeVisible()
+  await user.click(toggle)
+  const save = screen.getByRole('button', { name: 'Save changes' })
+  await user.click(save)
+  expect(await screen.findByRole('alert')).toBeVisible()
+  expect(toggle).toBeChecked()
+  expect(reads).toBe(1)
+  await user.click(save)
+  await waitFor(() => expect(reads).toBe(2))
+  await waitFor(() => expect(toggle).toBeEnabled())
+  expect(save).toBeDisabled()
+  expect(toggle).toBeChecked()
+  expect(writes).toBe(2)
+  expect(reports).toBe(1)
+})
+
+test('marketing overview shows blocked providers and opens only recent server results', async () => {
+  open('/merchant/marketing')
+  server.use(
+    http.get(`${base}/my/marketing/policy`, () =>
+      HttpResponse.json({
+        marketing_enabled: true,
+        apple_delivery_blocker: 'APPLE_PROMOTIONS_DISABLED',
+        google_delivery_blocker: 'GOOGLE_PROMOTIONS_DISABLED',
+      }),
+    ),
+    http.get(`${base}/analytics/merchant/marketing`, () =>
+      HttpResponse.json({
+        total_campaigns: 1,
+        distinct_targeted_customers: 1,
+        statuses: { SENDING: 1 },
+        google: { accepted: 0, failed: 0, skipped: 0, pending: 1 },
+        apple: { accepted: 0, failed: 0, skipped: 1, pending: 0 },
+      }),
+    ),
+    http.get(`${base}/my/marketing/campaigns`, ({ request }) => {
+      const params = new URL(request.url).searchParams
+      expect(params.get('page_size')).toBe('5')
+      expect(params.get('sort_direction')).toBe('desc')
+      return HttpResponse.json(fixturePage([{ id: east, title: 'Member news', status: 'SENDING' }]))
+    }),
+  )
+  expect(await screen.findByText(/delivery are unavailable/i)).toBeVisible()
+  expect(await screen.findByRole('link', { name: 'Member news' })).toHaveAttribute(
+    'href',
+    `/merchant/marketing/${east}`,
+  )
 })

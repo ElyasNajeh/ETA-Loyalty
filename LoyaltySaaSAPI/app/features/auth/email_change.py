@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.errors import APIError
-from app.core.redis import limit_request
+from app.core.redis import limit_request, reserve_daily_slot
 from app.core.security import TokenClaims, scoped_digest
 from app.features.auth import brevo
 from app.features.auth.model import AuthSession, EmailChangeChallenge
@@ -28,18 +28,6 @@ from app.features.users.model import User
 CODE_LIFETIME = timedelta(minutes=10)
 VERIFIED_LIFETIME = timedelta(minutes=5)
 COOLDOWN = timedelta(seconds=60)
-_ROLLING_BUDGET = """
-local t = redis.call('TIME')
-local now = t[1] * 1000 + math.floor(t[2] / 1000)
-redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - 86400000)
-if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[1]) then
-    local oldest = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')[2]
-    return math.max(1, math.ceil((tonumber(oldest) + 86400000 - now) / 1000))
-end
-redis.call('ZADD', KEYS[1], now, ARGV[2])
-redis.call('PEXPIRE', KEYS[1], 86400000)
-return 0
-"""
 
 
 def _wait(code: str, seconds: int) -> APIError:
@@ -78,12 +66,10 @@ async def _limits(
 
 async def _budget(redis: Redis) -> None:
     try:
-        wait = await redis.eval(
-            _ROLLING_BUDGET,
-            1,
+        wait = await reserve_daily_slot(
+            redis,
             f"loyaltysaas:{settings.APP_ENV}:brevo:email-budget",
             settings.BREVO_DAILY_LIMIT,
-            str(uuid4()),
         )
     except RedisError:
         raise _unavailable() from None

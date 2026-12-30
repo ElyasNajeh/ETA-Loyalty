@@ -380,7 +380,7 @@ async def _finish(claim: Claim, result: Outcome) -> None:
         seconds = max(delay, 5 * 2 ** max(0, claim.attempt_count - 1)) + uniform(0, 2.5)
         delay = timedelta(seconds=seconds)
     async with SessionLocal.begin() as db:
-        await db.execute(
+        updated = await db.execute(
             update(CampaignRecipient)
             .where(*_owned(claim))
             .values(
@@ -391,6 +391,15 @@ async def _finish(claim: Claim, result: Outcome) -> None:
                 if status == RecipientStatus.ACCEPTED
                 else None,
             )
+        )
+    if updated.rowcount:
+        log_event(
+            logging.INFO,
+            "google_campaign_recipient_result",
+            campaign_id=str(claim.campaign_id),
+            status=status.value,
+            reason=reason,
+            attempt=claim.attempt_count,
         )
 
 
@@ -473,6 +482,19 @@ async def _attempt(claim: Claim, client: GoogleWallet, redis: Redis) -> Outcome 
             reconcile_only=claim.reconcile_only,
             allow_send=allow_send,
         )
+        if outcome.reason == "GOOGLE_PASS_NOT_SAVED_OR_ACTIVE":
+            # Drop a stale positive observation under the same object lock as sync.
+            async with SessionLocal.begin() as db:
+                await db.execute(
+                    update(GoogleObject)
+                    .where(
+                        GoogleObject.id == row.target,
+                        GoogleObject.merchant_id == claim.merchant_id,
+                        GoogleObject.customer_id == claim.customer_id,
+                        GoogleObject.has_users.is_(True),
+                    )
+                    .values(has_users=None, updated_at=func.clock_timestamp())
+                )
         await _finish(claim, outcome)
         return None
     finally:
@@ -499,6 +521,12 @@ async def process(
                 RecipientStatus.PENDING, "GOOGLE_COORDINATION_UNAVAILABLE", 15
             )
         except TimeoutError:
+            log_event(
+                logging.WARNING,
+                "google_campaign_recipient_timeout",
+                campaign_id=str(claim.campaign_id),
+                attempt=claim.attempt_count,
+            )
             # Leave the claim for a read-only reconciliation because the POST may have been accepted.
             return
     if outcome is not None:
