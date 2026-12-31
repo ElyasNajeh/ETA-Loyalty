@@ -2065,6 +2065,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/my/marketing/reactivation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reactivation Settings */
+        get: operations["reactivation_settings_api_v1_my_marketing_reactivation_get"];
+        /** Update Reactivation Settings */
+        put: operations["update_reactivation_settings_api_v1_my_marketing_reactivation_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/my/marketing/reward-alerts": {
         parameters: {
             query?: never;
@@ -3857,6 +3875,12 @@ export interface components {
             scheduled_at: string | null;
             /** Selected Customer Ids */
             selected_customer_ids?: string[];
+            /**
+             * Source
+             * @default MANUAL
+             * @enum {string}
+             */
+            source: "MANUAL" | "BIRTHDAY" | "REACTIVATION" | "REWARD";
             /** Started At */
             started_at: string | null;
             status: components["schemas"]["CampaignStatus"];
@@ -4174,6 +4198,12 @@ export interface components {
             name?: string | null;
             /** Scheduled At */
             scheduled_at: string | null;
+            /**
+             * Source
+             * @default MANUAL
+             * @enum {string}
+             */
+            source: "MANUAL" | "BIRTHDAY" | "REACTIVATION" | "REWARD";
             /** Started At */
             started_at: string | null;
             status: components["schemas"]["CampaignStatus"];
@@ -4435,6 +4465,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Date Of Birth */
+            date_of_birth?: string | null;
             /** Full Name */
             full_name: string;
             /**
@@ -7362,6 +7394,65 @@ export interface components {
             /** Rank */
             rank: number;
         };
+        /** ReactivationScheduleView */
+        ReactivationScheduleView: {
+            /** @default GOOGLE */
+            delivery_provider: components["schemas"]["DeliveryProvider"];
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Inactivity Days
+             * @default 20
+             */
+            inactivity_days: number;
+            last_execution?: components["schemas"]["CampaignView"] | null;
+            /**
+             * Local Time
+             * Format: time
+             */
+            local_time: string;
+            /** Message Ar */
+            message_ar: string;
+            /** Message En */
+            message_en: string;
+            /** Next Run At */
+            next_run_at: string | null;
+            /** Title Ar */
+            title_ar?: string | null;
+            /** Title En */
+            title_en?: string | null;
+        };
+        /** ReactivationSettings */
+        ReactivationSettings: {
+            /** @default GOOGLE */
+            delivery_provider: components["schemas"]["DeliveryProvider"];
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Inactivity Days
+             * @default 20
+             */
+            inactivity_days: number;
+            /**
+             * Local Time
+             * Format: time
+             */
+            local_time: string;
+            /** Message Ar */
+            message_ar: string;
+            /** Message En */
+            message_en: string;
+            /** Title Ar */
+            title_ar?: string | null;
+            /** Title En */
+            title_en?: string | null;
+        };
         /** RecentActivity */
         RecentActivity: {
             /** Amount */
@@ -8164,6 +8255,50 @@ export interface components {
             upcoming: {
                 [key: string]: number;
             };
+        };
+        /** SupportCustomerDetail */
+        SupportCustomerDetail: {
+            /** Branch Names */
+            branch_names?: {
+                [key: string]: components["schemas"]["WorkspaceDisplayName"];
+            } | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Full Name */
+            full_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Active */
+            is_active: boolean;
+            loyalty?: components["schemas"]["CustomerLoyaltyDetails"] | null;
+            /** Loyalty Code */
+            loyalty_code?: string | null;
+            /**
+             * Merchant Id
+             * Format: uuid
+             */
+            merchant_id: string;
+            /** Phone */
+            phone: string;
+            /** Points Balance */
+            points_balance?: number | string | null;
+            /**
+             * Registration Branch Id
+             * Format: uuid
+             */
+            registration_branch_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            voucher_balance?: components["schemas"]["VoucherBalance"] | null;
         };
         /**
          * TargetType
@@ -12329,7 +12464,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CustomerDetail"];
+                    "application/json": components["schemas"]["SupportCustomerDetail"];
                 };
             };
             /** @description Unauthorized */
@@ -17710,6 +17845,122 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    reactivation_settings_api_v1_my_marketing_reactivation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReactivationScheduleView"] | null;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_reactivation_settings_api_v1_my_marketing_reactivation_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReactivationSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReactivationScheduleView"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

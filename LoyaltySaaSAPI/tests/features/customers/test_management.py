@@ -65,6 +65,7 @@ async def test_cross_branch_access_permissions_and_cross_merchant_guards(
             "registration_branch_id"
         ] == str(branches[1].id)
         assert customer["merchant_id"] == str(merchant.id)
+        assert "date_of_birth" not in customer
         assert (
             await owner.post(STAFF, json={**payload, "phone": "00970599123456"})
         ).status_code == 409
@@ -135,7 +136,11 @@ async def test_cross_branch_access_permissions_and_cross_merchant_guards(
             result.json()["total"] == 1
             and result.json()["items"][0]["id"] == customer["id"]
         )
-        assert (await employee.get(prefix)).status_code == 200
+        assert "date_of_birth" not in result.json()["items"][0]
+        for permitted in (employee, owner):
+            detail = await permitted.get(prefix)
+            assert detail.status_code == 200
+            assert detail.json()["date_of_birth"] == "1990-02-28"
         assert (await employee.get(f"{STAFF}?search=Foreign")).json()["total"] == 0
         assert (
             await employee.patch(prefix, json={"full_name": "Denied"})
@@ -221,7 +226,9 @@ async def test_cross_branch_access_permissions_and_cross_merchant_guards(
         assert (await admin.get(STAFF)).status_code == 403
         assert (await admin.post(STAFF, json=payload)).status_code == 403
         assert (await admin.get(f"{admin_root}?page_size=1")).json()["total"] == 2
-        assert (await admin.get(f"{admin_root}/{customer['id']}")).status_code == 200
+        support_detail = await admin.get(f"{admin_root}/{customer['id']}")
+        assert support_detail.status_code == 200
+        assert "date_of_birth" not in support_detail.json()
         assert (await admin.get(f"{admin_root}/{foreign_id}")).status_code == 404
         assert (await admin.get(f"{admin_root}/count")).json()["total"] == 2
         assert (

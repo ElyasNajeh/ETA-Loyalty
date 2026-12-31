@@ -6,8 +6,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.business_time import BUSINESS_ZONE
-from app.features.customers.model import Customer
 from app.features.branches.model import Branch
+from app.features.customers.model import Customer
 from app.features.marketing import service
 from app.features.marketing.audience import birthday_predicate
 from app.features.marketing.model import (
@@ -15,18 +15,16 @@ from app.features.marketing.model import (
     Campaign,
     CampaignRecipient,
     CampaignStatus,
-    DeliveryProvider,
     TargetType,
 )
+from app.features.marketing.recurring import claim_due
 from app.features.marketing.schema import (
     AudienceFilters,
     BirthdayScheduleView,
     BirthdaySettings,
     CampaignView,
 )
-from app.features.merchants.model import Merchant
 from app.features.subscriptions.access import covered
-from app.features.users.model import OWNER_ROLE, User
 
 
 async def read(db: AsyncSession, merchant_id: UUID) -> BirthdayScheduleView | None:
@@ -80,59 +78,11 @@ async def save(
 
 
 async def enqueue_due(db: AsyncSession) -> bool:
-    apple_blocked = service.apple_blocker() is not None
-    google_blocked = service.google_blocker() is not None
-    if apple_blocked and google_blocked:
-        return False
-    now = await db.scalar(select(func.clock_timestamp()))
-    tenant = await db.scalar(
-        select(BirthdaySchedule.merchant_id)
-        .where(BirthdaySchedule.enabled, BirthdaySchedule.next_run_at <= now)
-        .order_by(BirthdaySchedule.next_run_at, BirthdaySchedule.merchant_id)
-        .limit(1)
-    )
-    if tenant is None:
-        return False
-    # Keep the same lock order as owner writes and manual campaign scheduling.
-    merchant = await db.scalar(
-        select(Merchant).where(Merchant.id == tenant).with_for_update(skip_locked=True)
-    )
-    if merchant is None:
-        return False
-    schedule = await db.get(BirthdaySchedule, tenant)
-    if schedule is None or not schedule.enabled or schedule.next_run_at > now:
-        return False
-
+    schedule, now, advanced = await claim_due(db, BirthdaySchedule)
+    if schedule is None or now is None:
+        return advanced
+    tenant = schedule.merchant_id
     local = now.astimezone(BUSINESS_ZONE)
-    send_at = datetime.combine(local.date(), schedule.local_time, BUSINESS_ZONE)
-    if send_at > local:
-        schedule.next_run_at = send_at
-        return True
-    schedule.next_run_at = datetime.combine(
-        local.date() + timedelta(days=1), schedule.local_time, BUSINESS_ZONE
-    )
-    if not (
-        merchant.is_active
-        and merchant.marketing_enabled
-        and (
-            schedule.delivery_provider != DeliveryProvider.GOOGLE or not google_blocked
-        )
-        and (schedule.delivery_provider != DeliveryProvider.APPLE or not apple_blocked)
-        and await db.scalar(select(covered(tenant)))
-        and await db.scalar(
-            select(User.id)
-            .where(
-                User.id == schedule.owner_id,
-                User.merchant_id == tenant,
-                User.role_id == OWNER_ROLE,
-                User.is_active,
-            )
-            .with_for_update(read=True)
-        )
-        and await service.used_today(db, tenant, now) < merchant.marketing_daily_limit
-    ):
-        return True
-
     occurrence = local.date() + timedelta(days=schedule.days_before)
     recipient = CampaignRecipient.__table__
     matches = (

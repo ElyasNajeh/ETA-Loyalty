@@ -3,7 +3,13 @@ from sqlalchemy import func, or_, select
 from app.features.branches.model import Branch
 from app.features.customers.model import Customer
 from app.features.customers.proof import has_promotional_consent
-from app.features.marketing.model import Campaign, CampaignRecipient, RecipientStatus
+from app.features.marketing.model import (
+    Campaign,
+    CampaignRecipient,
+    DeliveryProvider,
+    RecipientStatus,
+)
+from app.features.marketing.reactivation import still_eligible as reactivation_eligible
 from app.features.marketing.reward_alerts import still_eligible
 from app.features.merchants.model import Merchant
 from app.features.subscriptions.access import continuously_covered
@@ -47,6 +53,10 @@ def latest_offer(merchant_id, customer_id):
             or_(
                 Campaign.reward_origin_id.is_(None),
                 Merchant.reward_alerts_enabled & still_eligible(),
+            ),
+            or_(
+                ~Campaign.reactivation,
+                reactivation_eligible(provider=DeliveryProvider.APPLE),
             ),
             select(Branch.id)
             .where(

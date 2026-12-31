@@ -61,15 +61,15 @@ Application paths in the table are relative to `/api/v1`. Health and Apple Walle
 | `PUT /my/employees/{user_id}/permissions` | Owner | — | Own merchant | Live owner / operational coverage | `IdentityResponse` |
 | `PUT /my/employees/{user_id}/password` | Owner | — | Own merchant | Live owner / operational coverage | `Status and headers` |
 | `PUT /my/employees/{user_id}/status` | Owner | — | Own merchant | Live owner / operational coverage | `UserResponse` |
-| `GET /my/customers` | Owner / Employee | `customers.view` | Own merchant | Live account / employee coverage. Only the owner can read or sort by the total points balance in this list. | `PaginatedResponse[CustomerListRow]` |
-| `GET /my/customers/{customer_id}` | Owner / Employee | `customers.view` | Own merchant | Live account / employee coverage | `CustomerDetail` |
+| `GET /my/customers` | Owner / Employee | `customers.view` | Own merchant | Live account / employee coverage. Both roles may read the displayed balance. Only the owner can sort by total points balance. | `PaginatedResponse[CustomerListRow]` |
+| `GET /my/customers/{customer_id}` | Owner / Employee | `customers.view` | Own merchant | Live account / employee coverage. Optional birth date appears only in this staff detail response. | `CustomerDetail` |
 | `POST /my/customers` | Owner / Employee | `customers.create` | Own merchant / employee branch | Live account / employee coverage | `CustomerResponse` |
 | `PATCH /my/customers/{customer_id}` | Owner / Employee | `customers.update` | Own merchant | Live account / employee coverage | `CustomerResponse` |
 | `PUT /my/customers/{customer_id}/status` | Owner / Employee | `customers.change_status` | Own merchant | Live account / employee coverage | `CustomerResponse` |
 | `POST /my/customers/{customer_id}/recovery-links` | Owner / Employee | `customers.recover` | Own merchant | Live account / employee coverage | `RecoveryLink` |
-| `GET /merchants/{merchant_id}/customers` | Admin | — | Named merchant / nested IDs | Live administrator | `PaginatedResponse[CustomerResponse]` |
+| `GET /merchants/{merchant_id}/customers` | Admin | — | Named merchant / nested IDs | Live administrator | `PaginatedResponse[CustomerListRow]` |
 | `GET /merchants/{merchant_id}/customers/count` | Admin | — | Named merchant / nested IDs | Live administrator | `CustomerCount` |
-| `GET /merchants/{merchant_id}/customers/{customer_id}` | Admin | — | Named merchant / nested IDs | Live administrator | `CustomerDetail` |
+| `GET /merchants/{merchant_id}/customers/{customer_id}` | Admin | — | Named merchant / nested IDs | Live administrator | `SupportCustomerDetail` |
 | `GET /my/branches/{branch_id}/registration` | Owner / Employee | `customers.create` | Own merchant / employee branch | Live account / employee coverage | `RegistrationLink` |
 | `GET /public/customers/enroll/{code}` | Public | — | Active registration branch + coverage | Public policy | `EnrollmentPage` |
 | `GET /public/customers/enroll/{code}/logo` | Public | — | Active registration branch + coverage | Public policy | `PNG` |
@@ -81,7 +81,7 @@ Application paths in the table are relative to `/api/v1`. Health and Apple Walle
 | `PATCH /my/loyalty/settings` | Owner | — | Own merchant | Live owner / operational coverage | `SettingsResponse` |
 | `POST /my/loyalty/settings/program` | Owner | — | Own merchant | Operational coverage, matching settings version, all balances zero | `SettingsResponse` |
 | `GET /my/loyalty/products` | Owner / Employee | `loyalty.earn` | Own merchant, assigned branch for employees | Live account, employee coverage, covered branch for earning | `PaginatedResponse[ProductResponse]` |
-| `POST /my/loyalty/products`, `PUT /my/loyalty/products/{id}` | Owner | — | Own merchant | Operational coverage, active stamp program | `ProductResponse` |
+| `POST /my/loyalty/products`, `PUT /my/loyalty/products/{product_id}` | Owner | — | Own merchant | Operational coverage, active stamp program | `ProductResponse` |
 | `POST /my/loyalty/customer-lookup` | Owner / Employee | `loyalty.earn` | Own merchant | Live account / employee coverage | `CustomerIdentity` |
 | `POST /my/loyalty/earn/preview` | Owner / Employee | `loyalty.earn` | Own merchant / employee branch | Live account / employee coverage | `PreviewResponse` |
 | `POST /my/loyalty/transactions` | Owner / Employee | `loyalty.earn` | Own merchant / employee branch | Live account / employee coverage | `TransactionResponse` |
@@ -97,6 +97,7 @@ Application paths in the table are relative to `/api/v1`. Health and Apple Walle
 | `POST /my/rewards/customer-lookup` | Owner / Employee | `rewards.redeem` | Own merchant | Live account / employee coverage | `PaginatedResponse[CustomerIdentity]` |
 | `POST /my/rewards/redemptions/preview` | Owner / Employee | `rewards.redeem` | Own merchant / employee branch | Live account / employee coverage | `RedemptionPreview` |
 | `POST /my/rewards/redemptions` | Owner / Employee | `rewards.redeem` | Own merchant / employee branch | Live account / employee coverage | `TransactionResponse` |
+| `GET /my/rewards/active` | Owner | — | Own merchant | Live owner / authorized history | `RewardResponse or null` |
 | `GET /my/rewards/{reward_id}` | Owner / Employee | `rewards.view` | Own merchant | Live account / employee coverage | `RewardResponse` |
 | `PATCH /my/rewards/{reward_id}` | Owner | — | Own merchant | Live owner / operational coverage | `RewardResponse` |
 | `DELETE /my/rewards/{reward_id}` | Owner | — | Own merchant | Live owner / operational coverage | `Status and headers` |
@@ -135,6 +136,12 @@ Application paths in the table are relative to `/api/v1`. Health and Apple Walle
 | `GET /public/merchants/{slug}/rewards/images/{image_key}` | Public | — | Named public merchant asset | Public policy | `PNG` |
 | `GET /my/marketing/birthday` | Owner | — | Own merchant | Live owner / authorized settings read | `BirthdaySettings or null` |
 | `PUT /my/marketing/birthday` | Owner | — | Own merchant | Live owner / operational coverage / CSRF / rate limit | `BirthdaySettings` |
+| `GET /my/marketing/reactivation` | Owner | — | Own merchant | Live owner / authorized settings read | `ReactivationScheduleView or null` |
+| `PUT /my/marketing/reactivation` | Owner | — | Own merchant | Live owner / operational coverage / trusted origin / rate limit | `ReactivationScheduleView` |
+| `PUT /my/marketing/reward-alerts` | Owner | — | Own merchant | Live owner / operational coverage / trusted origin / rate limit | `RewardAlertSettings` |
+| `GET /my/marketing/notifications` | Owner | — | Own merchant and optional owned branch | Live owner / authorized history | `PaginatedResponse[NotificationRow]` |
+| `POST /my/marketing/audience/preview` | Owner | — | Own merchant and eligible audience | Live owner / operational coverage / trusted origin / rate limit | `AudiencePreview` |
+| `GET /my/marketing/campaigns/{campaign_id}/events` | Owner | — | Own merchant and named campaign | Live owner / authorized history | `PaginatedResponse[CampaignEvent]` |
 | `GET /my/marketing/policy` | Owner | — | Own merchant | Live owner / authorized history | `MarketingPolicy` |
 | `GET /my/marketing/campaigns` | Owner | — | Own merchant | Live owner / authorized history | `PaginatedResponse[CampaignView]` |
 | `POST /my/marketing/campaigns` | Owner | — | Own merchant | Live owner / operational coverage | `CampaignDetail` |
@@ -168,19 +175,21 @@ Application paths in the table are relative to `/api/v1`. Health and Apple Walle
 | `POST /merchants/{merchant_id}/subscription/trial` | Admin | — | Named merchant / nested IDs | Live administrator | `PeriodView` |
 | `POST /merchants/{merchant_id}/subscription/trial/extension/preview` | Admin | — | Named merchant / active trial | Live administrator and non-overlap | `TrialPreview` |
 | `POST /merchants/{merchant_id}/subscription/trial/extension` | Admin | — | Named merchant / nested IDs | Live administrator | `PeriodView` |
+| `POST /merchants/{merchant_id}/subscription/periods/{period_id}/upgrade` and `POST /merchants/{merchant_id}/subscription/periods/{period_id}/upgrade/preview` | Admin | — | Named merchant | Live administrator and trusted origin. Deprecated endpoints return 410. | `ErrorBody` |
 | `POST /merchants/{merchant_id}/subscription/purchase/preview` | Admin | — | Named merchant / nested IDs | Live administrator | `QuoteView` |
 | `POST /merchants/{merchant_id}/subscription/purchase` | Admin | — | Named merchant / nested IDs | Live administrator | `ConfirmedPurchase` |
-| `POST /merchants/{merchant_id}/subscription/purchase/batch[/preview]` | Admin | — | Selected branches from named merchant | Live administrator and atomic confirmation | `BatchPreview` or `ConfirmedBatch` |
-| `GET /subscriptions/branches`, `/subscriptions/branches/summary` and `/merchants/{merchant_id}/subscription/branches/{branch_id}` | Admin | — | Platform or named branch | Live administrator | Branch summaries and current coverage |
-| `GET /subscriptions/batches/{id}[/receipt]` | Admin | — | Immutable payment group | Live administrator | Allocations or private PDF |
-| `GET /admin/wallet/{summary,records,jobs}` and `POST /admin/wallet/jobs/{id}/retry` | Admin | — | Platform list scope and named job | Live administrator, trusted origin and bounded eligible retry | Sanitized update evidence |
-| `GET /admin/marketing/{summary,campaigns,proximity}` and `GET /admin/marketing/campaigns/{id}` | Admin | — | Platform list scope and named campaign | Live administrator | Campaign and proximity monitoring |
+| `POST /merchants/{merchant_id}/subscription/purchase/batch` and `POST /merchants/{merchant_id}/subscription/purchase/batch/preview` | Admin | — | Selected branches from named merchant | Live administrator and atomic confirmation | `BatchPreview` or `ConfirmedBatch` |
+| `GET /subscriptions/branches`, `GET /subscriptions/branches/summary` and `GET /merchants/{merchant_id}/subscription/branches/{branch_id}` | Admin | — | Platform or named branch | Live administrator | Branch summaries and current coverage |
+| `GET /subscriptions/batches/{batch_id}` and `GET /subscriptions/batches/{batch_id}/receipt` | Admin | — | Immutable payment group | Live administrator | Allocations or private PDF |
+| `GET /admin/wallet/summary`, `GET /admin/wallet/records`, `GET /admin/wallet/jobs` and `POST /admin/wallet/jobs/{job_id}/retry` | Admin | — | Platform list scope and named job | Live administrator, trusted origin and bounded eligible retry | Sanitized update evidence |
+| `GET /admin/marketing/summary`, `GET /admin/marketing/campaigns`, `GET /admin/marketing/proximity` and `GET /admin/marketing/campaigns/{campaign_id}` | Admin | — | Platform list scope and named campaign | Live administrator | Campaign and proximity monitoring |
 | `GET /my/subscription` | Owner | — | Own merchant | Live owner / authorized history | `SubscriptionView` |
 | `GET /my/subscription/branches` | Owner | — | Own merchant; optional owned branch | Live owner / authorized history | `PaginatedResponse[OwnerBranchSubscription]` |
 | `GET /my/subscription/periods` | Owner | — | Own merchant | Live owner / authorized history | `PaginatedResponse[PeriodView]` |
 | `GET /my/subscription/periods/{period_id}` | Owner | — | Own merchant | Live owner / authorized history | `PeriodDetail` |
 | `GET /my/subscription/payments` | Owner | — | Own merchant | Live owner / authorized history | `PaginatedResponse[PaymentView]` |
 | `GET /my/subscription/payments/{payment_id}` | Owner | — | Own merchant | Live owner / authorized history | `PaymentView` |
+| `GET /analytics/admin/dashboard/finance`, `GET /analytics/admin/dashboard/coverage`, `GET /analytics/admin/dashboard/usage` | Admin | — | Platform | Live administrator. Finance reads are audited. | `DashboardFinance`, `DashboardCoverage`, `DashboardUsage` |
 | `GET /analytics/admin/overview` | Admin | — | Platform / scoped IDs | Live administrator | `AdminOverview` |
 | `GET /analytics/admin/merchants` | Admin | — | Platform / scoped IDs | Live administrator | `AdminMerchants` |
 | `GET /analytics/admin/wallet` | Admin | — | Platform / scoped IDs | Live administrator | `WalletOverview` |
@@ -202,3 +211,5 @@ Application paths in the table are relative to `/api/v1`. Health and Apple Walle
 | `GET /apple-wallet/v1/devices/{deviceLibraryIdentifier}/registrations/{passTypeIdentifier}` | Apple device registration | — | Provider protocol / scoped registration or pass | Apple enabled | `SerialNumbers` |
 | `GET /apple-wallet/v1/passes/{passTypeIdentifier}/{serialNumber}` | Apple pass token | — | Provider protocol / scoped registration or pass | Apple enabled | `Signed pass / protocol status` |
 | `POST /apple-wallet/v1/log` | Public | — | Provider protocol / scoped registration or pass | Public policy | `Status and headers` |
+
+The standalone Wallet worker uses the restricted runtime database role and provider-scoped credentials. It has no browser session or public worker endpoint. Jobs recheck tenant, branch coverage, and applicable consent before delivery.

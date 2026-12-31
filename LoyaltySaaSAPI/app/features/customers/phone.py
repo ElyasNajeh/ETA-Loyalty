@@ -1,14 +1,15 @@
 import re
-from unicodedata import decimal
 
 import phonenumbers
+
+from app.shared.fields import normalize_phone_characters
 
 _FORMATTED_PHONE = re.compile(r"\+?[0-9][0-9 ().-]*")
 
 
 def normalize_phone(value: str) -> str:
-    value = "".join(str(decimal(ch)) if ch.isdecimal() else ch for ch in value.strip())
-    error = "Enter a valid Palestinian number or an international number with its country calling code."
+    value = normalize_phone_characters(value).strip()
+    error = "Enter a valid phone number with its country calling code (such as +970 or +972)."
     if not _FORMATTED_PHONE.fullmatch(value):
         raise ValueError(error)
     dialed = re.sub(r"[^+0-9]", "", value)

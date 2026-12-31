@@ -1,12 +1,21 @@
+import { PhoneCountryField } from '@/components/shared/phone-country-field'
+import {
+  customerPhone,
+  defaultPhoneCountry,
+  normalizeCustomerPhone,
+  phoneCountry,
+  validCustomerPhone,
+} from '@/lib/customer-phone'
 import { VoucherValue, VoucherConversion } from '@/components/shared/voucher-value'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as z from 'zod/mini'
 import { EntityPicker } from '@/components/shared/entity-picker'
 import { AsyncContent } from '@/components/shared/async-content'
 import { LoadingButton } from '@/components/shared/loading-button'
+import { WorkspaceDialog } from '@/components/shared/workspace-dialog'
 import { TextField } from '@/components/shared/text-field'
 import { Button } from '@/components/ui/button'
 import { useIdentity } from '@/features/auth/context'
@@ -33,37 +42,39 @@ type Request = ReturnType<typeof useOwnerApi>['request']
 type Run = (task: () => Promise<void>) => Promise<void>
 const Camera = lazy(() => import('./camera'))
 const cardCode = /^[a-f0-9]{32}$/i
-const phone = /^\+?[0-9\u0660-\u0669\u06f0-\u06f9 ().-]{7,48}$/
-const codeSchema = z.object({
-  loyalty_code: z
-    .string()
-    .check(
+const codeSchema = z
+  .object({
+    loyalty_code: z.string(),
+    phoneCountry,
+  })
+  .check(
+    z.refine(
+      ({ loyalty_code: input, phoneCountry: country }) =>
+        cardCode.test(input.trim()) || Boolean(normalizeCustomerPhone(input, country)),
+      { path: ['loyalty_code'], error: 'owner.invalidLookup' },
+    ),
+  )
+const registration = z
+  .object({
+    full_name: accountFields.full_name,
+    phone: customerPhone,
+    phoneCountry,
+    date_of_birth: z.string().check(
       z.refine(
-        (value) => cardCode.test(value.trim()) || phone.test(value.trim()),
-        'owner.invalidLookup',
+        (value) =>
+          !value ||
+          (Number.isFinite(dateValue(value)) &&
+            value >= '0001-01-01' &&
+            value <=
+              new Intl.DateTimeFormat('sv-SE', {
+                timeZone: businessTimeZone,
+                dateStyle: 'short',
+              }).format(new Date())),
+        'monitor.birthDateInvalid',
       ),
     ),
-})
-const registration = z.object({
-  full_name: accountFields.full_name,
-  phone: z
-    .string()
-    .check(z.refine((value) => /^\+?[0-9 ().-]{7,48}$/.test(value.trim()), 'owner.invalidPhone')),
-  date_of_birth: z.string().check(
-    z.refine(
-      (value) =>
-        !value ||
-        (Number.isFinite(dateValue(value)) &&
-          value >= '0001-01-01' &&
-          value <=
-            new Intl.DateTimeFormat('sv-SE', {
-              timeZone: businessTimeZone,
-              dateStyle: 'short',
-            }).format(new Date())),
-      'monitor.birthDateInvalid',
-    ),
-  ),
-})
+  })
+  .check(z.refine(validCustomerPhone, { path: ['phone'], error: 'monitor.phoneFormat' }))
 
 export default function Operations({
   action,
@@ -86,18 +97,11 @@ export default function Operations({
   const earn = staffCan(identity, 'earn')
   const redeem = staffCan(identity, 'redeem')
   const cache = useQueryClient()
-  const title = useId()
-  const dialog = useRef<HTMLDialogElement>(null)
   const [mode, setMode] = useState(action)
   const [customer, setCustomer] = useState(initialCustomer)
   const [error, setError] = useState<ApiError>()
   const [pending, setPending] = useState(false)
   const lock = useSubmissionLock()
-  useEffect(() => {
-    const element = dialog.current
-    element?.showModal()
-    return () => element?.close()
-  }, [])
 
   const run: Run = (task) =>
     lock(async () => {
@@ -139,19 +143,13 @@ export default function Operations({
   }
 
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={title}
-      onCancel={(event) => {
-        event.preventDefault()
-        if (!pending) close()
-      }}
-      className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-1.5rem)] max-w-xl overflow-auto rounded-xl border border-border bg-surface p-4 text-foreground shadow-lg backdrop:bg-scrim sm:p-6"
+    <WorkspaceDialog
+      title={t(loyaltyActionLabel(mode, programType ?? api.programType))}
+      close={close}
+      pending={pending}
+      className="max-h-[calc(100dvh-2rem)] w-[calc(100%-1.5rem)] max-w-xl"
     >
       <div className="grid min-w-0 gap-4">
-        <h2 id={title} className="text-xl font-bold">
-          {t(loyaltyActionLabel(mode, programType ?? api.programType))}
-        </h2>
         {mode === 'register' ? (
           <Register
             request={api.request}
@@ -221,7 +219,7 @@ export default function Operations({
           {t('actions.cancel')}
         </Button>
       </div>
-    </dialog>
+    </WorkspaceDialog>
   )
 }
 
@@ -240,7 +238,7 @@ export function Lookup({
 }) {
   const { t } = useTranslation()
   const [camera, setCamera] = useState(false)
-  const form = useValidatedForm(codeSchema, { loyalty_code: '' })
+  const form = useValidatedForm(codeSchema, { loyalty_code: '', phoneCountry: defaultPhoneCountry })
   const { setValue } = form
   const scanned = useCallback(
     (code: string) => {
@@ -253,12 +251,12 @@ export function Lookup({
     <form
       className="grid gap-3"
       noValidate
-      onSubmit={form.handleSubmit(({ loyalty_code }) =>
+      onSubmit={form.handleSubmit(({ loyalty_code, phoneCountry: country }) =>
         run(async () => {
           const input = loyalty_code.trim()
           const data = cardCode.test(input)
             ? { loyalty_code: input.toLowerCase() }
-            : { phone: input }
+            : { phone: normalizeCustomerPhone(input, country) ?? input }
           if (!redeemOnly) {
             onCustomer(
               await request<Customer>('/my/loyalty/customer-lookup', { method: 'POST', data }),
@@ -282,9 +280,11 @@ export function Lookup({
           <Camera onCode={scanned} />
         </Suspense>
       )}
+      <PhoneCountryField field={form.register('phoneCountry')} />
       <TextField
         label={t('owner.cardOrPhone')}
         field={form.register('loyalty_code')}
+        description={t('monitor.phoneHelp')}
         required
         dir="ltr"
         autoComplete="off"
@@ -311,19 +311,25 @@ function Register({
   success: () => void
 }) {
   const { t } = useTranslation()
-  const form = useValidatedForm(registration, { full_name: '', phone: '', date_of_birth: '' })
+  const form = useValidatedForm(registration, {
+    full_name: '',
+    phone: '',
+    phoneCountry: defaultPhoneCountry,
+    date_of_birth: '',
+  })
   const { errors } = form.formState
   return (
     <form
       className="grid gap-3"
       noValidate
-      onSubmit={form.handleSubmit((data) =>
+      onSubmit={form.handleSubmit(({ phoneCountry: country, ...data }) =>
         run(async () => {
           try {
             await request('/my/customers', {
               method: 'POST',
               data: {
                 ...data,
+                phone: normalizeCustomerPhone(data.phone, country) ?? data.phone,
                 date_of_birth: data.date_of_birth || undefined,
                 registration_branch_id: branchId,
               },
@@ -349,10 +355,13 @@ function Register({
         label={t('auth.fullName')}
         error={errors.full_name?.message}
       />
+      <PhoneCountryField field={form.register('phoneCountry')} />
       <TextField
         field={form.register('phone')}
         required
         type="tel"
+        autoComplete="tel"
+        description={t('monitor.phoneHelp')}
         dir="ltr"
         label={t('manage.phone')}
         error={errors.phone?.message}

@@ -5,6 +5,7 @@ import { businessText, formatCurrency, formatInteger } from '@/lib/format'
 export function VoucherValue({
   value,
   language,
+  showBranch = false,
 }: {
   value?: {
     amount: string
@@ -14,23 +15,21 @@ export function VoucherValue({
     branch_name_en?: string | null
   } | null
   language: Language
+  showBranch?: boolean
 }) {
   const { t } = useTranslation()
   if (!value) return null
-  const branch = businessText(
-    { ar: value.branch_name_ar, en: value.branch_name_en, legacy: value.branch_name },
-    language,
-  )?.text
+  const branch =
+    showBranch &&
+    businessText(
+      { ar: value.branch_name_ar, en: value.branch_name_en, legacy: value.branch_name },
+      language,
+    )?.text
   return (
     <span className="block text-sm wrap-anywhere">
-      {t('monitor.voucherBalance')}{' '}
-      <bdi>{formatCurrency(value.amount, value.currency, language)}</bdi>
-      {branch && (
-        <>
-          {' '}
-          · <bdi>{branch}</bdi>
-        </>
-      )}
+      {t('monitor.voucherBalance')} ={' '}
+      <bdi>{formatCurrency(value.amount, value.currency, language, 0)}</bdi>
+      {branch && <bdi className="block text-xs text-muted-foreground">{branch}</bdi>}
     </span>
   )
 }

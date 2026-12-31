@@ -20,8 +20,14 @@ from app.core.logging import configure_logging, log_event
 from app.core.redis import create_redis
 from app.db.database import SessionLocal, engine, verify_runtime_role
 from app.features.auth.model import AuthSession
+from app.features.customers.model import Customer
 from app.features.customers.proof import has_promotional_consent
-from app.features.marketing.model import CampaignRecipient, RecipientStatus
+from app.features.marketing.model import (
+    CampaignRecipient,
+    DeliveryProvider,
+    RecipientStatus,
+)
+from app.features.marketing.reactivation import still_eligible as reactivation_eligible
 from app.features.marketing.worker import run_campaigns
 from app.features.subscriptions.transition import run_expirations
 from app.features.wallet.google import (
@@ -320,9 +326,30 @@ async def _finish(
             consented = await db.scalar(
                 select(has_promotional_consent(row.merchant_id, row.customer_id))
             )
+            ineligible_reactivation = (
+                row.reactivation_cycle is not None
+                and not await db.scalar(
+                    select(reactivation_eligible(provider=DeliveryProvider.APPLE))
+                    .select_from(CampaignRecipient)
+                    .join(
+                        Customer,
+                        (Customer.merchant_id == CampaignRecipient.merchant_id)
+                        & (Customer.id == CampaignRecipient.customer_id),
+                    )
+                    .where(
+                        CampaignRecipient.campaign_id == row.campaign_id,
+                        CampaignRecipient.customer_id == row.customer_id,
+                        CampaignRecipient.merchant_id == row.merchant_id,
+                        Customer.is_active,
+                    )
+                )
+            )
             if not consented:
                 row.apple_status = RecipientStatus.SKIPPED
                 row.apple_skip_reason = "MARKETING_AUTHORIZATION_REQUIRED"
+            elif ineligible_reactivation:
+                row.apple_status = RecipientStatus.SKIPPED
+                row.apple_skip_reason = "REACTIVATION_INELIGIBLE"
             elif apple_accepted:
                 row.apple_status = RecipientStatus.ACCEPTED
                 row.apple_accepted_at = func.clock_timestamp()

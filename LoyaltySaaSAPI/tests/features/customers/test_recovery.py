@@ -307,3 +307,42 @@ async def test_recovery_rate_limit_and_inactive_merchant(
         assert (
             await public.post(CONSUME, json={"token": token_urlsafe(32)})
         ).status_code == 429
+
+
+async def test_separate_country_identities_search_lookup_and_recovery(
+    browser, make_tenant, make_user, login
+):
+    tenant = await make_tenant()
+    _, branches = tenant
+    await make_user("owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
+    async with browser() as staff, browser() as device:
+        assert (await login(staff, "owner")).status_code == 200
+        _, palestinian = await register(staff, branches[0].id)
+        path, israeli = await register(staff, branches[0].id, "٠٠٩٧٢ ٥٩-٩١٢-٣٤٥٦")
+        assert palestinian != israeli
+        for form, expected in (
+            ("0599123456", palestinian),
+            ("+972 59 912 3456", israeli),
+        ):
+            listing = await staff.get(STAFF, params={"search": form})
+            assert [row["id"] for row in listing.json()["items"]] == [str(expected)]
+            lookup = await staff.post(
+                "/api/v1/my/loyalty/customer-lookup", json={"phone": form}
+            )
+            assert lookup.status_code == 200
+            assert lookup.json()["id"] == str(expected)
+        duplicate = await staff.post(
+            STAFF,
+            json={
+                "full_name": "Duplicate",
+                "phone": "+972599123456",
+                "registration_branch_id": str(branches[0].id),
+            },
+        )
+        assert duplicate.status_code == 409
+        token = await issue(staff, path)
+        assert (await device.post(CONSUME, json={"token": token})).status_code == 204
+        card = await device.get("/api/v1/public/customers/wallet-session")
+        assert card.status_code == 200
+        assert "date_of_birth" not in card.json()
+        assert "phone" not in card.json()

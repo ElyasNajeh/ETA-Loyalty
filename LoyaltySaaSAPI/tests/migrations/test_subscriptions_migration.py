@@ -5,7 +5,7 @@ from sqlalchemy import text
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 PREVIOUS = "0009_wallet_marketing"
-HEAD = "0027_one_active_reward"
+HEAD = "0028_reactivation"
 
 
 async def test_populated_upgrade_and_disposable_round_trip(database, run_migration):

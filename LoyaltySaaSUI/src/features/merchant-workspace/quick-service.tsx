@@ -58,7 +58,7 @@ export function Component() {
         <Service key={branch.branchId} branchId={branch.branchId} />
       ) : query.isFetching ? (
         <AsyncContent state="loading" />
-      ) : (
+      ) : api.employee || branch.selected || branch.invalid ? (
         <p role="status">
           {t(
             branch.selected || branch.invalid
@@ -66,7 +66,7 @@ export function Component() {
               : 'owner.chooseBranchForActions',
           )}
         </p>
-      )}
+      ) : null}
       <FormFailure error={query.error ?? undefined} />
     </section>
   )

@@ -102,12 +102,16 @@ class CustomerListRow(CustomerResponse):
     branch_name_en: str | None
 
 
-class CustomerDetail(CustomerResponse):
+class SupportCustomerDetail(CustomerResponse):
     points_balance: ExactInteger | None = None
     voucher_balance: VoucherBalance | None = None
     loyalty: CustomerLoyaltyDetails | None = None
     loyalty_code: str | None = None
     branch_names: dict[UUID, WorkspaceDisplayName] | None = None
+
+
+class CustomerDetail(SupportCustomerDetail):
+    date_of_birth: date | None = None
 
 
 class CustomerFilters(ListFilters, CalendarFilters):

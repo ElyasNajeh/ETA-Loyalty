@@ -671,6 +671,38 @@ test('customer listing preserves the exact balance and URL state through details
   expect(new URLSearchParams(router.state.location.search).get('branch')).toBe(east)
 })
 
+test('customer phone editing keeps the form on conflict and saves the selected calling code', async () => {
+  let phone = phaseTwoDetail.phone
+  const updates: unknown[] = []
+  server.use(
+    http.get(`${base}/my/customers/${phaseTwoCustomer.id}`, () =>
+      HttpResponse.json({ ...phaseTwoDetail, phone, date_of_birth: null }),
+    ),
+    http.patch(`${base}/my/customers/${phaseTwoCustomer.id}`, async ({ request }) => {
+      updates.push(await request.json())
+      if (updates.length === 1) return HttpResponse.json({ code: 'CONFLICT' }, { status: 409 })
+      phone = '+972502345678'
+      return HttpResponse.json({ ...phaseTwoCustomer, phone })
+    }),
+  )
+
+  const { user } = open(`/merchant/customers/${phaseTwoCustomer.id}`)
+  expect(await screen.findByText('Not provided')).toBeVisible()
+  const edit = await screen.findByRole('button', { name: 'Edit phone number' })
+  await user.click(edit)
+  const country = await screen.findByLabelText('Calling code for local numbers')
+  const input = screen.getByRole('textbox', { name: /phone/i })
+  await user.selectOptions(country, 'IL')
+  await user.clear(input)
+  await user.type(input, '٠٥٠ ٢٣٤ ٥٦٧٨')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(/conflict/)
+  expect(input).toHaveValue('٠٥٠ ٢٣٤ ٥٦٧٨')
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByText('+972502345678')).toBeVisible()
+  expect(updates).toEqual([{ phone }, { phone }])
+})
+
 test('transaction reference, type and actor use server filtering and read-only details', async () => {
   const requests: URLSearchParams[] = []
   server.use(
@@ -1877,7 +1909,7 @@ test.each([
         }),
       ),
       http.post(`${base}/my/loyalty/customer-lookup`, async ({ request }) => {
-        expect(await request.json()).toEqual({ phone })
+        expect(await request.json()).toEqual({ phone: '+12025550143' })
         return HttpResponse.json(customer)
       }),
       http.get(`${base}/my/loyalty/products`, ({ request }) => {
@@ -2189,4 +2221,50 @@ test('reward activation names the current reward and waits for explicit replacem
   await user.click(replacement.getByRole('button', { name: 'Save changes' }))
   expect(await screen.findByRole('button', { name: 'Deactivate reward' })).toBeVisible()
   expect(requests[1]).toEqual({ is_active: true, replace_active_reward_id: west })
+})
+
+test('reactivation defaults to disabled and validates a custom inactivity threshold', async () => {
+  const { user } = open('/merchant/marketing?tab=reactivation')
+  const requests: unknown[] = []
+  server.use(
+    http.get(`${base}/my/marketing/reactivation`, () => HttpResponse.json(null)),
+    http.get(`${base}/my/marketing/policy`, () => HttpResponse.json({ marketing_enabled: true })),
+    http.put(`${base}/my/marketing/reactivation`, async ({ request }) => {
+      const body = await request.json()
+      requests.push(body)
+      return HttpResponse.json({
+        ...(body as Record<string, unknown>),
+        next_run_at: '2026-12-31T07:00:00Z',
+      })
+    }),
+  )
+  const enabled = await screen.findByRole('checkbox', {
+    name: 'Enable automatic customer reactivation',
+  })
+  const days = screen.getByRole('textbox', { name: 'Days without a visit' })
+  expect(enabled).not.toBeChecked()
+  expect(days).toHaveValue('20')
+  expect(screen.getByText('No reactivation campaign has run yet.')).toBeVisible()
+  await user.click(enabled)
+  await user.clear(days)
+  await user.type(days, '0')
+  const save = screen.getByRole('button', { name: 'Save reactivation settings' })
+  await user.click(save)
+  expect(await screen.findByText('Enter an inactivity period from 1 to 366 days.')).toBeVisible()
+  expect(requests).toEqual([])
+  await user.clear(days)
+  await user.type(days, '25')
+  await user.click(save)
+  expect(await screen.findByText('Customer reactivation settings saved.')).toBeVisible()
+  expect(requests).toEqual([
+    expect.objectContaining({
+      inactivity_days: 25,
+      local_time: '09:00',
+      enabled: true,
+      delivery_provider: 'BOTH',
+      message_ar: expect.any(String),
+      message_en: expect.any(String),
+    }),
+  ])
+  expect(save).toBeDisabled()
 })

@@ -1,9 +1,11 @@
 from decimal import Decimal
 from typing import Annotated
+from unicodedata import decimal
 
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     PlainSerializer,
@@ -79,6 +81,21 @@ PositiveMoney = Annotated[
 ]
 
 
+def normalize_phone_characters(value: str) -> str:
+    return "".join(
+        str(decimal(character))
+        if character.isdecimal()
+        else " "
+        if character in "\u00a0\u202f"
+        else character
+        for character in value
+    )
+
+
+def _phone_input(value: object) -> object:
+    return normalize_phone_characters(value) if isinstance(value, str) else value
+
+
 def phone_digits(value: str) -> str:
     if not any(character.isdigit() for character in value):
         raise ValueError("Phone number must contain digits.")
@@ -91,6 +108,7 @@ Phone = Annotated[
         strip_whitespace=True, min_length=1, max_length=40, pattern=r"^\+?[0-9 ().-]+$"
     ),
     AfterValidator(phone_digits),
+    BeforeValidator(_phone_input),
 ]
 
 

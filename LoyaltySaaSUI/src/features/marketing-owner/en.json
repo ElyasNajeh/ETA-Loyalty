@@ -100,7 +100,8 @@
     "birthday": "Birthdays",
     "overview": "Overview",
     "campaigns": "Campaigns",
-    "notifications": "Notifications"
+    "notifications": "Notifications",
+    "reactivation": "Customer Reactivation"
   },
   "step": {
     "details": "Campaign details",
@@ -232,12 +233,38 @@
     "GOOGLE_COORDINATION_UNAVAILABLE": "The service was busy.",
     "GOOGLE_REQUEST_REJECTED": "Google rejected the message.",
     "APNS_SERVER_ERROR": "Apple was temporarily unavailable.",
-    "APNS_TRANSPORT_ERROR": "Could not reach Apple."
+    "APNS_TRANSPORT_ERROR": "Could not reach Apple.",
+    "REACTIVATION_INELIGIBLE": "Customer is no longer eligible for this reactivation campaign."
   },
   "deliveryNote": "Apple accepts a pass refresh request. Google accepts a message on the card. Neither confirms that the device displayed an alert, played a sound or vibrated.",
   "retryQueued": "Queued for retry",
   "unconfirmed": "Outcome unknown",
   "attemptsUnavailable": "Attempts tracked per pass update",
   "balanceRequests": "Balance alert requests",
-  "balanceLimits": "Earning and redemption alerts depend on Wallet limits and device settings. They do not use the daily campaign allowance."
+  "balanceLimits": "Earning and redemption alerts depend on Wallet limits and device settings. They do not use the daily campaign allowance.",
+  "reactivationHelp": "At the selected Asia/Hebron time, eligible customers receive one reminder after the selected number of calendar days without a recorded visit. Registration is used until the first visit. A new recorded visit starts a new cycle. Each run selects up to 500 eligible customers, starting with those who have been inactive the longest.",
+  "reactivationEnabled": "Enable automatic customer reactivation",
+  "reactivationDays": "Days without a visit",
+  "reactivationDaysInvalid": "Enter an inactivity period from 1 to 366 days.",
+  "reactivationSaved": "Customer reactivation settings saved.",
+  "reactivationSave": "Save reactivation settings",
+  "reactivationNoNext": "No execution is scheduled.",
+  "reactivationNoExecution": "No reactivation campaign has run yet.",
+  "reactivationDeliveryUnavailable": "Delivery is unavailable for the selected provider or merchant. Existing consent and coverage rules apply.",
+  "source": {
+    "MANUAL": "Manual campaign",
+    "BIRTHDAY": "Automatic birthday campaign",
+    "REACTIVATION": "Automatic customer reactivation",
+    "REWARD": "Automatic reward notification"
+  },
+  "reactivationDefaultTitleAr": "اشتقنالك ❤️",
+  "reactivationDefaultMessageAr": "صرلك فترة ما زرتنا، نورتنا بأي وقت! مستنيين زيارتك الجاية.",
+  "reactivationDefaultTitleEn": "We miss you! ❤️",
+  "reactivationDefaultMessageEn": "It's been a while since your last visit. We look forward to welcoming you back!",
+  "reactivationTitleAr": "Notification title in Arabic",
+  "reactivationTitleEn": "Notification title in English",
+  "reactivationMessageAr": "Notification message in Arabic",
+  "reactivationMessageEn": "Notification message in English",
+  "reactivationActive": "Automatic reactivation is enabled.",
+  "reactivationPaused": "Automatic reactivation is paused."
 }

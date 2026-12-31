@@ -37,12 +37,18 @@ function isDecimal(value: string): value is `${number}` {
   return /^-?\d+(?:\.\d{1,4})?$/.test(value)
 }
 
-export function formatCurrency(value: string, currency: string, language: Language) {
+export function formatCurrency(
+  value: string,
+  currency: string,
+  language: Language,
+  minimumFractionDigits?: number,
+) {
   if (!isDecimal(value)) throw new RangeError('Expected a decimal value')
   return exactFormat(
     new Intl.NumberFormat(locales[language], {
       style: 'currency',
       currency,
+      minimumFractionDigits,
       maximumFractionDigits: Math.max(2, value.split('.')[1]?.length ?? 0),
     }),
     value,

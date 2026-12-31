@@ -49,7 +49,11 @@ async def seed(
         """INSERT INTO loyalty_transactions (id,merchant_id,branch_id,customer_id,actor_user_id,transaction_type,
             purchase_amount,currency,points_delta,balance_before,balance_after,settings_snapshot,idempotency_key,request_hash,created_at)
            SELECT gen_random_uuid(),m.id,b.id,c.id,u.id,'EARN',CASE WHEN x%7<>0 THEN 1+x%499 END,
-               CASE WHEN x%3=0 THEN 'USD' ELSE 'ILS' END,0,0,0,'{}',gen_random_uuid(),repeat('a',64),
+               CASE WHEN x%3=0 THEN 'USD' ELSE 'ILS' END,0,0,0,
+               jsonb_build_object('earning_mode','PURCHASE_BASED','purchase_amount_per_rule','10',
+                   'points_per_rule',1,'rounding_mode','FLOOR','currency',CASE WHEN x%3=0 THEN 'USD' ELSE 'ILS' END,
+                   'minimum_purchase_amount','0','maximum_points_per_transaction',NULL,'version',1),
+               gen_random_uuid(),repeat('a',64),
                statement_timestamp()-(x*17%630)*interval '1 day'-(x*13%86400)*interval '1 second'
            FROM bench_merchants m JOIN LATERAL generate_series(1,CASE WHEN m.n=1 THEN 65000 ELSE 5500 END) x ON true
            JOIN bench_customers c ON c.shop=m.n AND c.n=(x-1)%:customers_per_merchant+1
@@ -444,6 +448,13 @@ async def test_analytics_and_operational_workload(
                 (staff, "analytics/merchant/loyalty", {}),
                 (staff, "analytics/merchant/wallet", {}),
                 (staff, "analytics/merchant/marketing", {}),
+                (staff, "auth/me", {}),
+                (staff, "my/customers", {"search": customer["phone"]}),
+                (staff, f"my/customers/{customer['id']}", {"include_history": False}),
+                (staff, "my/loyalty/transactions", {"page_size": 20}),
+                (staff, "analytics/merchant/dashboard", {}),
+                (staff, "my/marketing/campaigns", {}),
+                (staff, "my/subscription/branches", {}),
             )
             if sample_size == 100:
                 endpoints += (

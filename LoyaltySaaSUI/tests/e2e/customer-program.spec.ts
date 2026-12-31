@@ -137,3 +137,43 @@ test('the registration date control fits in both directions on touch viewports',
   await expect(date.getByRole('textbox', { name: 'Month' })).toHaveValue('02')
   await expect(date.getByRole('textbox', { name: 'Year' })).toHaveValue('2000')
 })
+
+for (const [country, expected] of [
+  ['PS', '+970599123456'],
+  ['IL', '+972599123456'],
+] as const) {
+  test(`public enrollment submits the selected ${country} calling code`, async ({ page }) => {
+    const code = '2'.repeat(32)
+    for (const path of ['me', 'refresh']) {
+      await page.route(`**/api/v1/auth/${path}`, (route) =>
+        route.fulfill({ status: 401, json: problem('AUTHENTICATION_REQUIRED') }),
+      )
+    }
+    let phone: unknown
+    await page.route(`**/api/v1/public/customers/enroll/${code}`, (route) => {
+      if (route.request().method() === 'POST') {
+        phone = route.request().postDataJSON().phone
+        return route.fulfill({ status: 202, json: { message: 'Accepted' } })
+      }
+      return route.fulfill({
+        json: {
+          merchant_name: 'Cedar Bakery',
+          branch_name: 'East branch',
+          consent_version: 'promotional-v1',
+          program_type: 'POINTS',
+          has_merchant_logo: false,
+        },
+      })
+    })
+    await page.goto(`/enroll/${code}`)
+    await page.getByRole('button', { name: 'English' }).click()
+    await page.getByLabel('Full name').fill('Test Member')
+    const callingCode = page.getByLabel('Calling code for local numbers')
+    await expect(callingCode).toHaveValue('PS')
+    await callingCode.selectOption(country)
+    await page.getByLabel('Phone number').fill('٠٥٩٩ ١٢٣ ٤٥٦')
+    await page.getByRole('button', { name: 'Join program' }).click()
+    await expect(page.getByRole('button', { name: 'Continue to your card' })).toBeVisible()
+    expect(phone).toBe(expected)
+  })
+}

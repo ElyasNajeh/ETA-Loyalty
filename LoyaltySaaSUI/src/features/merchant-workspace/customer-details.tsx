@@ -17,6 +17,7 @@ import { ContextActions } from './operation-actions'
 import { InvalidBranch } from './presentation'
 import { WorkspaceTabs } from './workspace-tabs'
 
+const EditCustomerPhone = lazy(() => import('./edit-customer-phone'))
 const RecoveryDialog = lazy(() => import('./recovery-dialog'))
 const TransactionHistory = lazy(() =>
   import('./transactions').then(({ TransactionHistory }) => ({ default: TransactionHistory })),
@@ -45,6 +46,7 @@ function CustomerDetails({ customerId }: { customerId: string }) {
   const api = useOwnerApi()
   const branch = useOwnerBranch()
   const identity = useIdentity()
+  const canUpdate = staffCan(identity, 'updateCustomer')
   const canRecover = staffCan(identity, 'recover')
   const canReadHistory = staffCan(identity, 'transactions')
   const location = useLocation()
@@ -57,6 +59,7 @@ function CustomerDetails({ customerId }: { customerId: string }) {
   else returnParams.delete('branch')
   const detail = useCustomerDetail(customerId)
   const [recovery, setRecovery] = useState(false)
+  const [editingPhone, setEditingPhone] = useState(false)
   return (
     <div className="grid min-w-0 gap-4">
       <Link
@@ -104,6 +107,14 @@ function CustomerDetails({ customerId }: { customerId: string }) {
                         <dl className="grid gap-4 sm:grid-cols-2">
                           <Detail label={t('manage.phone')} value={data.phone} />
                           <Detail
+                            label={t('monitor.birthDateDetails')}
+                            value={
+                              data.date_of_birth
+                                ? formatDate(data.date_of_birth, api.language)
+                                : t('monitor.birthDateMissing')
+                            }
+                          />
+                          <Detail
                             label={t('owner.registrationBranch')}
                             value={detailBranch(data, data.registration_branch_id, api.language)}
                           />
@@ -142,6 +153,23 @@ function CustomerDetails({ customerId }: { customerId: string }) {
                             </>
                           )}
                         </dl>
+                        {canUpdate &&
+                          (editingPhone ? (
+                            <Suspense fallback={<AsyncContent state="loading" />}>
+                              <EditCustomerPhone
+                                customer={data}
+                                close={() => setEditingPhone(false)}
+                              />
+                            </Suspense>
+                          ) : (
+                            <Button
+                              className="justify-self-start"
+                              variant="outline"
+                              onClick={() => setEditingPhone(true)}
+                            >
+                              {t('owner.editCustomerPhone')}
+                            </Button>
+                          ))}
                         <VoucherValue value={data.voucher_balance} language={api.language} />
                         {data.is_active && (
                           <ContextActions actions={['earn', 'redeem']} customer={data} />

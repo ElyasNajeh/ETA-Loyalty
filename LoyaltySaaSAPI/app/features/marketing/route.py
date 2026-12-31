@@ -4,29 +4,27 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from redis.asyncio import Redis
-
-from app.core.redis import get_redis, limit_request
-from app.features.branches.service import branch_for_merchant
 from sqlalchemy import literal, or_, select, union_all
-from app.features.audit.model import AuditLog
-from app.features.customers.model import Customer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.redis import get_redis, limit_request
 from app.db.database import DB
+from app.features.audit.model import AuditLog
 from app.features.audit.service import record
 from app.features.auth.cookies import require_trusted_origin
+from app.features.auth.dependency import UserSession
 from app.features.authorization.dependency import (
     MerchantOwner,
     PlatformAdmin,
     merchant_scope,
 )
-from app.features.auth.dependency import UserSession
 from app.features.authorization.registry import RoleName
 from app.features.authorization.staff import lock_owner_merchant, lock_role_session
 from app.features.authorization.tenant import lock_merchant
-from app.features.marketing import birthday, observations, service
+from app.features.branches.service import branch_for_merchant
+from app.features.customers.model import Customer
+from app.features.marketing import birthday, observations, reactivation, service
 from app.features.marketing.model import Campaign, CampaignRecipient
-from app.features.merchants.model import Merchant
 from app.features.marketing.schema import (
     AudienceInput,
     AudiencePreview,
@@ -34,18 +32,21 @@ from app.features.marketing.schema import (
     BirthdaySettings,
     CampaignDetail,
     CampaignEdit,
+    CampaignEvent,
     CampaignFilters,
     CampaignInput,
     CampaignView,
     MarketingPolicy,
-    CampaignEvent,
     NotificationFilters,
     NotificationRow,
     PolicyPatch,
+    ReactivationScheduleView,
+    ReactivationSettings,
     RecipientView,
     RewardAlertSettings,
     SubmitCampaign,
 )
+from app.features.merchants.model import Merchant
 from app.shared.pagination import Page, PageSize, PaginatedResponse, paginate
 
 WRITE = [Depends(require_trusted_origin)]
@@ -92,6 +93,48 @@ async def update_birthday_settings(
         )
         await db.flush()
         saved = await birthday.read(db, merchant.id)
+    assert saved is not None
+    return saved
+
+
+@owner_router.get("/reactivation")
+async def reactivation_settings(
+    owner: MerchantOwner, db: DB
+) -> ReactivationScheduleView | None:
+    async with db.begin():
+        merchant = await lock_owner_merchant(
+            db, merchant_scope(owner), owner.claims, operational=False
+        )
+        return await reactivation.read(db, merchant.id)
+
+
+@owner_router.put("/reactivation", dependencies=WRITE)
+async def update_reactivation_settings(
+    data: ReactivationSettings,
+    owner: MerchantOwner,
+    db: DB,
+    redis: Annotated[Redis, Depends(get_redis)],
+) -> ReactivationScheduleView:
+    await limit_request(
+        redis, "marketing-reactivation-settings", str(owner.profile.id), 15
+    )
+    async with db.begin():
+        merchant = await lock_owner_merchant(
+            db, merchant_scope(owner), owner.claims, exclusive=True
+        )
+        await reactivation.save(db, merchant.id, owner.profile.id, data)
+        record(
+            db,
+            actor_user_id=owner.profile.id,
+            merchant_id=merchant.id,
+            branch_id=None,
+            action="marketing.reactivation_settings_updated",
+            entity_type="merchant",
+            entity_id=merchant.id,
+            details={"enabled": data.enabled, "inactivity_days": data.inactivity_days},
+        )
+        await db.flush()
+        saved = await reactivation.read(db, merchant.id)
     assert saved is not None
     return saved
 

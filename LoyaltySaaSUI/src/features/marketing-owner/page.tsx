@@ -29,7 +29,7 @@ import {
 import { BirthdayRecurring, BirthdaySettings } from './birthday'
 import { MarketingMetrics, NotificationSettings, ProviderPolicy } from './summary'
 
-const tabs = ['overview', 'campaigns', 'notifications', 'birthday'] as const
+const tabs = ['overview', 'campaigns', 'notifications', 'birthday', 'reactivation'] as const
 const sorts = ['created_at', 'scheduled_at', 'title'] as const
 const notificationSort = ['updated_at'] as const
 
@@ -59,8 +59,8 @@ export function Component() {
             <Campaigns key={branch.selected} />
           ) : item === 'notifications' ? (
             <Notifications key={branch.selected} />
-          ) : item === 'birthday' ? (
-            <BirthdaySettings />
+          ) : item === 'birthday' || item === 'reactivation' ? (
+            <BirthdaySettings kind={item} />
           ) : (
             <Overview key={branch.selected} />
           )
@@ -116,12 +116,17 @@ function Overview() {
                     key={item.id}
                     className="flex flex-wrap items-center justify-between gap-2 py-2"
                   >
-                    <Link
-                      className="text-link underline"
-                      to={branch.link(`/merchant/marketing/${item.id}`)}
-                    >
-                      <bdi>{campaignTitle(item, api.language)}</bdi>
-                    </Link>
+                    <div>
+                      <Link
+                        className="text-link underline"
+                        to={branch.link(`/merchant/marketing/${item.id}`)}
+                      >
+                        <bdi>{campaignTitle(item, api.language)}</bdi>
+                      </Link>
+                      <span className="block text-xs text-muted-foreground">
+                        {t(`marketingOwner.source.${item.source ?? 'MANUAL'}`)}
+                      </span>
+                    </div>
                     <span>{t(`marketingOwner.status.${item.status}`)}</span>
                   </li>
                 ))}
@@ -175,7 +180,14 @@ function Campaigns() {
     {
       accessorKey: 'title',
       header: t('marketingOwner.name'),
-      cell: ({ row }) => <bdi>{campaignTitle(row.original, api.language)}</bdi>,
+      cell: ({ row }) => (
+        <div className="grid gap-1">
+          <bdi>{campaignTitle(row.original, api.language)}</bdi>
+          <span className="text-xs text-muted-foreground">
+            {t(`marketingOwner.source.${row.original.source ?? 'MANUAL'}`)}
+          </span>
+        </div>
+      ),
     },
     {
       accessorKey: 'status',

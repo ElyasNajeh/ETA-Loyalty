@@ -903,10 +903,10 @@
         },
         "required": [
           "enabled",
-          "days_before",
           "local_time",
           "message_ar",
           "message_en",
+          "days_before",
           "next_run_at"
         ],
         "title": "BirthdayScheduleView",
@@ -975,10 +975,10 @@
         },
         "required": [
           "enabled",
-          "days_before",
           "local_time",
           "message_ar",
-          "message_en"
+          "message_en",
+          "days_before"
         ],
         "title": "BirthdaySettings",
         "type": "object"
@@ -2529,6 +2529,17 @@
             "title": "Selected Customer Ids",
             "type": "array"
           },
+          "source": {
+            "default": "MANUAL",
+            "enum": [
+              "MANUAL",
+              "BIRTHDAY",
+              "REACTIVATION",
+              "REWARD"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -3540,6 +3551,17 @@
             ],
             "title": "Scheduled At"
           },
+          "source": {
+            "default": "MANUAL",
+            "enum": [
+              "MANUAL",
+              "BIRTHDAY",
+              "REACTIVATION",
+              "REWARD"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -4310,6 +4332,18 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "date_of_birth": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Of Birth"
           },
           "full_name": {
             "maxLength": 200,
@@ -13297,6 +13331,171 @@
         "title": "Rank",
         "type": "object"
       },
+      "ReactivationScheduleView": {
+        "additionalProperties": false,
+        "properties": {
+          "delivery_provider": {
+            "$ref": "#/components/schemas/DeliveryProvider",
+            "default": "GOOGLE"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "inactivity_days": {
+            "default": 20,
+            "maximum": 366.0,
+            "minimum": 1.0,
+            "title": "Inactivity Days",
+            "type": "integer"
+          },
+          "last_execution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "local_time": {
+            "format": "time",
+            "title": "Local Time",
+            "type": "string"
+          },
+          "message_ar": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Message Ar",
+            "type": "string"
+          },
+          "message_en": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Message En",
+            "type": "string"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "title_ar": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Ar"
+          },
+          "title_en": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title En"
+          }
+        },
+        "required": [
+          "local_time",
+          "message_ar",
+          "message_en",
+          "next_run_at"
+        ],
+        "title": "ReactivationScheduleView",
+        "type": "object"
+      },
+      "ReactivationSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "delivery_provider": {
+            "$ref": "#/components/schemas/DeliveryProvider",
+            "default": "GOOGLE"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "inactivity_days": {
+            "default": 20,
+            "maximum": 366.0,
+            "minimum": 1.0,
+            "title": "Inactivity Days",
+            "type": "integer"
+          },
+          "local_time": {
+            "format": "time",
+            "title": "Local Time",
+            "type": "string"
+          },
+          "message_ar": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Message Ar",
+            "type": "string"
+          },
+          "message_en": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Message En",
+            "type": "string"
+          },
+          "title_ar": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Ar"
+          },
+          "title_en": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title En"
+          }
+        },
+        "required": [
+          "local_time",
+          "message_ar",
+          "message_en"
+        ],
+        "title": "ReactivationSettings",
+        "type": "object"
+      },
       "RecentActivity": {
         "properties": {
           "amount": {
@@ -15770,6 +15969,124 @@
           "upcoming"
         ],
         "title": "SubscriptionWorkspaceSummary",
+        "type": "object"
+      },
+      "SupportCustomerDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "branch_names": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/WorkspaceDisplayName"
+                },
+                "propertyNames": {
+                  "format": "uuid"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Names"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "full_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Full Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "loyalty": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomerLoyaltyDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "loyalty_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loyalty Code"
+          },
+          "merchant_id": {
+            "format": "uuid",
+            "title": "Merchant Id",
+            "type": "string"
+          },
+          "phone": {
+            "title": "Phone",
+            "type": "string"
+          },
+          "points_balance": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Points Balance"
+          },
+          "registration_branch_id": {
+            "format": "uuid",
+            "title": "Registration Branch Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "voucher_balance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoucherBalance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "full_name",
+          "phone",
+          "id",
+          "merchant_id",
+          "registration_branch_id",
+          "is_active",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SupportCustomerDetail",
         "type": "object"
       },
       "TargetType": {
@@ -24726,7 +25043,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CustomerDetail"
+                  "$ref": "#/components/schemas/SupportCustomerDetail"
                 }
               }
             },
@@ -33671,6 +33988,154 @@
           }
         ],
         "summary": "Own Policy",
+        "tags": [
+          "Wallet marketing"
+        ]
+      }
+    },
+    "/api/v1/my/marketing/reactivation": {
+      "get": {
+        "operationId": "reactivation_settings_api_v1_my_marketing_reactivation_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ReactivationScheduleView"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Reactivation Settings Api V1 My Marketing Reactivation Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Reactivation Settings",
+        "tags": [
+          "Wallet marketing"
+        ]
+      },
+      "put": {
+        "operationId": "update_reactivation_settings_api_v1_my_marketing_reactivation_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReactivationSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReactivationScheduleView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Update Reactivation Settings",
         "tags": [
           "Wallet marketing"
         ]

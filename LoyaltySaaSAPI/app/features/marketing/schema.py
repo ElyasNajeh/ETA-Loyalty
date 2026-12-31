@@ -21,8 +21,8 @@ from app.features.marketing.model import (
     RecipientStatus,
     TargetType,
 )
-from app.shared.bilingual import Language
 from app.features.merchants.schema import WorkspaceDisplayName
+from app.shared.bilingual import Language
 from app.shared.fields import (
     MAX_BALANCE,
     IntegerString,
@@ -33,7 +33,6 @@ from app.shared.fields import (
     no_control_characters,
     parse_integer_string,
 )
-
 from app.shared.pagination import CalendarFilters, ListFilters
 
 
@@ -80,10 +79,9 @@ MinimumPoints = Annotated[
 ]
 
 
-class BirthdaySettings(StrictInput):
+class RecurringSettings(StrictInput):
     delivery_provider: DeliveryProvider = DeliveryProvider.GOOGLE
     enabled: StrictBool
-    days_before: Annotated[int, Field(strict=True, ge=0, le=366)]
     local_time: time
     title_ar: Title | None = None
     title_en: Title | None = None
@@ -99,6 +97,15 @@ class BirthdaySettings(StrictInput):
         ):
             raise ValueError("Use a local time with hour and minute.")
         return self
+
+
+class BirthdaySettings(RecurringSettings):
+    days_before: Annotated[int, Field(strict=True, ge=0, le=366)]
+
+
+class ReactivationSettings(RecurringSettings):
+    enabled: StrictBool = False
+    inactivity_days: Annotated[int, Field(strict=True, ge=1, le=366)] = 20
 
 
 class AudienceFilters(StrictInput):
@@ -235,6 +242,7 @@ class WalletOperationCounts(BaseModel):
 
 
 class CampaignView(BaseModel):
+    source: Literal["MANUAL", "BIRTHDAY", "REACTIVATION", "REWARD"] = "MANUAL"
     birthday_occurrence: date | None = None
     delivery_provider: DeliveryProvider = DeliveryProvider.GOOGLE
     model_config = ConfigDict(from_attributes=True)
@@ -270,6 +278,11 @@ class CampaignDetail(CampaignView):
 
 
 class BirthdayScheduleView(BirthdaySettings):
+    next_run_at: datetime | None
+    last_execution: CampaignView | None = None
+
+
+class ReactivationScheduleView(ReactivationSettings):
     next_run_at: datetime | None
     last_execution: CampaignView | None = None
 

@@ -197,7 +197,7 @@ test('customer details, registration QR and settings fit in both directions', as
     route.fulfill({ json: fixturePage([phaseTwoCustomer]) }),
   )
   await page.route(`**/api/v1/my/customers/${phaseTwoCustomer.id}?*`, (route) =>
-    route.fulfill({ json: phaseTwoDetail }),
+    route.fulfill({ json: { ...phaseTwoDetail, date_of_birth: '2000-02-29' } }),
   )
   await page.route('**/api/v1/analytics/merchant/customers?*', (route) =>
     route.fulfill({ json: phaseTwoCustomerReport }),
@@ -230,6 +230,13 @@ test('customer details, registration QR and settings fit in both directions', as
   await expect(qr.locator('[lang="en"]')).toBeVisible()
   await qr.getByRole('button', { name: 'إغلاق' }).click()
   await page.getByRole('link', { name: 'عرض العميل' }).click()
+  const birthday = page.getByText('تاريخ الميلاد', { exact: true })
+  await expect(birthday).toBeVisible()
+  await expect(birthday.locator('..').locator('dd')).toHaveText(
+    new Intl.DateTimeFormat('ar-PS', { dateStyle: 'medium', timeZone: 'UTC' }).format(
+      new Date('2000-02-29'),
+    ),
+  )
   await page.getByRole('link', { name: 'النقاط والأرصدة' }).click()
   await expect(page.getByText('الأرصدة حسب فرع الكسب')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Loyalty Member' })).toBeVisible()
@@ -489,4 +496,103 @@ test('Arabic notification history separates provider acceptance from device deli
     (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
       .violations,
   ).toEqual([])
+})
+
+for (const [width, language, theme] of [
+  [320, 'ar', 'dark'],
+  [375, 'en', 'light'],
+  [390, 'ar', 'light'],
+  [768, 'en', 'dark'],
+  [1024, 'ar', 'dark'],
+  [1440, 'en', 'light'],
+  [1920, 'ar', 'light'],
+] as const) {
+  test(`reactivation settings fit ${width}px in ${language} ${theme}`, async ({ page }) => {
+    await workspace(page, language, theme)
+    await page.setViewportSize({ width, height: 900 })
+    await page.route('**/api/v1/my/marketing/reactivation', (route) =>
+      route.fulfill({ json: null }),
+    )
+    await page.route('**/api/v1/my/marketing/policy', (route) =>
+      route.fulfill({ json: { marketing_enabled: true } }),
+    )
+    await page.goto('/merchant/marketing?tab=reactivation')
+    const tab = page.getByRole('link', {
+      name: language === 'ar' ? 'استعادة العملاء' : 'Customer Reactivation',
+    })
+    await expect(tab).toHaveAttribute('aria-current', 'page')
+    const toggle = page.getByRole('checkbox', {
+      name:
+        language === 'ar'
+          ? 'تفعيل استعادة العملاء تلقائيًا'
+          : 'Enable automatic customer reactivation',
+    })
+    await expect(toggle).not.toBeChecked()
+    await toggle.focus()
+    await toggle.press('Space')
+    await expect(toggle).toBeChecked()
+    await expect(page.locator('html')).toHaveAttribute('dir', language === 'ar' ? 'rtl' : 'ltr')
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width)
+    if (width === 320 || width === 1440) {
+      expect(
+        (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+          .violations,
+      ).toEqual([])
+    }
+  })
+}
+
+test('registration dialog scrolls in a short viewport and returns keyboard focus', async ({
+  page,
+}, info) => {
+  await workspace(page)
+  await page.setViewportSize({ width: 320, height: 360 })
+  await page.goto(`/merchant?branch=${east}`)
+  const open = page.getByRole('button', { name: 'Register customer', exact: true })
+  await expect(open).toBeEnabled()
+  await open.focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Register customer' })
+  await expect(dialog).toBeVisible()
+  const phone = dialog.getByRole('textbox', { name: /phone/i })
+  await phone.focus()
+  await expect(phone).toBeFocused()
+  await phone.fill('0599123456')
+  const cancel = dialog.getByRole('button', { name: 'Cancel' })
+  await cancel.focus()
+  await expect(cancel).toBeInViewport()
+  for (const viewport of [
+    { width: 320, height: 360 },
+    { width: 768, height: 360 },
+  ]) {
+    await page.setViewportSize(viewport)
+    const size = await dialog.evaluate((element) => ({
+      width: element.clientWidth,
+      scrollWidth: element.scrollWidth,
+      top: element.getBoundingClientRect().top,
+      bottom: element.getBoundingClientRect().bottom,
+    }))
+    expect(size.scrollWidth).toBeLessThanOrEqual(size.width)
+    expect(size.top).toBeGreaterThanOrEqual(0)
+    expect(size.bottom).toBeLessThanOrEqual(viewport.height)
+    const path = info.outputPath(`registration-${viewport.width}x${viewport.height}.png`)
+    await page.screenshot({ path })
+    await info.attach('registration dialog', { path, contentType: 'image/png' })
+  }
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(open).toBeFocused()
+})
+
+test('quick service offers one branch prompt when none is selected', async ({ page }) => {
+  await workspace(page)
+  await page.setViewportSize({ width: 320, height: 430 })
+  await page.goto('/merchant/service')
+  const messages = page.getByText('Select a branch in the header to continue.', { exact: true })
+  await expect(messages).toHaveCount(1)
+  await messages.click()
+  await expect(page.getByRole('main').getByRole('button', { name: /East branch/i })).toBeVisible()
 })

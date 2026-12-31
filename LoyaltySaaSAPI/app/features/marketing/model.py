@@ -4,18 +4,20 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
-    Time,
     String,
     Text,
+    Time,
     UniqueConstraint,
+    func,
+    text,
 )
-from sqlalchemy import func, text
 from sqlalchemy.dialects.postgresql import ENUM, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -151,6 +153,7 @@ class Campaign(Base):
     )
     target_branch_id: Mapped[UUID | None]
     birthday_occurrence: Mapped[date | None] = mapped_column(Date)
+    reactivation: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     reward_origin_id: Mapped[UUID | None]
     reward_floor: Mapped[int | None] = mapped_column(BigInteger)
     reward_ceiling: Mapped[int | None] = mapped_column(BigInteger)
@@ -173,6 +176,16 @@ class Campaign(Base):
         server_default=func.now(),
         onupdate=func.statement_timestamp(),
     )
+
+    @property
+    def source(self) -> str:
+        if self.reactivation:
+            return "REACTIVATION"
+        if self.birthday_occurrence is not None:
+            return "BIRTHDAY"
+        if self.reward_origin_id is not None:
+            return "REWARD"
+        return "MANUAL"
 
 
 class CampaignRecipient(Base):
@@ -219,6 +232,14 @@ class CampaignRecipient(Base):
             postgresql_where=text("birthday_occurrence IS NOT NULL"),
         ),
         Index(
+            "uq_marketing_recipient_reactivation",
+            "merchant_id",
+            "customer_id",
+            "reactivation_cycle",
+            unique=True,
+            postgresql_where=text("reactivation_cycle IS NOT NULL"),
+        ),
+        Index(
             "ix_marketing_recipient_due",
             "next_attempt_at",
             "campaign_id",
@@ -231,6 +252,7 @@ class CampaignRecipient(Base):
     customer_id: Mapped[UUID] = mapped_column(primary_key=True)
     merchant_id: Mapped[UUID]
     birthday_occurrence: Mapped[date | None] = mapped_column(Date)
+    reactivation_cycle: Mapped[UUID | None]
     google_status: Mapped[RecipientStatus | None] = mapped_column(
         ENUM(RecipientStatus, name="marketing_recipient_status")
     )
@@ -276,6 +298,38 @@ class BirthdaySchedule(Base):
     owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     enabled: Mapped[bool]
     days_before: Mapped[int]
+    local_time: Mapped[time] = mapped_column(Time)
+    title_ar: Mapped[str | None] = mapped_column(String(80))
+    title_en: Mapped[str | None] = mapped_column(String(80))
+    message_ar: Mapped[str] = mapped_column(Text)
+    message_en: Mapped[str] = mapped_column(Text)
+    delivery_provider: Mapped[DeliveryProvider] = mapped_column(
+        String(6), server_default="GOOGLE"
+    )
+    next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ReactivationSchedule(Base):
+    __tablename__ = "marketing_reactivation_schedules"
+    __table_args__ = (
+        CheckConstraint(
+            "inactivity_days BETWEEN 1 AND 366", name="ck_reactivation_inactivity_days"
+        ),
+        CheckConstraint(DELIVERY_CHANNELS, name="ck_marketing_reactivation_provider"),
+        Index(
+            "ix_reactivation_schedule_due",
+            "next_run_at",
+            "merchant_id",
+            postgresql_where=text("enabled"),
+        ),
+    )
+
+    merchant_id: Mapped[UUID] = mapped_column(
+        ForeignKey("merchants.id", ondelete="RESTRICT"), primary_key=True
+    )
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    inactivity_days: Mapped[int] = mapped_column(server_default=text("20"))
     local_time: Mapped[time] = mapped_column(Time)
     title_ar: Mapped[str | None] = mapped_column(String(80))
     title_en: Mapped[str | None] = mapped_column(String(80))

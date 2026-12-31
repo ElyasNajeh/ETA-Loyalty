@@ -78,6 +78,9 @@ function Detail({ campaign }: { campaign: CampaignDetail }) {
         <h1 className="text-2xl font-bold wrap-anywhere" dir="auto">
           {campaignTitle(campaign, api.language)}
         </h1>
+        <p className="text-sm text-muted-foreground">
+          {t(`marketingOwner.source.${campaign.source ?? 'MANUAL'}`)}
+        </p>
         <span className="rounded-md bg-muted px-3 py-1 text-sm">
           {t(`marketingOwner.status.${campaign.status}`)}
         </span>

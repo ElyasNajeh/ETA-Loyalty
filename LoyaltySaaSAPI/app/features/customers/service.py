@@ -350,7 +350,8 @@ async def customer_detail(
             await db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
         customer = await scoped_customer(db, merchant_id, customer_id)
         result = CustomerDetail(
-            **CustomerResponse.model_validate(customer).model_dump()
+            **CustomerResponse.model_validate(customer).model_dump(),
+            date_of_birth=customer.date_of_birth,
         )
         balances = (
             await branch_balances(db, merchant_id, customer_id, branch_id=branch_id)

@@ -639,3 +639,14 @@ If the count is positive, pause this release. Ask each affected owner which rewa
 Point balances remain integers. Voucher value is rounded down to a whole currency unit. The points charged for a chosen whole amount are rounded up. The receipt's reward snapshot stores the chosen value, currency and original rate. Program changes can leave a reward in the activation slot even when its program is inactive. The owner can replace it explicitly when activating a reward for the new program.
 
 After authorized deployment, check the same customer and branch in Quick Customer Service, the browser card and both installed Wallet cards. Confirm a partial voucher, check the actual amount and remaining points, and verify the two providers update the existing card. Repeat with an active reward rate change and check that it refreshes the displayed voucher value without issuing a balance alert.
+
+
+## Customer reactivation release
+
+Apply migration `0028_reactivation` and the existing runtime grants before rolling out matching API, UI and Wallet worker revisions. Existing merchants have no reactivation schedule. An owner must explicitly enable it. Existing birthday settings and history stay in place.
+
+Reactivation uses Asia/Hebron calendar dates and the last effective earning visit, including recorded purchases that earned zero stamps. For customers with no qualifying visits, it uses registration. Manual awards without a positive recorded purchase do not count for this automation. Each daily run selects up to 500 eligible customers. A known skip moves that customer behind candidates waiting longer, so repeatedly unsaved cards cannot fill the batch every day. A new visit starts a new cycle. Birthday and reactivation workers skip merchants locked by another transaction and can process the next due merchant. Backlogs may span several daily runs, subject to consent, coverage, Wallet availability and quotas.
+
+A unique recipient index reserves the visit cycle across both providers. Acceptance, a staged Apple offer or an uncertain outcome keeps that reservation. If both providers skip without any offer being staged, the next run may recheck eligibility. A genuine return changes the cycle. Editing settings or toggling automation leaves prior delivery history intact.
+
+After an authorized rollout, verify the schedule in a consented test merchant, both providers' per-recipient statuses and actual device receipt if available. Include a customer who returns before delivery and confirm that the birthday schedule still sends independently. Record provider acceptance and device presentation separately.

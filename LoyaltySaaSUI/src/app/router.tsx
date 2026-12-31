@@ -36,10 +36,7 @@ export const routes: RouteObject[] = [
       },
       {
         path: 'enroll/:code',
-        lazy: () =>
-          import('@/features/customer-wallet/page').then(({ EnrollWallet }) => ({
-            Component: EnrollWallet,
-          })),
+        lazy: () => import('@/features/customer-wallet/enroll'),
       },
     ],
   },

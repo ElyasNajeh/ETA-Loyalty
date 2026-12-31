@@ -11,18 +11,19 @@ from sqlalchemy import case, exists, func, literal, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.logging import log_event
 from app.core.config import settings
+from app.core.logging import log_event
 from app.db.database import SessionLocal
-from app.features.customers.model import Customer
-from app.features.customers.consent import consent_key
 from app.features.branches.model import Branch
-from app.features.marketing import birthday, reward_alerts, service
+from app.features.customers.consent import consent_key
+from app.features.customers.model import Customer
+from app.features.marketing import birthday, reactivation, reward_alerts, service
 from app.features.marketing.model import (
     BirthdaySchedule,
     Campaign,
     CampaignRecipient,
     CampaignStatus,
+    DeliveryProvider,
     RecipientStatus,
 )
 from app.features.marketing.provider import Outcome, send_message
@@ -112,6 +113,10 @@ async def start_due(db: AsyncSession) -> bool:
         )
     ):
         reason = "BIRTHDAY_AUTOMATION_DISABLED"
+    elif campaign.reactivation and not await db.scalar(
+        select(reactivation.enabled(merchant.id))
+    ):
+        reason = "REACTIVATION_INELIGIBLE"
     elif not await db.scalar(
         select(User.id)
         .where(
@@ -133,6 +138,7 @@ async def start_due(db: AsyncSession) -> bool:
         campaign.status = CampaignStatus.FAILED
         campaign.completed_at = now
         campaign.last_error = reason
+        await service.skip_unstarted_reactivation(db, campaign, reason)
         service.audit(db, campaign, None, "campaign_blocked", reason=reason)
     else:
         campaign.status = CampaignStatus.SENDING
@@ -165,6 +171,13 @@ def _reason(provider_enabled: bool, *, apple: bool = False):
             "BIRTHDAY_AUTOMATION_DISABLED",
         ),
         (Customer.is_active.is_(False), "CUSTOMER_INACTIVE"),
+        (
+            Campaign.reactivation
+            & ~reactivation.still_eligible(
+                provider=DeliveryProvider.APPLE if apple else DeliveryProvider.GOOGLE
+            ),
+            "REACTIVATION_INELIGIBLE",
+        ),
         (
             Campaign.reward_origin_id.is_not(None) & ~Merchant.reward_alerts_enabled,
             "REWARD_ALERTS_DISABLED",
@@ -552,14 +565,30 @@ async def complete_campaigns(db: AsyncSession) -> None:
         .limit(50)
         .with_for_update(skip_locked=True)
     )
-    await db.execute(
+    finished = await db.scalars(
         update(Campaign)
         .where(Campaign.id.in_(completed))
-        .values(
-            status=CampaignStatus.COMPLETED,
-            completed_at=func.clock_timestamp(),
-        )
+        .values(status=CampaignStatus.COMPLETED, completed_at=func.clock_timestamp())
+        .returning(case((Campaign.reactivation, Campaign.id)))
     )
+    reactivation_ids = [value for value in finished if value is not None]
+    if reactivation_ids:
+        # A skipped provider never delivered. Keep accepted and uncertain attempts
+        # reserved, including a staged Apple offer which a device could have fetched.
+        item = CampaignRecipient
+        await db.execute(
+            update(item)
+            .where(
+                item.campaign_id.in_(reactivation_ids),
+                item.reactivation_cycle.is_not(None),
+                item.apple_pass_tag.is_(None),
+                or_(
+                    item.google_status.is_(None),
+                    item.google_status == RecipientStatus.SKIPPED,
+                ),
+            )
+            .values(reactivation_cycle=None)
+        )
 
 
 async def stage_apple_updates(db: AsyncSession) -> bool:
@@ -668,6 +697,8 @@ async def run_campaigns(
             async with SessionLocal.begin() as db:
                 started = await start_due(db)
             async with SessionLocal.begin() as db:
+                reactivation_queued = await reactivation.enqueue_due(db)
+            async with SessionLocal.begin() as db:
                 claims, changed = await claim_recipients(db, client is not None)
             async with SessionLocal.begin() as db:
                 apple_changed = await stage_apple_updates(db)
@@ -685,7 +716,13 @@ async def run_campaigns(
                         )
             async with SessionLocal.begin() as db:
                 await complete_campaigns(db)
-            if birthday_queued or started or changed or apple_changed:
+            if (
+                birthday_queued
+                or reactivation_queued
+                or started
+                or changed
+                or apple_changed
+            ):
                 continue
         except (SQLAlchemyError, OSError) as exc:
             log_event(

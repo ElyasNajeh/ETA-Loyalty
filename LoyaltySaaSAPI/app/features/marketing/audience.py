@@ -57,7 +57,7 @@ def _business_start(value: date) -> datetime:
     return datetime.combine(value, time.min, BUSINESS_ZONE)
 
 
-def _effective_activity(tenant: UUID, *, visits: bool = False):
+def effective_activity(tenant, *, visits: bool = False):
     transaction = LoyaltyTransaction
     reversal = aliased(LoyaltyTransaction)
     query = select(transaction.created_at).where(
@@ -70,7 +70,7 @@ def _effective_activity(tenant: UUID, *, visits: bool = False):
         ),
         ~select(reversal.id)
         .where(
-            reversal.merchant_id == tenant,
+            reversal.merchant_id == transaction.merchant_id,
             reversal.reversed_transaction_id == transaction.id,
         )
         .exists(),
@@ -91,7 +91,7 @@ def criteria(tenant: UUID, filters: AudienceFilters, instant: datetime):
         )
     if filters.activity_from:
         rules.append(
-            _effective_activity(tenant)
+            effective_activity(tenant)
             .where(
                 LoyaltyTransaction.created_at >= _business_start(filters.activity_from),
             )
@@ -102,7 +102,7 @@ def criteria(tenant: UUID, filters: AudienceFilters, instant: datetime):
         rules.extend(
             [
                 Customer.created_at < cutoff,
-                ~_effective_activity(tenant)
+                ~effective_activity(tenant)
                 .where(
                     LoyaltyTransaction.created_at >= cutoff,
                 )
@@ -110,7 +110,7 @@ def criteria(tenant: UUID, filters: AudienceFilters, instant: datetime):
             ]
         )
     if filters.minimum_visits is not None:
-        visits = _effective_activity(tenant, visits=True).with_only_columns(
+        visits = effective_activity(tenant, visits=True).with_only_columns(
             func.count(LoyaltyTransaction.id)
         )
         if filters.activity_from:

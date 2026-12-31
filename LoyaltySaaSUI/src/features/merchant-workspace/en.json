@@ -128,7 +128,7 @@
   "resetPassword": "Reset password",
   "resetPasswordHelp": "This sets the new employee password and ends their active sessions.",
   "invalidCode": "Enter the 32-character code from the customer card.",
-  "invalidPhone": "Enter a valid phone number with its area or country code.",
+  "editCustomerPhone": "Edit phone number",
   "customerCreated": "Customer registered.",
   "transactionSaved": "Transaction recorded.",
   "confirmedBalance": "Customer balance: {{balance}} ({{unit}})",

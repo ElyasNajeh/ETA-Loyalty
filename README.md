@@ -628,3 +628,35 @@ API and worker startup reject roles with administrative privileges, schema creat
 2. Restore into a disposable database and upload directory. Check Alembic revision, ownership and grants before starting the app. Reapply the runtime grants after restoring into an environment with different role names. Keep the Wallet providers disabled for a rehearsal.
 3. In a read-only transaction, compare customer balances against `SUM(points_delta)` by customer and against the sum of branch balance rows. Compare each transaction delta with its allocation sum and each branch balance with the net allocated delta. Check orphaned references, subscription overlap and branch coverage counts. Compare Wallet and payment record counts and ensure each stored image reference resolves to a readable upload. Record only counts and operationally necessary record identifiers. Investigate any discrepancy before reopening writes.
 4. For the previously exposed Apple token-encryption key, schedule rotation with explicit approval. Keep API and Wallet writers paused and retain a verified pre-rotation database, upload and key backup. In the isolated rehearsal, use the old key to decrypt every persisted Apple pass authentication token and use the replacement key to re-encrypt the same bytes. Verify every new ciphertext decrypts to the original token in memory and every pass serial and relationship is unchanged. Apply the corresponding transaction while the deployment is paused, then deploy the new key to all Wallet processes together. Validate existing passes using approved test devices before enabling provider traffic. For rollback, stop all Wallet writers and restore both the matching database state and its key as one operation. Keep plaintext, key values and ciphertext out of logs and reports.
+
+
+### Customer phone numbers and birth dates
+
+Customer registration, matching and assisted recovery use merchant-scoped canonical E.164 phone identities. Local entries default to Palestine (+970). Use the calling-code selector for Israel (+972), or enter a full international number prefixed by `+` or `00`. Customer search also accepts full international numbers. Identical local digits under different calling codes identify different customers. The API validates against numbering-plan metadata and existing stored identities are kept as recorded. Merchant and branch contact fields continue to accept business landlines and accept Arabic digits.
+
+Authorized owner and employee customer details show the optional date of birth as a date-only value. Customer lists, platform support details and public Wallet responses exclude it. Editing a customer phone still revokes outstanding recovery links under the existing policy.
+
+
+### Local database audit workload
+
+Run `tests/features/analytics/test_benchmark.py` with disposable PostgreSQL and Redis. Set `LOYALTY_CHECKPOINT_SAMPLES=100` for the larger profile. It seeds ten merchants with about 20,000 customers and 115,000 transaction records. It measures SQL calls, SQL time, response bytes and end-to-end latency while three report requests run alongside financial operations. The harness uses the in-process ASGI transport and controlled Wallet fixtures.
+
+| Operation | P50 / P95 / P99, ms | SQL statements | Median response |
+| --- | --- | --- | --- |
+| Identity under mixed load | 8 / 19 / 37 | 1 | 513 B |
+| Customer phone search at four concurrent requests | 58 / 97 / 128 | 3 | 499 B |
+| Customer detail without transaction history at four concurrent requests | 80 / 167 / 287 | 7 | 1,445 B |
+| Earn preview and confirmation under mixed load | 58 / 83 / 93 | 19 | 1,139 B |
+| Redemption preview and confirmation under mixed load | 63 / 106 / 137 | 25 | 1,433 B |
+| Transaction history under mixed load | 39 / 53 / 67 | 4 | 25,346 B |
+| Platform overview at four concurrent requests | 83 / 178 / 243 | 7 | 1,342 B |
+| Merchant dashboard at four concurrent requests | 127 / 186 / 348 | 9 | 8,014 B |
+| Subscription branches at four concurrent requests | 58 / 78 / 297 | 7 | 2,057 B |
+| Campaign history at four concurrent requests | 49 / 86 / 339 | 7 | 1,633 B |
+| Wallet job claim under mixed load | 3 / 10 / 25 | 1 | No HTTP response |
+
+The analytics customer report used nine SQL statements for page sizes 1 and 30. All-time customer analytics took about 50 ms inside PostgreSQL in the captured plan. Candidate date and actor/date indexes reduced isolated weekly aggregate execution from 19.58 to 7.75 ms and 2.07 to 0.39 ms, respectively. Their measured sizes were 1.89 and 6.85 MB. These indexes remain experiments until write cost and representative time-window selectivity justify a migration. The existing tenant, reversal and foreign-key constraints remain in use.
+
+On the 100,000-customer database with 10,000 customers in the measured tenant, both reactivation SQL variants selected the same ordered 500 recipients. Pre-aggregating released attempts reduced PostgreSQL buffer hits from 20,838 to 14,860 in the captured plan, but repeated application-query P50 and P99 rose from 19.74 and 26.02 ms to 103.69 and 115.80 ms. On a separate one-million-customer fixture with 100,000 customers in the measured tenant and no ledger load, the candidate reduced P50 from 168.55 to 140.51 ms and P99 from 265.04 to 161.80 ms, with the same ordered 500 recipients. The indexed per-customer history lookup remains in use because the candidate regressed on the smaller fixture with transaction history. The shared daily scheduler skips a locked merchant and can claim another due schedule without first making a separate merchant lookup.
+
+Customer, merchant, employee, branch, ledger, reward, subscription, analytics, marketing and Wallet paths retain their response contracts. Customer and transaction lists use column projections and bound per-page enrichment. Financial write paths keep their row locks, eligibility checks and audit writes. The recorded workload recovered all checked-out database connections. These are local measurements with synthetic data and concurrent verification activity.

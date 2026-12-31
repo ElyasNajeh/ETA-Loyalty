@@ -42,7 +42,7 @@ async def oracle(client, method, path, expected):
 
 async def test_every_session_operation_requires_a_valid_cookie(browser):
     operations = list(cookie_protected_operations())
-    assert len(operations) == 188
+    assert len(operations) == 190
     async with browser() as anonymous:
         for method, path in operations:
             await oracle(anonymous, method, path, 401)

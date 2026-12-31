@@ -100,7 +100,8 @@
     "birthday": "أعياد الميلاد",
     "overview": "نظرة عامة",
     "campaigns": "الحملات",
-    "notifications": "الإشعارات"
+    "notifications": "الإشعارات",
+    "reactivation": "استعادة العملاء"
   },
   "step": {
     "details": "تفاصيل الحملة",
@@ -232,12 +233,38 @@
     "GOOGLE_COORDINATION_UNAVAILABLE": "كانت الخدمة مشغولة.",
     "GOOGLE_REQUEST_REJECTED": "رفضت Google الرسالة.",
     "APNS_SERVER_ERROR": "تعذّر الاتصال بخدمة Apple مؤقتًا.",
-    "APNS_TRANSPORT_ERROR": "تعذّر الاتصال بخدمة Apple."
+    "APNS_TRANSPORT_ERROR": "تعذّر الاتصال بخدمة Apple.",
+    "REACTIVATION_INELIGIBLE": "لم يعد العميل مؤهلًا لحملة الاستعادة هذه."
   },
   "deliveryNote": "تقبل Apple طلب تحديث البطاقة وتقبل Google رسالة على البطاقة. لا يؤكد أي منهما ظهور التنبيه على الجهاز أو صدور صوت أو اهتزاز.",
   "retryQueued": "في انتظار إعادة المحاولة",
   "unconfirmed": "النتيجة غير مؤكدة",
   "attemptsUnavailable": "تُسجَّل المحاولات لكل تحديث للبطاقة",
   "balanceRequests": "طلبات التنبيه بتغيّر الرصيد",
-  "balanceLimits": "تخضع تنبيهات الكسب والاستبدال لحدود المحفظة وإعدادات الجهاز، ولا تُحتسب ضمن حد الحملات اليومي."
+  "balanceLimits": "تخضع تنبيهات الكسب والاستبدال لحدود المحفظة وإعدادات الجهاز، ولا تُحتسب ضمن حد الحملات اليومي.",
+  "reactivationHelp": "في الوقت المحدد حسب توقيت الخليل، يتلقى العملاء المؤهلون تذكيرًا واحدًا بعد مرور عدد الأيام المحدد دون زيارة مسجلة. يُستخدم تاريخ التسجيل حتى الزيارة الأولى، وتبدأ دورة جديدة عند تسجيل زيارة جديدة. تختار كل جولة ما يصل إلى 500 عميل مؤهل، بدءًا بمن مضت أطول مدة على آخر زيارة لهم.",
+  "reactivationEnabled": "تفعيل استعادة العملاء تلقائيًا",
+  "reactivationDays": "عدد الأيام دون زيارة",
+  "reactivationDaysInvalid": "أدخل مدة عدم نشاط من يوم واحد إلى 366 يومًا.",
+  "reactivationSaved": "تم حفظ إعدادات استعادة العملاء.",
+  "reactivationSave": "حفظ إعدادات استعادة العملاء",
+  "reactivationNoNext": "لا يوجد تشغيل مجدول.",
+  "reactivationNoExecution": "لم تُشغّل أي حملة لاستعادة العملاء بعد.",
+  "reactivationDeliveryUnavailable": "الإرسال غير متاح للمزود المحدد أو لهذا التاجر. تسري قواعد الموافقة والتغطية الحالية.",
+  "source": {
+    "MANUAL": "حملة يدوية",
+    "BIRTHDAY": "حملة أعياد ميلاد تلقائية",
+    "REACTIVATION": "حملة استعادة عملاء تلقائية",
+    "REWARD": "إشعار مكافأة تلقائي"
+  },
+  "reactivationDefaultTitleAr": "اشتقنالك ❤️",
+  "reactivationDefaultMessageAr": "صرلك فترة ما زرتنا، نورتنا بأي وقت! مستنيين زيارتك الجاية.",
+  "reactivationDefaultTitleEn": "We miss you! ❤️",
+  "reactivationDefaultMessageEn": "It's been a while since your last visit. We look forward to welcoming you back!",
+  "reactivationTitleAr": "عنوان الإشعار بالعربية",
+  "reactivationTitleEn": "عنوان الإشعار بالإنجليزية",
+  "reactivationMessageAr": "رسالة الإشعار بالعربية",
+  "reactivationMessageEn": "رسالة الإشعار بالإنجليزية",
+  "reactivationActive": "استعادة العملاء تلقائيًا مفعّلة.",
+  "reactivationPaused": "استعادة العملاء تلقائيًا متوقفة."
 }

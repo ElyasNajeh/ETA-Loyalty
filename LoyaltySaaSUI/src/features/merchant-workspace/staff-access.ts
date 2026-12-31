@@ -3,6 +3,7 @@ import { canAccess, type Identity } from '@/features/auth/contracts'
 export const staffPermission = {
   customers: 'customers.view',
   register: 'customers.create',
+  updateCustomer: 'customers.update',
   recover: 'customers.recover',
   earn: 'loyalty.earn',
   redeem: 'rewards.redeem',

@@ -157,6 +157,9 @@ test('real owner registers, earns and redeems in an explicitly selected branch',
   await page.getByLabel('Name in English').fill('Coffee Reward')
   await page.getByLabel('Required points').fill('9')
   await page.getByRole('button', { name: 'Save changes' }).click()
+  const replacement = page.getByRole('alertdialog', { name: 'Replace active reward' })
+  await expect(replacement.getByText(/Phase One Test Reward/)).toBeVisible()
+  await replacement.getByRole('button', { name: 'Replace active reward' }).click()
   await expect(page).toHaveURL(/\/merchant\/rewards\?/u)
   await expect(page.getByRole('heading', { name: 'Coffee Reward' })).toBeVisible()
 
@@ -193,6 +196,12 @@ test('real owner registers, earns and redeems in an explicitly selected branch',
     const lookup = await page.request.get('/api/v1/my/customers?search=Coffee%20Fixture')
     expect(lookup.status()).toBe(200)
     const customer = (await lookup.json()).items[0]
+    expect(customer.date_of_birth).toBeUndefined()
+    const details = await page.request.get(
+      `/api/v1/my/customers/${customer.id}?include_history=false`,
+    )
+    expect(details.status()).toBe(200)
+    expect((await details.json()).date_of_birth).toBe('1996-02-29')
     const earnedInput = {
       customer_id: customer.id,
       branch_id: branch?.branch_id,
@@ -425,6 +434,7 @@ test('real stamp program changes units, earns by eligible item, and preserves th
   await dialog.getByRole('button', { name: 'Find customer' }).click()
   await dialog.getByRole('button', { name: 'Espresso', exact: true }).click()
   await dialog.getByLabel('Quantity for Espresso').fill('13')
+  await dialog.getByLabel('Purchase amount (ILS)').fill('45.50')
   await dialog.getByRole('button', { name: 'Preview' }).click()
   await expect(dialog.getByText('Stamps to earn: 13')).toBeVisible()
   await expect(dialog.getByText('Balance after confirmation: 13 stamps')).toBeVisible()

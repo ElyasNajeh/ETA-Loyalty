@@ -173,3 +173,71 @@ async def test_reward_activation_migration_refuses_to_choose_between_conflicts(
         assert (
             await db.scalar(text("SELECT count(*) FROM rewards WHERE is_active")) == 1
         )
+
+
+async def test_reactivation_migration_preserves_existing_birthday_schedule(
+    database, run_migration
+):
+    from app.features.users.model import OWNER_ROLE
+
+    name, engine = database
+    previous = "0027_one_active_reward"
+    await run_migration(name, "upgrade", previous)
+    ids = {"merchant": uuid4(), "owner": uuid4(), "role": OWNER_ROLE}
+    async with engine.begin() as db:
+        await db.execute(
+            text(
+                "INSERT INTO merchants(id,name,slug,business_type) VALUES (:merchant,'Fixture','event-fixture','Retail')"
+            ),
+            ids,
+        )
+        await db.execute(
+            text("""
+            INSERT INTO users(id,merchant_id,username,email,full_name,password_hash,role_id)
+            VALUES (:owner,:merchant,'festival','fixture@example.test','Fixture Owner','synthetic',:role)
+        """),
+            ids,
+        )
+        await db.execute(
+            text("""
+            INSERT INTO marketing_birthday_schedules(merchant_id,owner_id,enabled,days_before,local_time,message_ar,message_en,next_run_at)
+            VALUES (:merchant,:owner,true,3,'10:25','مبروك','Happy birthday','2027-01-01T08:25:00+00')
+        """),
+            ids,
+        )
+    await run_migration(name, "upgrade", "head")
+    async with engine.begin() as db:
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM marketing_reactivation_schedules")
+            )
+            == 0
+        )
+        assert (
+            await db.execute(
+                text("""
+            SELECT enabled,days_before,local_time::text,message_ar,message_en FROM marketing_birthday_schedules
+        """)
+            )
+        ).one() == (True, 3, "10:25:00", "مبروك", "Happy birthday")
+    await run_migration(name, "downgrade", previous)
+    await run_migration(name, "upgrade", "head")
+    assert "No new upgrade operations" in await run_migration(name, "check")
+    async with engine.begin() as db:
+        await db.execute(
+            text("""
+            INSERT INTO marketing_reactivation_schedules(merchant_id,owner_id,local_time,message_ar,message_en,next_run_at)
+            VALUES (:merchant,:owner,'09:00','مرحبًا','Come back',now())
+        """),
+            ids,
+        )
+        assert (
+            await db.execute(
+                text(
+                    "SELECT enabled,inactivity_days FROM marketing_reactivation_schedules"
+                )
+            )
+        ).one() == (False, 20)
+    assert "discard reactivation" in await run_migration(
+        name, "downgrade", previous, succeeds=False
+    )

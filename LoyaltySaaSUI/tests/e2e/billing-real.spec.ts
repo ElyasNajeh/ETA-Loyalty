@@ -195,7 +195,7 @@ test('real subscription workspace grants an independent trial and records an ato
       data: {
         full_name: 'Disposable Wallet Customer',
         date_of_birth: '1990-02-28',
-        phone: '+12025550144',
+        phone: '0599 123 456',
       },
     })
     expect(enrolled.status()).toBe(202)
@@ -212,7 +212,8 @@ test('real subscription workspace grants an independent trial and records an ato
     await enrollmentPage.goto(enrollment)
     await enrollmentPage.getByRole('button', { name: 'English' }).click()
     await enrollmentPage.getByLabel('Full name').fill('Second Disposable Customer')
-    await enrollmentPage.getByLabel('Phone number').fill('+12025550145')
+    await enrollmentPage.getByLabel('Calling code for local numbers').selectOption('IL')
+    await enrollmentPage.getByLabel('Phone number').fill('0599 123 456')
     await enrollmentPage.getByRole('textbox', { name: 'Day' }).fill('29')
     await enrollmentPage.getByRole('textbox', { name: 'Month' }).fill('02')
     await enrollmentPage.getByRole('textbox', { name: 'Year' }).fill('2000')

@@ -1,3 +1,4 @@
+import { normalizePhoneCharacters } from '@/lib/phone-characters'
 import * as z from 'zod/mini'
 import { accountFields } from '@/features/auth/profile-schema'
 import { newPassword } from '@/features/auth/schemas'
@@ -26,10 +27,10 @@ function text(max: number, required = false, multiline = false) {
 }
 
 const phone = text(40).check(
-  z.refine(
-    (value) => !value.trim() || (/^\+?[0-9 ().-]+$/.test(value.trim()) && /[0-9]/.test(value)),
-    'manage.phoneFormat',
-  ),
+  z.refine((value) => {
+    const clean = normalizePhoneCharacters(value).trim()
+    return !clean || (/^\+?[0-9 ().-]+$/.test(clean) && /[0-9]/.test(clean))
+  }, 'manage.phoneFormat'),
 )
 const optionalEmail = text(255).check(
   z.refine(
@@ -212,7 +213,7 @@ export function merchantPayload(
 ): Omit<MerchantCreate, 'owner' | 'first_branch'> {
   return {
     ...values,
-    phone: values.phone.trim() || null,
+    phone: normalizePhoneCharacters(values.phone).trim() || null,
     email: values.email.trim() || null,
     description_ar: values.description_ar.trim() || null,
     description_en: values.description_en.trim() || null,
@@ -230,7 +231,7 @@ export function branchPayload(
   }
   return {
     ...values,
-    phone: values.phone.trim() || null,
+    phone: normalizePhoneCharacters(values.phone).trim() || null,
     latitude: coordinateValue(values.latitude),
     longitude: coordinateValue(values.longitude),
     working_hours: Object.keys(workingHours).length ? workingHours : null,

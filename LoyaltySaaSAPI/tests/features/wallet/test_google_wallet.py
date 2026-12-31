@@ -1663,3 +1663,63 @@ async def test_approach_allocation_and_removal_on_installed_cards(
         assert not any(
             method in ("POST", "PATCH") for method, _ in google_provider.calls[before:]
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "body", "headers", "expected", "delay"),
+    [
+        (200, "[1]", {}, "GOOGLE_INVALID_RESPONSE", 30),
+        (200, "invalid JSON", {}, "GOOGLE_INVALID_RESPONSE", 30),
+        (
+            400,
+            '{"error":{"errors":[{"reason":"classNotApproved"}]}}',
+            {},
+            "GOOGLE_OBJECT_CLASS_UNAVAILABLE",
+            None,
+        ),
+        (400, '{"error":{"errors":null}}', {}, "GOOGLE_OBJECT_REQUEST_REJECTED", None),
+        (
+            429,
+            '{"error":{"status":"RESOURCE_EXHAUSTED"}}',
+            {"Retry-After": "65"},
+            "GOOGLE_RATE_LIMIT",
+            65,
+        ),
+        (503, "unavailable", {"Retry-After": "not a date"}, "GOOGLE_UNAVAILABLE", 30),
+        (401, "unauthorized", {}, "GOOGLE_OAUTH_REJECTED", None),
+        (None, "", {}, "GOOGLE_TRANSPORT", 30),
+    ],
+)
+async def test_google_object_failures_have_bounded_sanitized_retry_semantics(
+    google_configuration, monkeypatch, status, body, headers, expected, delay
+):
+    refreshes = []
+    methods = []
+
+    async def access(rejected=None):
+        refreshes.append(rejected)
+        return "refreshed-fixture" if rejected else "initial-fixture"
+
+    def provider(request):
+        methods.append(request.method)
+        if status is None:
+            raise httpx.ReadTimeout("provider fixture payload")
+        return httpx.Response(status, text=body, headers=headers)
+
+    client = GoogleWallet(
+        load_google_credentials(), transport=httpx.MockTransport(provider)
+    )
+    monkeypatch.setattr(client, "_access_token", access)
+    try:
+        with pytest.raises(GoogleError) as issue:
+            await client.request(
+                "PATCH", "loyaltyObject/12.object-fixture", {"state": "ACTIVE"}
+            )
+        assert str(issue.value) == expected
+        assert issue.value.status == (status if status in (400, 401, 429, 503) else 0)
+        assert issue.value.retry_after == delay
+        assert refreshes == ([None, "initial-fixture"] if status == 401 else [None])
+        assert methods == (["PATCH", "PATCH"] if status == 401 else ["PATCH"])
+    finally:
+        await client.aclose()

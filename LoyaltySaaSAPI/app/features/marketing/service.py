@@ -10,11 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.features.audit.service import record
 from app.features.branches.model import Branch
-from app.features.marketing.audience import criteria
-from app.features.rewards.model import Reward
-from app.features.subscriptions.access import covered
 from app.features.customers.model import Customer, CustomerMarketingConsent
 from app.features.customers.proof import has_promotional_consent
+from app.features.marketing.audience import criteria
 from app.features.marketing.model import (
     Campaign,
     CampaignRecipient,
@@ -39,6 +37,8 @@ from app.features.marketing.schema import (
 )
 from app.features.merchants.model import Merchant
 from app.features.merchants.schema import WorkspaceDisplayName
+from app.features.rewards.model import Reward
+from app.features.subscriptions.access import covered
 from app.features.wallet.model import (
     GoogleClass,
     GoogleObject,
@@ -398,6 +398,27 @@ async def submit(
     return CampaignView.model_validate(campaign)
 
 
+async def skip_unstarted_reactivation(
+    db: AsyncSession, campaign: Campaign, reason: str
+) -> None:
+    if not campaign.reactivation:
+        return
+    recipients = CampaignRecipient.__table__
+    values = {"reactivation_cycle": None}
+    if campaign.delivery_provider != DeliveryProvider.APPLE:
+        values.update(google_status=RecipientStatus.SKIPPED, last_error=reason)
+    if campaign.delivery_provider != DeliveryProvider.GOOGLE:
+        values.update(apple_status=RecipientStatus.SKIPPED, apple_skip_reason=reason)
+    await db.execute(
+        recipients.update()
+        .where(
+            recipients.c.campaign_id == campaign.id,
+            recipients.c.merchant_id == campaign.merchant_id,
+        )
+        .values(**values)
+    )
+
+
 async def cancel(db: AsyncSession, campaign: Campaign, actor_id: UUID) -> CampaignView:
     if campaign.status == CampaignStatus.CANCELLED:
         return CampaignView.model_validate(campaign)
@@ -410,6 +431,7 @@ async def cancel(db: AsyncSession, campaign: Campaign, actor_id: UUID) -> Campai
         "completed_at": await db.scalar(select(func.clock_timestamp())),
     }
     await update(db, campaign, fields, allowed_fields=fields.keys())
+    await skip_unstarted_reactivation(db, campaign, "CAMPAIGN_CANCELLED")
     audit(db, campaign, actor_id, "campaign_cancelled")
     return CampaignView.model_validate(campaign)
 
@@ -561,13 +583,21 @@ async def materialize(db: AsyncSession, campaign: Campaign, instant: datetime) -
         return fields
 
     if campaign.target_type == TargetType.SELECTED_CUSTOMERS:
-        eligible = CampaignRecipient.customer_id.in_(selected.where(authorized))
+        # The worker checks current consent and activity for all reactivation recipients,
+        # including those who became inactive or returned since selection.
+        eligible = (
+            literal(True)
+            if campaign.reactivation
+            else CampaignRecipient.customer_id.in_(selected.where(authorized))
+        )
         await db.execute(
             recipient.update()
             .where(
                 CampaignRecipient.merchant_id == campaign.merchant_id,
                 CampaignRecipient.campaign_id == campaign.id,
-                CampaignRecipient.customer_id.in_(selected),
+                literal(True)
+                if campaign.reactivation
+                else CampaignRecipient.customer_id.in_(selected),
             )
             .values(
                 **states(eligible),

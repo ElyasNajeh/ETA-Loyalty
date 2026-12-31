@@ -132,7 +132,7 @@
   "resetPassword": "إعادة تعيين كلمة المرور",
   "resetPasswordHelp": "سيتم حفظ كلمة المرور الجديدة وإنهاء جلسات الموظف النشطة.",
   "invalidCode": "أدخل الرمز المكوّن من ٣٢ خانة من بطاقة العميل.",
-  "invalidPhone": "أدخل رقم هاتف صالحًا مع رمز المنطقة أو الدولة.",
+  "editCustomerPhone": "تعديل رقم الهاتف",
   "customerCreated": "تم تسجيل العميل.",
   "transactionSaved": "تم تسجيل المعاملة.",
   "confirmedBalance": "رصيد العميل: {{balance}} ({{unit}})",

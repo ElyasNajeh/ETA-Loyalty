@@ -45,6 +45,7 @@ from app.features.customers.schema import (
     RecoveryLink,
     RegistrationCode,
     RegistrationLink,
+    SupportCustomerDetail,
 )
 from app.features.loyalty.model import LoyaltySettings
 from app.features.rewards.value import customer_voucher
@@ -184,7 +185,7 @@ async def support_detail(
     redemption_branch_id: UUID | None = None,
     redemption_page: Page = 1,
     redemption_page_size: PageSize = 20,
-) -> CustomerDetail:
+) -> SupportCustomerDetail:
     return await service.customer_detail(
         db,
         merchant_id,
