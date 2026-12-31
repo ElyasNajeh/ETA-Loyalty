@@ -1,4 +1,20 @@
 {
+  "customerProximity": {
+    "title": "Proximity Notifications",
+    "description": "Allow this customer's Wallet card to display notifications when approaching the store.",
+    "google": "This setting applies to Apple Wallet. Shared Google Wallet locations can still trigger nearby alerts.",
+    "permission": "Editing this preference requires permission to update customers.",
+    "saved": "Proximity preference saved.",
+    "refresh": "Check Apple update status",
+    "update": {
+      "not_registered": "The saved preference applies when an Apple Wallet card is issued or a device registers.",
+      "unavailable": "Apple Wallet updates are currently unavailable.",
+      "idle": "No Apple Wallet update is queued.",
+      "queued": "An Apple Wallet card update is queued.",
+      "processed": "The Apple Wallet update job finished. Device application is unconfirmed.",
+      "failed": "The Apple Wallet update could not be sent. The preference is saved."
+    }
+  },
   "earnedStamps": "Stamps earned",
   "redeemedStamps": "Stamps redeemed",
   "stampsPerRule": "Stamps per rule",

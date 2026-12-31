@@ -1105,8 +1105,9 @@ async def test_marketing_preview_history_and_analytics_respect_selected_branch(
         assert analytics.json()["campaigns"][0]["name"] == "Birthday fixture"
 
 
+@pytest.mark.parametrize("proximity", [True, False])
 async def test_automatic_birthday_is_durable_consent_scoped_and_deduplicated(
-    browser, factory, make_tenant, make_user, login, monkeypatch
+    browser, factory, make_tenant, make_user, login, monkeypatch, proximity
 ):
     from app.features.marketing import birthday
 
@@ -1142,6 +1143,8 @@ async def test_automatic_birthday_is_durable_consent_scoped_and_deduplicated(
             for customer_id in (consented, without_consent):
                 record = await db.get(Customer, customer_id)
                 record.date_of_birth = date(2000, due.month, due.day)
+                if customer_id == consented:
+                    record.proximity_notifications_enabled = proximity
             db.add(
                 CustomerMarketingConsent(
                     merchant_id=merchant.id,
@@ -1213,8 +1216,9 @@ async def test_automatic_birthday_is_durable_consent_scoped_and_deduplicated(
             assert result.last_error == "BIRTHDAY_AUTOMATION_DISABLED"
 
 
+@pytest.mark.parametrize("proximity", [True, False])
 async def test_reward_alert_consolidates_new_eligibility_in_the_earning_branch(
-    browser, factory, make_tenant, make_user, login, monkeypatch
+    browser, factory, make_tenant, make_user, login, monkeypatch, proximity
 ):
     monkeypatch.setattr(settings, "GOOGLE_WALLET_ENABLED", True)
     monkeypatch.setattr(settings, "GOOGLE_PROMOTIONAL_DELIVERY_ENABLED", True)
@@ -1231,6 +1235,8 @@ async def test_reward_alert_consolidates_new_eligibility_in_the_earning_branch(
         ).status_code == 200
         async with factory.begin() as db:
             program = await db.get(LoyaltySettings, merchant.id)
+            member = await db.get(Customer, UUID(target))
+            member.proximity_notifications_enabled = proximity
             program.earning_mode = EarningMode.VISIT_BASED
             program.points_per_rule = 3
             program.allow_cross_branch_redemption = False

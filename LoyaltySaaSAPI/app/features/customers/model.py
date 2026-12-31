@@ -65,6 +65,7 @@ class Customer(Base):
     full_name: Mapped[str] = mapped_column(String(200))
     phone: Mapped[str] = mapped_column(String(16))
     date_of_birth: Mapped[date | None] = mapped_column(Date)
+    proximity_notifications_enabled: Mapped[bool] = mapped_column(server_default=true())
     points_balance: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     loyalty_code: Mapped[str] = mapped_column(
         String(32), server_default=text("replace(gen_random_uuid()::text, '-', '')")

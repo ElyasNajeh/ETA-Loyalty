@@ -66,8 +66,9 @@ async def visit(
     return key
 
 
+@pytest.mark.parametrize("proximity", [True, False])
 async def test_reactivation_calendar_cycles_and_provider_independence(
-    browser, factory, make_tenant, make_user, login, monkeypatch
+    browser, factory, make_tenant, make_user, login, monkeypatch, proximity
 ):
     monkeypatch.setattr(worker, "SessionLocal", factory)
     for flag in (
@@ -119,6 +120,7 @@ async def test_reactivation_calendar_cycles_and_provider_independence(
                 merchant_id=scope.id,
                 registration_branch_id=registration.id,
                 full_name=name,
+                proximity_notifications_enabled=proximity,
                 phone=f"+1202555018{offset}",
                 created_at=midnight - timedelta(days=age),
             )

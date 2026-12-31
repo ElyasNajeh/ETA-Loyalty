@@ -2268,3 +2268,86 @@ test('reactivation defaults to disabled and validates a custom inactivity thresh
   ])
   expect(save).toBeDisabled()
 })
+
+test('proximity saves only after success and lets staff check the Apple job', async () => {
+  const path = `/my/customers/${phaseTwoCustomer.id}`
+  let enabled = true
+  let requests = 0
+  let finish = () => {}
+  server.use(
+    http.get(`${base}${path}`, ({ request }) => {
+      expect(new URL(request.url).searchParams.get('include_proximity')).toBe('true')
+      return HttpResponse.json({
+        ...phaseTwoDetail,
+        proximity: { enabled, apple_update: enabled ? 'idle' : 'processed' },
+      })
+    }),
+    http.put(`${base}${path}/proximity`, async ({ request }) => {
+      requests++
+      expect(await request.json()).toEqual({ enabled: false })
+      if (requests === 1) {
+        return HttpResponse.json(problem('SERVICE_UNAVAILABLE'), { status: 503 })
+      }
+      await new Promise<void>((resolve) => {
+        finish = resolve
+      })
+      enabled = false
+      return HttpResponse.json({ enabled, apple_update: 'queued' })
+    }),
+  )
+  const { user } = open(`/merchant/customers/${phaseTwoCustomer.id}`)
+  const control = await screen.findByRole('switch', { name: 'Proximity Notifications' })
+  expect(control).toBeChecked()
+  await user.click(control)
+  const section = within(screen.getByRole('region', { name: 'Proximity Notifications' }))
+  await section.findByRole('alert')
+  expect(control).toBeChecked()
+  await user.click(control)
+  fireEvent.click(control)
+  await waitFor(() => expect(requests).toBe(2))
+  expect(control).toBeChecked()
+  expect(control).toBeDisabled()
+  await act(async () => finish())
+  await waitFor(() => expect(control).not.toBeChecked())
+  expect(section.getByRole('status')).toHaveTextContent('An Apple Wallet card update is queued.')
+  await user.click(section.getByRole('button', { name: 'Check Apple update status' }))
+  expect(await section.findByText(/Device application is unconfirmed/)).toBeVisible()
+  expect(section.getByText(/Shared Google Wallet locations can still trigger/)).toBeVisible()
+})
+
+test.each([true, false])(
+  'employee proximity uses the customer update permission (%s)',
+  async (granted) => {
+    const clerk = {
+      ...employee,
+      permissions: ['customers.view', ...(granted ? ['customers.update'] : [])],
+    }
+    const path = `/my/customers/${phaseTwoCustomer.id}`
+    let changes = 0
+    server.use(
+      http.get(`${base}${path}`, () =>
+        HttpResponse.json({
+          ...phaseTwoDetail,
+          proximity: { enabled: false, apple_update: 'not_registered' },
+        }),
+      ),
+      http.put(`${base}${path}/proximity`, async ({ request }) => {
+        changes++
+        expect(await request.json()).toEqual({ enabled: true })
+        return HttpResponse.json({ enabled: true, apple_update: 'not_registered' })
+      }),
+    )
+    const { user } = open(`/employee/customers/${phaseTwoCustomer.id}`, ownerEntitlement, clerk)
+    const control = await screen.findByRole('switch', { name: 'Proximity Notifications' })
+    if (granted) {
+      await user.click(control)
+      await waitFor(() => expect(control).toBeChecked())
+    } else {
+      expect(control).toBeDisabled()
+      await user.click(control)
+      expect(control).not.toBeChecked()
+      expect(screen.getByText(/requires permission to update customers/)).toBeVisible()
+    }
+    expect(changes).toBe(granted ? 1 : 0)
+  },
+)

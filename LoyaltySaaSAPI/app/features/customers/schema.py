@@ -18,7 +18,7 @@ from app.features.loyalty.model import ProgramType
 from app.features.loyalty.schema import CustomerLoyaltyDetails
 from app.features.merchants.schema import WorkspaceDisplayName
 from app.features.rewards.schema import VoucherBalance
-from app.features.wallet.schema import StampStyle
+from app.features.wallet.schema import ApplePassUpdateState, StampStyle
 from app.shared.fields import ExactInteger, Name, StrictBool, StrictInput
 from app.shared.pagination import CalendarFilters, ListFilters
 
@@ -110,8 +110,17 @@ class SupportCustomerDetail(CustomerResponse):
     branch_names: dict[UUID, WorkspaceDisplayName] | None = None
 
 
+class CustomerProximityUpdate(StrictInput):
+    enabled: StrictBool
+
+
+class CustomerProximity(CustomerProximityUpdate):
+    apple_update: ApplePassUpdateState
+
+
 class CustomerDetail(SupportCustomerDetail):
     date_of_birth: date | None = None
+    proximity: CustomerProximity | None = None
 
 
 class CustomerFilters(ListFilters, CalendarFilters):

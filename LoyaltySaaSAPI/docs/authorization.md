@@ -62,9 +62,10 @@ Application paths in the table are relative to `/api/v1`. Health and Apple Walle
 | `PUT /my/employees/{user_id}/password` | Owner | — | Own merchant | Live owner / operational coverage | `Status and headers` |
 | `PUT /my/employees/{user_id}/status` | Owner | — | Own merchant | Live owner / operational coverage | `UserResponse` |
 | `GET /my/customers` | Owner / Employee | `customers.view` | Own merchant | Live account / employee coverage. Both roles may read the displayed balance. Only the owner can sort by total points balance. | `PaginatedResponse[CustomerListRow]` |
-| `GET /my/customers/{customer_id}` | Owner / Employee | `customers.view` | Own merchant | Live account / employee coverage. Optional birth date appears only in this staff detail response. | `CustomerDetail` |
+| `GET /my/customers/{customer_id}` | Owner / Employee | `customers.view` | Own merchant | Live account / employee coverage. Birth date is staff-only. Use `include_proximity=true` to request the saved proximity preference and Apple job status. | `CustomerDetail` |
 | `POST /my/customers` | Owner / Employee | `customers.create` | Own merchant / employee branch | Live account / employee coverage | `CustomerResponse` |
 | `PATCH /my/customers/{customer_id}` | Owner / Employee | `customers.update` | Own merchant | Live account / employee coverage | `CustomerResponse` |
+| `PUT /my/customers/{customer_id}/proximity` | Owner / Employee | `customers.update` | Own merchant | Trusted origin, live account, branch and subscription checks, per-actor rate limit | `CustomerProximity` |
 | `PUT /my/customers/{customer_id}/status` | Owner / Employee | `customers.change_status` | Own merchant | Live account / employee coverage | `CustomerResponse` |
 | `POST /my/customers/{customer_id}/recovery-links` | Owner / Employee | `customers.recover` | Own merchant | Live account / employee coverage | `RecoveryLink` |
 | `GET /merchants/{merchant_id}/customers` | Admin | — | Named merchant / nested IDs | Live administrator | `PaginatedResponse[CustomerListRow]` |

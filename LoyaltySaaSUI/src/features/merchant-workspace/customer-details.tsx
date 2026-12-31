@@ -13,6 +13,7 @@ import { QuerySection } from '@/features/subscriptions/list-ui'
 import type { ApiError } from '@/lib/api/errors'
 import { businessText, formatDate, formatInteger } from '@/lib/format'
 import { useCustomerDetail, useOwnerApi, useOwnerBranch, type Schema } from './api'
+import { CustomerProximityControl } from './customer-proximity'
 import { ContextActions } from './operation-actions'
 import { InvalidBranch } from './presentation'
 import { WorkspaceTabs } from './workspace-tabs'
@@ -57,7 +58,7 @@ function CustomerDetails({ customerId }: { customerId: string }) {
   if (returnParams.get('branch') !== (branch.branchId ?? null)) returnParams.delete('page')
   if (branch.branchId) returnParams.set('branch', branch.branchId)
   else returnParams.delete('branch')
-  const detail = useCustomerDetail(customerId)
+  const detail = useCustomerDetail(customerId, undefined, true)
   const [recovery, setRecovery] = useState(false)
   const [editingPhone, setEditingPhone] = useState(false)
   return (
@@ -170,6 +171,15 @@ function CustomerDetails({ customerId }: { customerId: string }) {
                               {t('owner.editCustomerPhone')}
                             </Button>
                           ))}
+                        {data.proximity && (
+                          <CustomerProximityControl
+                            customerId={data.id}
+                            preference={data.proximity}
+                            canUpdate={canUpdate}
+                            refreshing={detail.isFetching}
+                            refresh={() => void detail.refetch()}
+                          />
+                        )}
                         <VoucherValue value={data.voucher_balance} language={api.language} />
                         {data.is_active && (
                           <ContextActions actions={['earn', 'redeem']} customer={data} />

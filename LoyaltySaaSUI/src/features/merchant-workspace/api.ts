@@ -71,15 +71,39 @@ export function useOwnerBranch() {
   }
 }
 
-export function useCustomerDetail(customerId?: string, redemptionBranch?: string) {
+export function customerDetailKey(
+  api: ReturnType<typeof useOwnerApi>,
+  customerId?: string,
+  redemptionBranch?: string,
+  includeProximity = false,
+) {
+  return [
+    ...api.key,
+    'customers',
+    'detail',
+    customerId,
+    redemptionBranch,
+    ...(includeProximity ? ['proximity'] : []),
+  ] as const
+}
+
+export function useCustomerDetail(
+  customerId?: string,
+  redemptionBranch?: string,
+  includeProximity = false,
+) {
   const api = useOwnerApi()
   return useQuery<Schema['CustomerDetail'], ApiError>({
-    queryKey: [...api.key, 'customers', 'detail', customerId, redemptionBranch],
+    queryKey: customerDetailKey(api, customerId, redemptionBranch, includeProximity),
     enabled: Boolean(customerId),
     queryFn: ({ signal }) =>
       api.request(`/my/customers/${customerId}`, {
         signal,
-        params: { include_history: false, redemption_branch_id: redemptionBranch },
+        params: {
+          include_history: false,
+          redemption_branch_id: redemptionBranch,
+          include_proximity: includeProximity || undefined,
+        },
       }),
   })
 }

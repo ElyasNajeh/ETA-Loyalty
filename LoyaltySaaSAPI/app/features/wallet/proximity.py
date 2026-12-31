@@ -13,7 +13,14 @@ from app.features.branches.model import Branch
 from app.features.branches.schema import DEFAULT_PROXIMITY_RADIUS
 from app.features.subscriptions.access import covered
 from app.features.subscriptions.model import Subscription
-from app.features.wallet.model import GoogleClass, JobStatus, WalletJob, WalletPass
+from app.features.wallet.model import (
+    GoogleClass,
+    JobStatus,
+    WalletJob,
+    WalletPass,
+    WalletRegistration,
+)
+from app.features.wallet.schema import ApplePassUpdateState
 
 LOCATION_LIMIT = 10
 _WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -46,7 +53,12 @@ def _eligible(merchant_id):
 
 
 def pass_locations(
-    merchant_id, *, google: bool = False, preferred=None, overflow_for=None
+    merchant_id,
+    *,
+    google: bool = False,
+    preferred=None,
+    overflow_for=None,
+    customer_enabled=None,
 ):
     """One correlated card snapshot. Rank primaries first, then one approach per branch per round."""
     provider = (
@@ -133,9 +145,53 @@ def pass_locations(
         if overflow_for is not None
         else (locations.slot,)
     )
-    return select(
+    result = select(
         func.jsonb_agg(aggregate_order_by(locations.item, *sort))
     ).scalar_subquery()
+    if customer_enabled is not None:
+        return case((customer_enabled, result))
+    return result
+
+
+async def apple_pass_update_state(
+    db: AsyncSession, merchant_id: UUID, customer_id: UUID
+) -> ApplePassUpdateState:
+    latest_job = (
+        select(WalletJob.status)
+        .where(WalletJob.merchant_id == merchant_id, WalletJob.pass_id == WalletPass.id)
+        .order_by(
+            WalletJob.status.in_((JobStatus.PENDING, JobStatus.PROCESSING)).desc(),
+            WalletJob.created_at.desc(),
+            WalletJob.id.desc(),
+        )
+        .limit(1)
+        .scalar_subquery()
+    )
+    registered = (
+        select(WalletRegistration.pass_id)
+        .where(WalletRegistration.pass_id == WalletPass.id)
+        .exists()
+    )
+    row = (
+        await db.execute(
+            select(latest_job).where(
+                WalletPass.merchant_id == merchant_id,
+                WalletPass.customer_id == customer_id,
+                registered,
+            )
+        )
+    ).one_or_none()
+    if row is None:
+        return "not_registered"
+    if not (settings.APPLE_WALLET_ENABLED and settings.APPLE_APNS_ENABLED):
+        return "unavailable"
+    if row[0] in (JobStatus.PENDING, JobStatus.PROCESSING):
+        return "queued"
+    if row[0] == JobStatus.FAILED:
+        return "failed"
+    if row[0] == JobStatus.COMPLETED:
+        return "processed"
+    return "idle"
 
 
 def apple_relevance(locations: list[dict] | None, merchant_name: str) -> dict:

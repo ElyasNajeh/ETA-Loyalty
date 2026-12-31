@@ -109,7 +109,11 @@ async def _content(db: AsyncSession, pass_id: UUID) -> tuple[PassContent, dateti
                 CardDesign,
                 BranchCardDesign,
                 LoyaltySettings,
-                pass_locations(Merchant.id, preferred=Customer.registration_branch_id),
+                pass_locations(
+                    Merchant.id,
+                    preferred=Customer.registration_branch_id,
+                    customer_enabled=Customer.proximity_notifications_enabled,
+                ),
                 covered(Merchant.id),
                 latest_offer(Customer.merchant_id, Customer.id),
                 latest_movement()

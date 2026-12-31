@@ -79,6 +79,12 @@ async def test_populated_migration_preserves_wallet_and_branch_data(
             )
             assert await db.scalar(text("SELECT count(*) FROM wallet_update_jobs")) == 2
             assert (
+                await db.scalar(
+                    text("SELECT proximity_notifications_enabled FROM customers")
+                )
+                is True
+            )
+            assert (
                 await db.execute(
                     text(
                         "SELECT latitude, longitude, approach_locations, apple_proximity_enabled, google_proximity_enabled FROM branches"
@@ -91,6 +97,24 @@ async def test_populated_migration_preserves_wallet_and_branch_data(
         await db.execute(text("UPDATE merchants SET marketing_daily_limit=5"))
     result = await run_migration(name, "downgrade", PREVIOUS, succeeds=False)
     assert "discard campaign history or policies" in result
+
+    async with engine.begin() as db:
+        await db.execute(
+            text("UPDATE customers SET proximity_notifications_enabled = false")
+        )
+    result = await run_migration(name, "downgrade", "0028_reactivation", succeeds=False)
+    assert "preferences must be preserved before downgrade" in result
+    async with engine.connect() as db:
+        assert (
+            await db.scalar(
+                text("SELECT proximity_notifications_enabled FROM customers")
+            )
+            is False
+        )
+        assert (
+            await db.scalar(text("SELECT serial_number FROM apple_wallet_passes"))
+            == "a" * 32
+        )
 
 
 async def test_approach_upgrade_preserves_single_location_and_refuses_loss(

@@ -596,3 +596,53 @@ test('quick service offers one branch prompt when none is selected', async ({ pa
   await messages.click()
   await expect(page.getByRole('main').getByRole('button', { name: /East branch/i })).toBeVisible()
 })
+
+test('customer proximity stays accessible in both directions and saves via keyboard', async ({
+  page,
+}) => {
+  await workspace(page, 'ar', 'dark')
+  const path = `/my/customers/${phaseTwoCustomer.id}`
+  let enabled = true
+  await page.route(`**/api/v1${path}?*`, (route) =>
+    route.fulfill({ json: { ...phaseTwoDetail, proximity: { enabled, apple_update: 'idle' } } }),
+  )
+  await page.route(`**/api/v1${path}/proximity`, (route) => {
+    expect(route.request().method()).toBe('PUT')
+    enabled = route.request().postDataJSON().enabled === true
+    return route.fulfill({ json: { enabled, apple_update: 'queued' } })
+  })
+  await page.setViewportSize({ width: 320, height: 820 })
+  await page.goto(`/merchant/customers/${phaseTwoCustomer.id}`)
+  const control = page.getByRole('switch')
+  await expect(control).toBeChecked()
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+  await control.focus()
+  await control.press('Space')
+  await expect(control).not.toBeChecked()
+  for (const language of ['ar', 'en']) {
+    if (language === 'en') {
+      await page.getByRole('button', { name: 'English' }).click()
+      await expect(page.locator('html')).toHaveAttribute('dir', 'ltr')
+      await expect(page.getByRole('switch', { name: 'Proximity Notifications' })).toBeVisible()
+      await page.getByRole('button', { name: 'Switch to light theme' }).click()
+    }
+    for (const width of [320, 375, 390, 768, 1024, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 820 })
+      await expect(control).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      )
+      if (width === 320) {
+        const result = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+          .analyze()
+        expect(result.violations).toEqual([])
+      }
+    }
+  }
+  await page.reload()
+  await expect(control).not.toBeChecked()
+  await control.focus()
+  await control.press('Enter')
+  await expect(control).toBeChecked()
+})

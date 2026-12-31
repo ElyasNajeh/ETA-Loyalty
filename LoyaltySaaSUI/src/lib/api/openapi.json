@@ -4404,6 +4404,16 @@
             ],
             "title": "Points Balance"
           },
+          "proximity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomerProximity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "registration_branch_id": {
             "format": "uuid",
             "title": "Registration Branch Id",
@@ -4795,6 +4805,47 @@
           }
         },
         "title": "CustomerPatch",
+        "type": "object"
+      },
+      "CustomerProximity": {
+        "additionalProperties": false,
+        "properties": {
+          "apple_update": {
+            "enum": [
+              "not_registered",
+              "unavailable",
+              "idle",
+              "queued",
+              "processed",
+              "failed"
+            ],
+            "title": "Apple Update",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "apple_update"
+        ],
+        "title": "CustomerProximity",
+        "type": "object"
+      },
+      "CustomerProximityUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "CustomerProximityUpdate",
         "type": "object"
       },
       "CustomerResponse": {
@@ -29818,6 +29869,16 @@
               "title": "Include History",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_proximity",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Proximity",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -29974,6 +30035,104 @@
           }
         ],
         "summary": "Patch Customer",
+        "tags": [
+          "Customers"
+        ]
+      }
+    },
+    "/api/v1/my/customers/{customer_id}/proximity": {
+      "put": {
+        "operationId": "set_customer_proximity_api_v1_my_customers__customer_id__proximity_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerProximityUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerProximity"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Other application errors"
+          }
+        },
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "summary": "Set Customer Proximity",
         "tags": [
           "Customers"
         ]

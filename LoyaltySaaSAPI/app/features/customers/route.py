@@ -6,7 +6,7 @@ from fastapi import APIRouter, Body, Cookie, Depends, HTTPException, Query, Resp
 from redis.asyncio import Redis
 from sqlalchemy import select
 
-from app.core.redis import get_redis
+from app.core.redis import get_redis, limit_request
 from app.db.database import DB
 from app.features.auth.cookies import require_trusted_origin
 from app.features.auth.dependency import ActiveUser, UserSession
@@ -34,6 +34,8 @@ from app.features.customers.schema import (
     CustomerFilters,
     CustomerListRow,
     CustomerPatch,
+    CustomerProximity,
+    CustomerProximityUpdate,
     CustomerResponse,
     CustomerWalletSession,
     EnrollmentAccepted,
@@ -99,6 +101,7 @@ async def get_customer(
     redemption_page: Page = 1,
     redemption_page_size: PageSize = 20,
     include_history: bool = True,
+    include_proximity: bool = False,
 ) -> CustomerDetail:
     staff = staff_scope(actor, CUSTOMERS_VIEW)
     owner = actor.profile.role == RoleName.MERCHANT_OWNER
@@ -117,6 +120,7 @@ async def get_customer(
         redemption_page_size=redemption_page_size,
         include_history=include_history,
         include_balance=True,
+        include_proximity=include_proximity,
     )
 
 
@@ -132,6 +136,18 @@ async def patch_customer(
     customer_id: UUID, data: CustomerPatch, actor: ActiveUser, db: DB
 ) -> CustomerResponse:
     return await service.update_customer(db, actor, customer_id, data)
+
+
+@staff_router.put("/{customer_id}/proximity", dependencies=WRITE)
+async def set_customer_proximity(
+    customer_id: UUID,
+    data: CustomerProximityUpdate,
+    actor: ActiveUser,
+    db: DB,
+    redis: Annotated[Redis, Depends(get_redis)],
+) -> CustomerProximity:
+    await limit_request(redis, "customer-proximity", str(actor.profile.id), 30)
+    return await service.change_proximity(db, actor, customer_id, data)
 
 
 @staff_router.put("/{customer_id}/status", dependencies=WRITE)

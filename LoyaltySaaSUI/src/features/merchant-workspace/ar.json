@@ -1,4 +1,20 @@
 {
+  "customerProximity": {
+    "title": "إشعارات القرب من المتجر",
+    "description": "السماح لبطاقة العميل بإظهار إشعارات عند الاقتراب من المتجر.",
+    "google": "ينطبق هذا الإعداد على Apple Wallet. قد تستمر إشعارات القرب من المواقع المشتركة في Google Wallet.",
+    "permission": "يتطلب تعديل هذا التفضيل صلاحية تعديل بيانات العملاء.",
+    "saved": "تم حفظ تفضيل إشعارات القرب.",
+    "refresh": "تحقق من حالة تحديث Apple",
+    "update": {
+      "not_registered": "يُطبّق التفضيل المحفوظ عند إصدار بطاقة Apple Wallet أو تسجيل جهاز.",
+      "unavailable": "تحديثات Apple Wallet غير متاحة حاليًا.",
+      "idle": "لا يوجد تحديث مجدول لبطاقة Apple Wallet.",
+      "queued": "تمت جدولة تحديث لبطاقة Apple Wallet.",
+      "processed": "اكتملت مهمة تحديث Apple Wallet. لم يُؤكّد تطبيق التحديث على الجهاز.",
+      "failed": "تعذّر إرسال تحديث Apple Wallet. تم حفظ التفضيل."
+    }
+  },
   "earnedStamps": "الأختام المكتسبة",
   "redeemedStamps": "الأختام المستبدلة",
   "stampsPerRule": "الأختام لكل قاعدة",

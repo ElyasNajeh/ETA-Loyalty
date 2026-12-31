@@ -24,6 +24,8 @@ from app.features.customers.schema import (
     CustomerFilters,
     CustomerListRow,
     CustomerPatch,
+    CustomerProximity,
+    CustomerProximityUpdate,
     CustomerRegistration,
     CustomerResponse,
     ManualRegistration,
@@ -40,6 +42,7 @@ from app.features.merchants.model import Merchant
 from app.features.merchants.schema import WorkspaceDisplayName
 from app.features.rewards.value import customer_voucher
 from app.features.subscriptions.access import require_coverage
+from app.features.wallet.proximity import apple_pass_update_state
 from app.shared import crud
 from app.shared.pagination import PaginatedResponse, paginate
 
@@ -278,6 +281,51 @@ async def update_customer(
     return CustomerResponse.model_validate(customer)
 
 
+async def customer_proximity(db: AsyncSession, customer: Customer) -> CustomerProximity:
+    return CustomerProximity(
+        enabled=customer.proximity_notifications_enabled,
+        apple_update=await apple_pass_update_state(
+            db, customer.merchant_id, customer.id
+        ),
+    )
+
+
+async def change_proximity(
+    db: AsyncSession,
+    actor: UserSession,
+    customer_id: UUID,
+    data: CustomerProximityUpdate,
+) -> CustomerProximity:
+    async with db.begin():
+        staff = await lock_staff_scope(
+            db, actor, CUSTOMERS_UPDATE, check_coverage=False
+        )
+        customer = await scoped_customer(db, staff.merchant_id, customer_id, lock=True)
+        await require_coverage(db, staff.merchant_id, staff.branch_id)
+        if customer.proximity_notifications_enabled != data.enabled:
+            # Browser card proofs are versioned by the identity timestamp.
+            await db.execute(
+                update(Customer)
+                .where(
+                    Customer.merchant_id == staff.merchant_id,
+                    Customer.id == customer.id,
+                )
+                .values(
+                    proximity_notifications_enabled=data.enabled,
+                    updated_at=Customer.updated_at,
+                )
+            )
+            # Queue an Apple content revision only. The transaction changes no
+            # notification consent, ledger entry, campaign, or Google object.
+            await db.execute(
+                select(func.wallet_queue_updates(staff.merchant_id, customer.id, True))
+            )
+            audit_customer(
+                db, customer, "proximity_changed", staff, enabled=data.enabled
+            )
+        return await customer_proximity(db, customer)
+
+
 async def change_status(
     db: AsyncSession, actor: UserSession, customer_id: UUID, active: bool
 ) -> CustomerResponse:
@@ -343,6 +391,7 @@ async def customer_detail(
     redemption_page_size: int = 20,
     include_history: bool = True,
     include_balance: bool = False,
+    include_proximity: bool = False,
 ) -> CustomerDetail:
     async with db.begin():
         if include_loyalty:
@@ -352,6 +401,9 @@ async def customer_detail(
         result = CustomerDetail(
             **CustomerResponse.model_validate(customer).model_dump(),
             date_of_birth=customer.date_of_birth,
+            proximity=await customer_proximity(db, customer)
+            if include_proximity
+            else None,
         )
         balances = (
             await branch_balances(db, merchant_id, customer_id, branch_id=branch_id)

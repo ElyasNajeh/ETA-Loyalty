@@ -136,6 +136,11 @@ class BranchDesignResponse(DesignResponse):
     has_custom_strip: bool
 
 
+ApplePassUpdateState = Literal[
+    "not_registered", "unavailable", "idle", "queued", "processed", "failed"
+]
+
+
 class GoogleWalletStatus(BaseModel):
     available: bool
     class_created_at: datetime | None

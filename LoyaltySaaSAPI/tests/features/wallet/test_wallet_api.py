@@ -22,11 +22,15 @@ from app.features.authorization.registry import CUSTOMERS_VIEW, RoleName
 from app.features.customers.model import Customer
 from app.features.customers.proof import PROOF_COOKIE, _cipher
 from app.features.marketing import worker as campaign_worker
+from app.features.marketing.model import Campaign
 from app.features.wallet import worker as pass_worker
 from app.features.subscriptions.model import Subscription
 from app.features.subscriptions.transition import process_expirations
 from app.features.wallet import branding
 from app.features.wallet.model import (
+    GoogleClass,
+    GoogleObject,
+    JobStatus,
     CardDesign,
     WalletDevice,
     WalletJob,
@@ -100,8 +104,16 @@ async def recovery_link(client, customer_id):
 
 
 @pytest.mark.parametrize("language", ["ar", "en"])
+@pytest.mark.parametrize("proximity", [True, False])
 async def test_registered_apple_pass_receives_a_real_offer_and_preserves_its_identity(
-    wallet_browser, factory, make_tenant, make_user, login, monkeypatch, language
+    wallet_browser,
+    factory,
+    make_tenant,
+    make_user,
+    login,
+    monkeypatch,
+    language,
+    proximity,
 ):
     monkeypatch.setattr(settings, "APPLE_APNS_ENABLED", True)
     monkeypatch.setattr(settings, "APPLE_PROMOTIONAL_DELIVERY_ENABLED", True)
@@ -130,6 +142,13 @@ async def test_registered_apple_pass_receives_a_real_offer_and_preserves_its_ide
         assert (
             await member.post(registration, headers=auth, json={"pushToken": "b" * 64})
         ).status_code == 201
+        if not proximity:
+            async with factory() as db:
+                customer_id = await db.scalar(select(Customer.id))
+            result = await staff.put(
+                f"{CUSTOMERS}/{customer_id}/proximity", json={"enabled": False}
+            )
+            assert result.json() == {"enabled": False, "apple_update": "queued"}
         draft = await staff.post(
             f"{marketing}/campaigns",
             json={
@@ -848,11 +867,25 @@ async def test_branding_public_rewards_support_and_rollback(
         } <= actions
 
 
+@pytest.mark.parametrize("proximity", [True, False])
+@pytest.mark.parametrize("program_type", ["POINTS", "STAMPS"])
 async def test_real_loyalty_operations_and_reactivation_preserve_pass(
-    wallet_browser, factory, make_tenant, make_user, login
+    wallet_browser,
+    factory,
+    make_tenant,
+    make_user,
+    login,
+    monkeypatch,
+    proximity,
+    program_type,
 ):
+    monkeypatch.setattr(settings, "APPLE_WALLET_BALANCE_NOTIFICATIONS", True)
     tenant = await make_tenant("Loyalty Wallet")
     merchant, branches = tenant
+    async with factory.begin() as db:
+        branch = await db.get(Branch, branches[1].id)
+        branch.latitude, branch.longitude = 31, 35
+        branch.proximity_enabled = True
     await make_user("wallet-owner", role=RoleName.MERCHANT_OWNER, tenant=tenant)
     await make_user("wallet-platform", role=RoleName.SUPER_ADMIN)
     loyalty = f"{API}/my/loyalty"
@@ -864,6 +897,14 @@ async def test_real_loyalty_operations_and_reactivation_preserve_pass(
     ):
         assert (await login(staff, "wallet-owner")).status_code == 200
         assert (await login(admin, "wallet-platform")).status_code == 200
+        if program_type == "STAMPS":
+            settings_path = f"{loyalty}/settings"
+            version = (await staff.get(settings_path)).json()["version"]
+            changed = await staff.post(
+                f"{settings_path}/program",
+                json={"program_type": program_type, "expected_version": version},
+            )
+            assert changed.status_code == 200, changed.text
         await enroll(member, branches[0])
         initial = await issue(member, merchant)
         metadata, _ = package(initial)
@@ -884,8 +925,19 @@ async def test_real_loyalty_operations_and_reactivation_preserve_pass(
 
         async def balance():
             data, _ = package(await member.get(download, headers=auth))
-            return data["storeCard"]["headerFields"][0]["value"]
+            assert ("locations" in data) is proximity
+            balance_field = data["storeCard"]["headerFields"][0]
+            assert balance_field["label"] == f"wallet.{program_type.lower()}"
+            assert balance_field["changeMessage"] == "wallet.balance_changed"
+            return balance_field["value"]
 
+        if not proximity:
+            assert (
+                await staff.put(
+                    f"{CUSTOMERS}/{customer_id}/proximity",
+                    json={"enabled": False},
+                )
+            ).status_code == 200
         old_tag = await tag()
         data = {
             "customer_id": str(customer_id),
@@ -991,10 +1043,11 @@ async def test_real_loyalty_operations_and_reactivation_preserve_pass(
                 f"{CUSTOMERS}/{customer_id}", json={"full_name": "Updated Member"}
             )
         ).status_code == 200
+        fields = package(await member.get(download, headers=auth))[0]["storeCard"][
+            "secondaryFields"
+        ]
         assert (
-            package(await member.get(download, headers=auth))[0]["storeCard"][
-                "secondaryFields"
-            ][0]["value"]
+            next(field["value"] for field in fields if field["key"] == "customer")
             == "Updated Member"
         )
 
@@ -1054,6 +1107,7 @@ async def test_real_loyalty_operations_and_reactivation_preserve_pass(
         assert reissued["serialNumber"] == metadata["serialNumber"]
         assert reissued["authenticationToken"] == metadata["authenticationToken"]
         assert reissued["barcodes"] == metadata["barcodes"]
+        assert ("locations" in reissued) is proximity
         changed_tag = await tag()
         branch_status = (
             f"{API}/merchants/{merchant.id}/branches/{branches[0].id}/status"
@@ -1259,3 +1313,227 @@ async def test_signed_new_and_registered_pass_use_both_configured_500m_branches(
             assert {
                 (loc["latitude"], loc["longitude"]) for loc in data["locations"]
             } == {(31, 35), (32, 35)}
+
+
+async def test_customer_proximity_updates_only_its_signed_apple_pass(
+    wallet_browser, factory, make_tenant, make_user, login, monkeypatch
+):
+    monkeypatch.setattr(settings, "APPLE_APNS_ENABLED", True)
+    monkeypatch.setattr(pass_worker, "SessionLocal", factory)
+    tenant = await make_tenant("Nearby Fixture")
+    foreign = await make_tenant("Other Merchant")
+    merchant, branches = tenant
+    branch_id = branches[0].id
+    owner = await make_user(
+        "proximity-owner", role=RoleName.MERCHANT_OWNER, tenant=tenant
+    )
+    outsider = await make_user(
+        "proximity-outside", role=RoleName.MERCHANT_OWNER, tenant=foreign
+    )
+    employee = await make_user("proximity-employee", tenant=tenant)
+    async with factory.begin() as db:
+        branch = await db.get(Branch, branch_id)
+        branch.latitude, branch.longitude = 31, 35
+        branch.proximity_enabled = True
+        branch.proximity_radius = 100
+        branch.approach_locations = [{"latitude": 31.0005, "longitude": 35.0}]
+
+    async with (
+        wallet_browser() as staff,
+        wallet_browser() as clerk,
+        wallet_browser() as outside,
+        wallet_browser() as first,
+        wallet_browser() as second,
+    ):
+        for client, user in ((staff, owner), (clerk, employee), (outside, outsider)):
+            assert (await login(client, user.username)).status_code == 200
+        cards = []
+        for index, client in enumerate((first, second)):
+            await enroll(client, branches[0], f"+1202555015{index}")
+            pass_data, _ = package(await issue(client, merchant))
+            poll, registration, download, auth = paths(pass_data, f"proximity-{index}")
+            assert (
+                await client.post(
+                    registration, headers=auth, json={"pushToken": str(index + 1) * 64}
+                )
+            ).status_code == 201
+            assert len(pass_data["locations"]) == 2 and pass_data["maxDistance"] == 100
+            cards.append((pass_data, poll, download, auth))
+
+        async with factory.begin() as db:
+            passes = (
+                await db.scalars(select(WalletPass).order_by(WalletPass.created_at))
+            ).all()
+            a, b = passes
+            shared = GoogleClass(
+                merchant_id=merchant.id,
+                class_id="12.class-" + "a" * 32,
+                review_status="APPROVED",
+            )
+            db.add(shared)
+            await db.flush()
+            db.add_all(
+                GoogleObject(
+                    merchant_id=merchant.id,
+                    class_ref=shared.id,
+                    customer_id=card.customer_id,
+                    object_id=f"12.object-{card.customer_id.hex}",
+                    synced_tag=1,
+                    has_users=True,
+                )
+                for card in passes
+            )
+        detail = f"{CUSTOMERS}/{a.customer_id}"
+        endpoint = f"{detail}/proximity"
+
+        async def state():
+            response = await staff.get(
+                detail, params={"include_proximity": True, "include_history": False}
+            )
+            assert response.status_code == 200, response.text
+            return response.json()["proximity"]
+
+        assert await state() == {"enabled": True, "apple_update": "idle"}
+        assert (await outside.put(endpoint, json={"enabled": False})).status_code == 404
+        assert (await clerk.put(endpoint, json={"enabled": False})).status_code == 403
+        assert (
+            await staff.put(
+                endpoint,
+                headers={"Origin": "https://untrusted.example"},
+                json={"enabled": False},
+            )
+        ).status_code == 403
+        for body in ({"enabled": "false"}, {"enabled": False, "phone": "+12025550164"}):
+            assert (await staff.put(endpoint, json=body)).status_code == 422
+        assert (
+            await staff.put(
+                f"{API}/my/employees/{employee.id}/permissions",
+                json={"permissions": ["customers.update", "customers.view"]},
+            )
+        ).status_code == 200
+
+        requests = await asyncio.gather(
+            staff.put(endpoint, json={"enabled": False}),
+            clerk.put(endpoint, json={"enabled": False}),
+        )
+        assert [response.json() for response in requests] == [
+            {"enabled": False, "apple_update": "queued"},
+            {"enabled": False, "apple_update": "queued"},
+        ]
+        assert await state() == {"enabled": False, "apple_update": "queued"}
+        async with factory.begin() as db:
+            actual_a = await db.get(WalletPass, a.id)
+            actual_b = await db.get(WalletPass, b.id)
+            assert actual_a.update_tag > a.update_tag
+            assert actual_b.update_tag == b.update_tag
+            assert (await db.scalars(select(WalletJob.pass_id))).all() == [a.id]
+            assert await db.scalar(select(func.count()).select_from(Campaign)) == 0
+            assert (
+                await db.scalar(
+                    select(func.count())
+                    .select_from(AuditLog)
+                    .where(AuditLog.action == "customer.proximity_changed")
+                )
+                == 1
+            )
+            objects = (await db.scalars(select(GoogleObject))).all()
+            assert len(objects) == 2 and all(
+                o.class_ref == shared.id and o.update_tag == 1 for o in objects
+            )
+            assert await db.scalar(select(GoogleClass.update_tag)) == shared.update_tag
+            [claim] = await pass_worker._claim_jobs(db)
+
+        baseline, _, download, auth = cards[0]
+        disabled, files = package(await first.get(download, headers=auth))
+        assert "locations" not in disabled and "maxDistance" not in disabled
+        assert {
+            k: v for k, v in baseline.items() if k not in {"locations", "maxDistance"}
+        } == disabled
+        assert files["signature"] and "pass.json" in json.loads(files["manifest.json"])
+        assert (
+            package(await second.get(cards[1][2], headers=cards[1][3]))[0]
+            == cards[1][0]
+        )
+
+        # A provider failure leaves the preference committed and the same job retryable.
+        async with httpx.AsyncClient(
+            base_url="https://api.push.apple.com",
+            transport=httpx.MockTransport(lambda request: httpx.Response(503)),
+        ) as provider:
+            await pass_worker._process(
+                claim, provider, asyncio.Semaphore(1), asyncio.Event()
+            )
+        async with factory.begin() as db:
+            retry = await db.scalar(select(WalletJob))
+            assert retry.status == JobStatus.PENDING and retry.attempts == 1
+            retry.next_attempt_at = func.clock_timestamp()
+            await db.flush()
+            [retry_claim] = await pass_worker._claim_jobs(db)
+        assert await state() == {"enabled": False, "apple_update": "queued"}
+
+        # Edit the eligible locations while disabled, then re-enable during an in-flight claim.
+        branch_url = f"{API}/my/branches/{branch_id}"
+        assert (
+            await staff.patch(
+                branch_url,
+                json={
+                    "latitude": 31.25,
+                    "longitude": 35,
+                    "approach_locations": [{"latitude": 31.2505, "longitude": 35}],
+                },
+            )
+        ).status_code == 200
+        assert (
+            await staff.patch(
+                f"{API}/my/branches/{branches[1].id}",
+                json={
+                    "latitude": 31.75,
+                    "longitude": 35,
+                    "approach_locations": [{"latitude": 31.7505, "longitude": 35}],
+                    "google_proximity_enabled": True,
+                    "apple_proximity_enabled": False,
+                },
+            )
+        ).status_code == 200
+        assert package(await issue(first, merchant))[0].get("locations") is None
+        assert (
+            await first.post(
+                CONSUME, json={"token": await recovery_link(staff, a.customer_id)}
+            )
+        ).status_code == 204
+        assert package(await issue(first, merchant))[0].get("locations") is None
+        assert (await clerk.put(endpoint, json={"enabled": True})).json()["enabled"]
+
+        def apns(request):
+            assert json.loads(request.content) == {}
+            return httpx.Response(200)
+
+        async with httpx.AsyncClient(
+            base_url="https://api.push.apple.com", transport=httpx.MockTransport(apns)
+        ) as provider:
+            await pass_worker._process(
+                retry_claim, provider, asyncio.Semaphore(1), asyncio.Event()
+            )
+            async with factory.begin() as db:
+                newest = await pass_worker._claim_jobs(db)
+            assert any(
+                row.pass_id == a.id and row.claimed_tag > retry_claim.claimed_tag
+                for row in newest
+            )
+            for row in newest:
+                await pass_worker._process(
+                    row, provider, asyncio.Semaphore(1), asyncio.Event()
+                )
+        assert await state() == {"enabled": True, "apple_update": "processed"}
+        restored = package(await first.get(download, headers=auth))[0]
+        assert restored["serialNumber"] == baseline["serialNumber"]
+        assert restored["authenticationToken"] == baseline["authenticationToken"]
+        assert [item["latitude"] for item in restored["locations"]] == [31.25, 31.2505]
+
+        async with factory.begin() as db:
+            await db.execute(
+                update(Subscription)
+                .where(Subscription.merchant_id == merchant.id)
+                .values(expires_at=func.clock_timestamp())
+            )
+        assert (await staff.put(endpoint, json={"enabled": False})).status_code == 403

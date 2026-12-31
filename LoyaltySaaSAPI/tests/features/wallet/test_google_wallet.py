@@ -1227,7 +1227,13 @@ async def test_google_wallet_issuance_distinguishes_rejection_provider_access_an
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_google_stamps_update_existing_class_and_object_without_reenrollment(
-    google_browser, google_provider, google_configuration, make_tenant, make_user, login
+    google_browser,
+    google_provider,
+    google_configuration,
+    make_tenant,
+    make_user,
+    login,
+    factory,
 ):
     google_provider.normalize_object_label = True
     tenant = await make_tenant()
@@ -1242,6 +1248,18 @@ async def test_google_stamps_update_existing_class_and_object_without_reenrollme
         initial = decode(await member.post(issue_path(merchant)), google_configuration)
         class_id = google_provider.objects[initial]["classId"]
         assert google_provider.objects[initial]["loyaltyPoints"]["label"] == "Points"
+        async with factory() as db:
+            customer_id = await db.scalar(select(GoogleObject.customer_id))
+        preference = await admin.put(
+            f"{API}/my/customers/{customer_id}/proximity", json={"enabled": False}
+        )
+        assert preference.json() == {"enabled": False, "apple_update": "not_registered"}
+        assert (
+            decode(await member.post(issue_path(merchant)), google_configuration)
+            == initial
+        )
+        assert google_provider.calls.count(("PATCH", "loyaltyObject")) == 0
+        assert google_provider.calls.count(("PATCH", "loyaltyClass")) == 0
         path = f"{API}/my/loyalty/settings"
         version = (await admin.get(path)).json()["version"]
         switched = await admin.post(

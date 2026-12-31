@@ -1526,6 +1526,23 @@ export interface paths {
         patch: operations["patch_customer_api_v1_my_customers__customer_id__patch"];
         trace?: never;
     };
+    "/api/v1/my/customers/{customer_id}/proximity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Customer Proximity */
+        put: operations["set_customer_proximity_api_v1_my_customers__customer_id__proximity_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/my/customers/{customer_id}/recovery-links": {
         parameters: {
             query?: never;
@@ -4488,6 +4505,7 @@ export interface components {
             phone: string;
             /** Points Balance */
             points_balance?: number | string | null;
+            proximity?: components["schemas"]["CustomerProximity"] | null;
             /**
              * Registration Branch Id
              * Format: uuid
@@ -4598,6 +4616,21 @@ export interface components {
             full_name?: string | null;
             /** Phone */
             phone?: string | null;
+        };
+        /** CustomerProximity */
+        CustomerProximity: {
+            /**
+             * Apple Update
+             * @enum {string}
+             */
+            apple_update: "not_registered" | "unavailable" | "idle" | "queued" | "processed" | "failed";
+            /** Enabled */
+            enabled: boolean;
+        };
+        /** CustomerProximityUpdate */
+        CustomerProximityUpdate: {
+            /** Enabled */
+            enabled: boolean;
         };
         /** CustomerResponse */
         CustomerResponse: {
@@ -15251,6 +15284,7 @@ export interface operations {
                 redemption_page?: number;
                 redemption_page_size?: number;
                 include_history?: boolean;
+                include_proximity?: boolean;
             };
             header?: never;
             path: {
@@ -15329,6 +15363,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CustomerResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Other application errors */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_customer_proximity_api_v1_my_customers__customer_id__proximity_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                customer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerProximityUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerProximity"];
                 };
             };
             /** @description Unauthorized */

@@ -417,6 +417,16 @@ test('real stamp program changes units, earns by eligible item, and preserves th
     },
   })
   expect(member.status()).toBe(201)
+  const customerId = (await member.json()).id
+  const customerPath = `/merchant/customers/${customerId}?branch=${branchId}`
+  await page.goto(customerPath)
+  const proximity = page.getByRole('switch', { name: 'Proximity Notifications' })
+  await expect(proximity).toBeChecked()
+  await proximity.click()
+  await expect(proximity).not.toBeChecked()
+  await expect(
+    page.getByText(/preference applies when an Apple Wallet card is issued/),
+  ).toBeVisible()
   const reward = await page.request.post('/api/v1/my/rewards', {
     headers,
     data: {
@@ -447,11 +457,14 @@ test('real stamp program changes units, earns by eligible item, and preserves th
   await expect(dialog.getByText('Balance after confirmation: 3 stamps')).toBeVisible()
   await dialog.getByRole('button', { name: 'Confirm' }).click()
   await expect(dialog).toHaveCount(0)
-  const customerId = (await member.json()).id
   const customer = await page.request.get(`/api/v1/my/customers/${customerId}`)
   expect(customer.status()).toBe(200)
   const detail: components['schemas']['CustomerDetail'] = await customer.json()
   expect(detail.loyalty?.points_balance).toBe(3)
+  await page.goto(customerPath)
+  await expect(proximity).not.toBeChecked()
+  await proximity.click()
+  await expect(proximity).toBeChecked()
   await page.goto(`/merchant/customers/${customerId}?tab=balances&branch=${branchId}`)
   await expect(page.getByRole('link', { name: 'Stamps & Balances' })).toBeVisible()
   await expect(page.getByText('Total available stamps')).toBeVisible()
