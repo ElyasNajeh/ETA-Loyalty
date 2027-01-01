@@ -86,7 +86,7 @@ Application paths in the table are relative to `/api/v1`. Health and Apple Walle
 | `POST /my/loyalty/customer-lookup` | Owner / Employee | `loyalty.earn` | Own merchant | Live account / employee coverage | `CustomerIdentity` |
 | `POST /my/loyalty/earn/preview` | Owner / Employee | `loyalty.earn` | Own merchant / employee branch | Live account / employee coverage | `PreviewResponse` |
 | `POST /my/loyalty/transactions` | Owner / Employee | `loyalty.earn` | Own merchant / employee branch | Live account / employee coverage | `TransactionResponse` |
-| `GET /my/loyalty/transactions` | Owner / Employee | `loyalty.transactions.view` | Own merchant / employee branch | Live account / employee coverage. Owner-only customer and staff name filters and labels. | `TransactionsPage` |
+| `GET /my/loyalty/transactions` | Owner / Employee | `loyalty.transactions.view` | Own merchant / employee branch | Live account / employee coverage. Customer-name filtering respects transaction scope. Staff-name filtering and full labels are owner-only. | `TransactionsPage` |
 | `GET /my/loyalty/transactions/{transaction_id}` | Owner / Employee | `loyalty.transactions.view` | Own merchant / employee branch | Live account / employee coverage | `TransactionResponse` |
 | `POST /my/loyalty/transactions/{transaction_id}/reversals` | Owner / Employee | `loyalty.reverse` | Own merchant / employee branch | Live account / employee coverage | `TransactionResponse` |
 | `GET /merchants/{merchant_id}/loyalty/settings` | Admin | — | Named merchant / nested IDs | Live administrator | `SettingsResponse` |

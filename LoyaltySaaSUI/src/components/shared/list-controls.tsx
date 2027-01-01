@@ -40,7 +40,7 @@ export function SearchInput({
           aria-hidden="true"
         />
         <input
-          className="auth-input min-h-11 ps-9 font-normal"
+          className="auth-input search-input min-h-11 font-normal"
           type="search"
           value={draft}
           maxLength={limit}

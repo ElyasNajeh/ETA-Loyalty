@@ -52,10 +52,12 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
   const unit = choice(state.params, 'unit', units)
   const customer = (state.params.get('customer') ?? '').trim().slice(0, 255)
   const actor = (state.params.get('actor') ?? '').trim().slice(0, 255)
+  const reference = { name: 'search', label: t('owner.referenceSearch'), value: state.search }
+  const primarySearch = customerId
+    ? reference
+    : { name: 'customer', label: t('owner.customerNameSearch'), value: customer }
   const advanced = [
-    ...(!api.employee && !customerId
-      ? [{ name: 'customer', label: t('owner.customerNameSearch'), value: customer }]
-      : []),
+    ...(!customerId ? [reference] : []),
     ...(!api.employee ? [{ name: 'actor', label: t('owner.actorSearch'), value: actor }] : []),
     {
       name: 'unit',
@@ -76,7 +78,7 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
     branch_id: branch.branchId,
     transaction_type: kind,
     program_type: unit,
-    customer_search: customerId || api.employee ? undefined : customer || undefined,
+    customer_search: customerId ? undefined : customer || undefined,
     actor_search: api.employee ? undefined : actor || undefined,
     include_labels: !api.employee,
     include_customer_names: api.employee || undefined,
@@ -232,9 +234,9 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
       )}
       <FilterBar>
         <SearchInput
-          label={t('owner.referenceSearch')}
-          value={state.search}
-          onChange={(value) => state.setCriterion('search', value, true)}
+          label={primarySearch.label}
+          value={primarySearch.value}
+          onChange={(value) => state.setCriterion(primarySearch.name, value, true)}
         />
         <ListSelect
           label={t('owner.transactionType')}
@@ -287,8 +289,14 @@ export function TransactionHistory({ customerId }: { customerId?: string }) {
                 },
               ]
             : []),
-          ...(state.search
-            ? [{ id: 'search', label: state.search, clear: () => state.setCriterion('search', '') }]
+          ...(primarySearch.value
+            ? [
+                {
+                  id: primarySearch.name,
+                  label: primarySearch.value,
+                  clear: () => state.setCriterion(primarySearch.name, ''),
+                },
+              ]
             : []),
         ]}
         canReset={['date_from', 'date_to', 'sort_by', 'sort_direction', 'page_size'].some((key) =>

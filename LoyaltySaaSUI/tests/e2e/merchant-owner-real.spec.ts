@@ -86,6 +86,11 @@ test('real owner registers, earns and redeems in an explicitly selected branch',
       .map((row) => row.transaction_type),
   ).toEqual(['REDEEM', 'EARN'])
 
+  await page.goto(`/merchant/transactions?branch=${branch?.branch_id}`)
+  await page.getByRole('searchbox', { name: 'Search by customer name' }).fill('one test')
+  await expect(page.getByRole('link', { name: 'Phase One Test Customer' })).toHaveCount(2)
+  await expect(page).toHaveURL(/customer=one\+test/)
+
   await page.goto(`/merchant/customers?branch=${branch?.branch_id}&search=Phase%20One`)
   await expect(page.getByText('Phase One Test Customer', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Registration QR', exact: true }).click()
@@ -355,6 +360,17 @@ test('real employee quick service registers, earns and redeems at its assigned b
       ['REDEEM', identity.branch_id, identity.id],
       ['EARN', identity.branch_id, identity.id],
     ])
+    await staff.goto('/employee/transactions')
+    await staff.getByRole('searchbox', { name: 'Search by customer name' }).fill('fixture cust')
+    await expect(staff).toHaveURL(/customer=fixture\+cust/)
+    await expect(staff.getByRole('cell', { name: 'Service fixture customer' })).toHaveCount(2)
+    const reference = history.items[0]?.id.slice(0, 8)
+    expect(reference).toBeDefined()
+    await staff.getByRole('button', { name: 'Advanced filters' }).click()
+    await dialog.getByLabel('Search by transaction reference').fill(reference ?? '')
+    await dialog.getByRole('button', { name: 'Apply filters' }).click()
+    await expect(staff.getByRole('cell', { name: 'Service fixture customer' })).toHaveCount(1)
+
     await staff.goto(`/employee/customers/${customer.id}?tab=card`)
     await staff.getByRole('button', { name: 'Recover card access' }).click()
     await expect(dialog.getByRole('button', { name: 'Create one-time link' })).toBeDisabled()

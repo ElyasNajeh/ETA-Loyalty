@@ -153,9 +153,7 @@ async def merchant_transactions(
     filters: Filters, actor: ActiveUser, db: DB
 ) -> TransactionsPage:
     scope = staff_scope(actor, LOYALTY_TRANSACTIONS_VIEW)
-    if scope.branch_id is not None and (
-        filters.include_labels or filters.customer_search or filters.actor_search
-    ):
+    if scope.branch_id is not None and (filters.include_labels or filters.actor_search):
         raise HTTPException(403, "Insufficient authorization.")
     return await history.list_transactions(
         db, scope.merchant_id, filters, branch_id=scope.branch_id

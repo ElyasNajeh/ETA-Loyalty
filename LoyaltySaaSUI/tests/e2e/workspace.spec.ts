@@ -3,6 +3,15 @@ import { expect, type Page } from '@playwright/test'
 import type { Identity, Role } from '../../src/features/auth/contracts'
 import { fixtureIdentity, problem } from '../fixtures/auth'
 import {
+  east,
+  fixturePage,
+  ownerBranches,
+  phaseTwoCustomerReport,
+  phaseTwoDetail,
+  phaseTwoLoyaltyReport,
+  phaseTwoTransaction,
+} from '../fixtures/merchant-workspace'
+import {
   mockDashboard,
   mockEmployeeDashboard,
   mockOwnerDashboard,
@@ -417,3 +426,212 @@ test('employee tables show customer balances, linked names and receipt reference
   await page.getByRole('button', { name: 'Details' }).click()
   await expect(page.getByRole('dialog')).toContainText(ref)
 })
+
+test('employee customer details fit while the workspace switches to the mobile drawer', async ({
+  page,
+}) => {
+  await workspaceFixture(page, 'EMPLOYEE', 'ar', ['customers.view', 'customers.update'])
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.addInitScript(() => {
+    const matchMedia = window.matchMedia.bind(window)
+    window.matchMedia = (query) => {
+      const media = matchMedia(query)
+      // Keep the desktop snapshot until CSS has laid out the narrow viewport.
+      if (query === '(min-width: 64rem)' && document.documentElement.dataset.testHoldDesktop) {
+        Object.defineProperty(media, 'matches', { value: true })
+      }
+      return media
+    }
+  })
+  const path = `/employee/customers/${phaseTwoDetail.id}`
+  await page.route(`**/api/v1/my/customers/${phaseTwoDetail.id}?*`, (route) =>
+    route.fulfill({
+      json: { ...phaseTwoDetail, proximity: { enabled: false, apple_update: 'queued' } },
+    }),
+  )
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(path)
+  const control = page.getByRole('switch')
+  await expect(control).toBeEnabled()
+  await expect(page.locator('.workspace-shell')).toHaveAttribute('data-desktop', 'true')
+  await page.evaluate(() => {
+    document.documentElement.dataset.testHoldDesktop = 'true'
+  })
+  await page.setViewportSize({ width: 320, height: 430 })
+  await expect(page.locator('.workspace-shell')).toHaveAttribute('data-desktop', 'true')
+  await expect(page.locator('.workspace-shell > .workspace-sidebar')).toBeHidden()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await expect(control).toBeEnabled()
+  await page.reload()
+  await expect(page.locator('.workspace-shell')).toHaveAttribute('data-desktop', 'false')
+  await expect(control).not.toBeChecked()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+})
+
+for (const role of ['MERCHANT_OWNER', 'EMPLOYEE'] as const) {
+  test(`${role} transaction search combines names and references in the URL and resets paging`, async ({
+    page,
+  }) => {
+    await workspaceFixture(page, role, 'en', ['loyalty.transactions.view'])
+    if (role === 'MERCHANT_OWNER') {
+      await page.route(
+        (url) => url.pathname === '/api/v1/my/subscription/branches',
+        (route) => route.fulfill({ json: fixturePage(ownerBranches) }),
+      )
+    }
+    const path = `${workspaceBase[role]}/transactions`
+    const baseParams = new URLSearchParams({
+      ...(role === 'MERCHANT_OWNER' && { branch: east, actor: 'Fixture' }),
+      page: '2',
+      page_size: '10',
+      date_from: '2026-12-01',
+      date_to: '2026-12-31',
+      sort_by: 'points_delta',
+      sort_direction: 'asc',
+    })
+    const requests: URLSearchParams[] = []
+    await page.route(
+      (url) => url.pathname === '/api/v1/my/loyalty/transactions',
+      (route) => {
+        const params = new URL(route.request().url()).searchParams
+        requests.push(params)
+        const customer = params.get('customer_search')
+        const reference = params.get('search')
+        const match =
+          (!customer || 'loyalty member'.includes(customer.toLowerCase())) &&
+          (!reference || phaseTwoTransaction.id.startsWith(reference))
+        const items = match
+          ? [
+              customer || reference
+                ? phaseTwoTransaction
+                : {
+                    ...phaseTwoTransaction,
+                    customer_name: 'Different customer',
+                  },
+            ]
+          : []
+        return route.fulfill({
+          json: {
+            ...fixturePage(items, 10),
+            page: Number(params.get('page')),
+            ...(match && !customer && !reference && { total: 21, total_pages: 3 }),
+          },
+        })
+      },
+    )
+    await page.goto(`${path}?${baseParams}`)
+    await expect(page.getByRole('cell', { name: 'Different customer' })).toBeVisible()
+    expect(requests.at(-1)?.get('page')).toBe('2')
+    const search = page.getByRole('searchbox', { name: 'Search by customer name' })
+    await search.fill('loyalty mem')
+    await expect(page.getByRole('cell', { name: 'Loyalty Member' })).toBeVisible()
+    const nameRequest = requests.at(-1)
+    expect(nameRequest?.get('page')).toBe('1')
+    expect(nameRequest?.get('customer_search')).toBe('loyalty mem')
+    expect(nameRequest?.get('branch_id')).toBe(
+      role === 'MERCHANT_OWNER' ? east : fixtureIdentity('EMPLOYEE').branch_id,
+    )
+    expect(nameRequest?.get('actor_search')).toBe(role === 'MERCHANT_OWNER' ? 'Fixture' : null)
+    expect(nameRequest?.get('date_from')).toBe('2026-12-01')
+    expect(nameRequest?.get('sort_by')).toBe('points_delta')
+
+    const advanced = page.getByRole('button', { name: /Advanced filters/i })
+    const dialog = page.getByRole('dialog')
+    const reference = dialog.getByLabel('Search by transaction reference')
+    await expect(page.getByLabel('Search by transaction reference')).toHaveCount(0)
+    await advanced.click()
+    await expect(dialog.getByLabel('Search staff name or username')).toHaveCount(
+      role === 'EMPLOYEE' ? 0 : 1,
+    )
+    await reference.fill('3a9e')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(page).not.toHaveURL(/search=3a9e/)
+    await advanced.click()
+    await expect(reference).toHaveValue('')
+    await reference.fill('3a9e')
+    await dialog.getByRole('button', { name: 'Apply filters' }).click()
+    await expect(page).toHaveURL(/search=3a9e/)
+    await expect.poll(() => requests.at(-1)?.get('search')).toBe('3a9e')
+    expect(requests.at(-1)?.get('customer_search')).toBe('loyalty mem')
+
+    await page.reload()
+    await expect(search).toHaveValue('loyalty mem')
+    await advanced.click()
+    await expect(reference).toHaveValue('3a9e')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await page.goBack()
+    await expect(search).toHaveValue('loyalty mem')
+    await expect(page).not.toHaveURL(/search=3a9e/)
+    await page.goForward()
+    await expect(search).toHaveValue('loyalty mem')
+    await expect(page).toHaveURL(/search=3a9e/)
+
+    await page.getByRole('button', { name: /details/i }).click()
+    await expect(dialog).toContainText(phaseTwoTransaction.id)
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await search.fill('no matching name')
+    await expect(page.getByText('No matching results', { exact: false })).toBeVisible()
+    await page.getByRole('button', { name: 'Reset filters' }).click()
+    await expect(search).toHaveValue('')
+    await expect.poll(() => requests.at(-1)?.has('search')).toBe(false)
+    expect(requests.at(-1)?.has('customer_search')).toBe(false)
+    if (role === 'MERCHANT_OWNER') await expect(page).toHaveURL(new RegExp(`branch=${east}`))
+  })
+}
+
+for (const role of ['SUPER_ADMIN', 'MERCHANT_OWNER', 'EMPLOYEE'] as const) {
+  test(`${role} search text has room for the icon in Arabic and English`, async ({ page }) => {
+    await workspaceFixture(page, role, 'ar', ['customers.view'])
+    await page.emulateMedia({ colorScheme: 'dark' })
+    const admin = role === 'SUPER_ADMIN'
+    if (role === 'MERCHANT_OWNER') {
+      await page.route('**/api/v1/analytics/merchant/customers?*', (route) =>
+        route.fulfill({ json: phaseTwoCustomerReport }),
+      )
+      await page.route('**/api/v1/analytics/merchant/loyalty?*', (route) =>
+        route.fulfill({ json: phaseTwoLoyaltyReport }),
+      )
+    }
+    await page.route(
+      (url) => url.pathname === (admin ? '/api/v1/merchants' : '/api/v1/my/customers'),
+      (route) => route.fulfill({ json: fixturePage([]) }),
+    )
+    await page.setViewportSize({ width: 320, height: 430 })
+    await page.goto(`${workspaceBase[role]}/${admin ? 'merchants' : 'customers'}`)
+    const field = page.getByRole('main').getByRole('searchbox')
+    for (const dir of ['rtl', 'ltr']) {
+      if (dir === 'ltr') {
+        await page.getByRole('button', { name: 'English' }).click()
+        await page.getByRole('button', { name: 'Switch to light theme' }).click()
+      }
+      await expect(page.locator('html')).toHaveAttribute('dir', dir)
+      for (const query of ['', '1234567890', 'أسواق الأرز', 'Cedar 123 أرز '.repeat(8)]) {
+        await field.fill(query)
+        await expect(field).toHaveValue(query)
+        const gap = await field.evaluate((element: HTMLInputElement) => {
+          const input = element.getBoundingClientRect()
+          const icon = element.parentElement?.querySelector('svg')?.getBoundingClientRect()
+          if (!icon) return -1
+          const { direction, paddingInlineStart } = getComputedStyle(element)
+          const inset = parseFloat(paddingInlineStart)
+          return direction === 'rtl'
+            ? icon.left - (input.right - inset)
+            : input.left + inset - icon.right
+        })
+        expect(gap).toBeGreaterThanOrEqual(4)
+      }
+      await field.press('ControlOrMeta+A')
+      await field.press('Backspace')
+      await expect(field).toBeFocused()
+      await expect(field).toHaveValue('')
+      for (const width of [320, 375, 390, 768, 1024, 1440, 1920]) {
+        await page.setViewportSize({ width, height: width < 768 ? 430 : 830 })
+        await expect(field).toBeVisible()
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+          width,
+        )
+      }
+      await page.setViewportSize({ width: 320, height: 430 })
+    }
+  })
+}

@@ -73,11 +73,11 @@ async def shop(browser, make_tenant, make_user, login):
         )
 
 
-async def register(client, branch, phone):
+async def register(client, branch, phone, *, name="Test Loyalty Customer"):
     response = await client.post(
         CUSTOMERS,
         json={
-            "full_name": "Test Loyalty Customer",
+            "full_name": name,
             "date_of_birth": "1990-02-28",
             "phone": phone,
             "registration_branch_id": str(branch),
@@ -122,6 +122,52 @@ async def balance_and_count(factory, customer):
         )
         count = await db.scalar(select(func.count()).select_from(LoyaltyTransaction))
         return balance, count
+
+
+async def test_employee_transaction_name_search_filters_before_paging_in_its_branch(
+    shop,
+):
+    match = await earn(shop.employee, shop.customer)
+    elsewhere = await earn(shop.second, shop.customer)
+    distractor = await register(
+        shop.owner, shop.branch, "+12025550187", name="Different Member"
+    )
+    newer = await earn(shop.employee, distractor)
+    page = {"page_size": 1, "sort_direction": "desc", "include_customer_names": True}
+
+    unfiltered = await shop.employee.get(TRANSACTIONS, params=page)
+    assert unfiltered.status_code == 200, unfiltered.text
+    assert unfiltered.json()["items"][0]["id"] == newer["id"]
+
+    criteria = {**page, "customer_search": "loyalty cust", "include_summary": True}
+    response = await shop.employee.get(TRANSACTIONS, params=criteria)
+    assert response.status_code == 200, response.text
+    filtered = response.json()
+    assert filtered["total"] == 1
+    [row] = filtered["items"]
+    assert row["id"] == match["id"]
+    assert row["customer_name"] == "Test Loyalty Customer"
+    assert row["actor_name"] is None and row["branch_name"] is None
+    assert int(filtered["summary"]["earned_points"]) == match["points_delta"]
+
+    for transaction in (match, elsewhere, newer):
+        result = await shop.employee.get(
+            TRANSACTIONS, params={**criteria, "search": transaction["id"][:8]}
+        )
+        assert result.status_code == 200, result.text
+        assert [entry["id"] for entry in result.json()["items"]] == (
+            [match["id"]] if transaction == match else []
+        )
+
+    other_branch = await shop.employee.get(
+        TRANSACTIONS, params={**criteria, "branch_id": shop.other_branch}
+    )
+    assert other_branch.status_code == 200 and other_branch.json()["items"] == []
+    restricted = await shop.employee.get(
+        TRANSACTIONS,
+        params={**criteria, "actor_search": shop.employee_account.username},
+    )
+    assert restricted.status_code == 403
 
 
 async def test_owner_customer_and_ledger_lists_use_scoped_filters_and_exact_totals(

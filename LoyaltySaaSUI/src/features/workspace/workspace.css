@@ -4,10 +4,18 @@
   min-block-size: 100dvh;
 }
 
-.workspace-shell[data-desktop='true'] {
-  display: grid;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
-  transition: grid-template-columns 180ms ease;
+/* CSS reacts to the viewport before React switches the sidebar to the drawer. */
+@media (min-width: 64rem) {
+  .workspace-shell[data-desktop='true'] {
+    display: grid;
+    grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+    transition: grid-template-columns 180ms ease;
+  }
+}
+@media (width < 64rem) {
+  .workspace-shell > .workspace-sidebar {
+    display: none;
+  }
 }
 
 .workspace-shell[data-collapsed='true'] {

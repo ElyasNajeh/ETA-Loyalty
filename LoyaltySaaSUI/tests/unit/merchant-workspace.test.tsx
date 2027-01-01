@@ -705,9 +705,16 @@ test('customer phone editing keeps the form on conflict and saves the selected c
 
 test('transaction reference, type and actor use server filtering and read-only details', async () => {
   const requests: URLSearchParams[] = []
+  const finishObsolete = Promise.withResolvers<void>()
+  let obsoleteSignal: AbortSignal | undefined
   server.use(
-    http.get(`${base}/my/loyalty/transactions`, ({ request }) => {
-      requests.push(new URL(request.url).searchParams)
+    http.get(`${base}/my/loyalty/transactions`, async ({ request }) => {
+      const params = new URL(request.url).searchParams
+      requests.push(params)
+      if (params.get('customer_search') === 'obsolete') {
+        obsoleteSignal = request.signal
+        await finishObsolete.promise
+      }
       return HttpResponse.json({
         ...fixturePage([phaseTwoTransaction]),
         summary: { earned_points: 60, redeemed_points: 10, net_points: 50 },
@@ -725,10 +732,31 @@ test('transaction reference, type and actor use server filtering and read-only d
   const dialog = within(await screen.findByRole('dialog'))
   expect(dialog.getByText('9,007,199,254,741,005')).toBeVisible()
   await user.click(dialog.getByRole('button', { name: 'Close' }))
-  await user.type(screen.getByRole('searchbox', { name: 'Search transaction reference' }), '3a9e')
+  const search = screen.getByRole('searchbox', { name: 'Search by customer name' })
+  try {
+    await user.type(search, 'obsolete')
+    await waitFor(() => expect(obsoleteSignal).toBeDefined())
+    await user.clear(search)
+    await user.type(search, 'loya')
+    await waitFor(() => expect(requests.at(-1)?.get('customer_search')).toBe('loya'))
+    expect(obsoleteSignal?.aborted).toBe(true)
+  } finally {
+    finishObsolete.resolve()
+  }
+  const advanced = screen.getByRole('button', { name: /Advanced filters/i })
+  expect(screen.queryByLabelText('Search by transaction reference')).toBeNull()
+  await user.click(advanced)
+  const filters = within(await screen.findByRole('dialog'))
+  expect(filters.getByLabelText('Search staff name or username')).toHaveValue('Fixture')
+  await user.type(filters.getByLabelText('Search by transaction reference'), '3a9e')
+  expect(requests.every((params) => !params.has('search'))).toBe(true)
+  await user.click(filters.getByRole('button', { name: 'Apply filters' }))
   await waitFor(() => expect(requests.at(-1)?.get('search')).toBe('3a9e'))
+  expect(requests.at(-1)?.get('customer_search')).toBe('loya')
   await user.click(screen.getByRole('button', { name: 'Reset filters' }))
   await waitFor(() => expect(requests.at(-1)?.has('actor_search')).toBe(false))
+  expect(requests.at(-1)?.has('customer_search')).toBe(false)
+  expect(requests.at(-1)?.has('search')).toBe(false)
 })
 
 test('QR actions require an eligible explicit branch and provide the issued PNG and URL', async () => {
