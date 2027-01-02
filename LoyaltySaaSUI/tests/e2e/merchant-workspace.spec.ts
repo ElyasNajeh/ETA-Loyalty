@@ -614,6 +614,20 @@ test('customer proximity stays accessible in both directions and saves via keybo
   await page.setViewportSize({ width: 320, height: 820 })
   await page.goto(`/merchant/customers/${phaseTwoCustomer.id}`)
   const control = page.getByRole('switch')
+  const toast = page.locator('[data-sonner-toast]')
+  const audit = async () => {
+    const result = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+      .analyze()
+    expect(result.violations).toEqual([])
+  }
+  const auditSavedToast = async (label: string) => {
+    await expect(toast).toHaveText(label)
+    // Hover pauses Sonner's auto-dismiss. Audit its rendered colors after the entrance fade.
+    await toast.hover()
+    await expect(toast).toHaveCSS('opacity', '1')
+    await audit()
+  }
   await expect(control).toBeChecked()
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
   await control.focus()
@@ -633,16 +647,20 @@ test('customer proximity stays accessible in both directions and saves via keybo
         width,
       )
       if (width === 320) {
-        const result = await new AxeBuilder({ page })
-          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
-          .analyze()
-        expect(result.violations).toEqual([])
+        if (language === 'ar') {
+          await auditSavedToast('تم حفظ تفضيل إشعارات القرب.')
+        } else {
+          await expect(toast).toHaveCount(0)
+          await audit()
+        }
       }
     }
   }
+  await page.setViewportSize({ width: 320, height: 820 })
   await page.reload()
   await expect(control).not.toBeChecked()
   await control.focus()
   await control.press('Enter')
   await expect(control).toBeChecked()
+  await auditSavedToast('Proximity preference saved.')
 })
